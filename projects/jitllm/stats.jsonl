@@ -746,3 +746,4 @@
 {"kind":"phase","ts":"2026-12-22T20:02:29Z","phase":"compile","seconds":75.453,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300b-20261222-115750-port16-jitllm-prompt/tc/buildtvm.sh 25"}
 {"kind":"session","ts":"2026-12-22T20:09:57Z","epoch":1797970197.432771,"event":"end","platform":"linux-gfx942"}
 {"kind":"session","ts":"2026-12-22T20:15:55Z","epoch":1797970555.328199,"event":"start","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-22T20:25:24Z","epoch":1797971124.18716,"event":"end","platform":"linux-gfx942"}
