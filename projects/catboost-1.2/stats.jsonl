@@ -144,3 +144,6 @@
 {"kind":"phase","ts":"2026-12-21T20:19:15Z","phase":"test","seconds":140.29,"exit":0,"cmd":"bash /d/Develop/winbuild/cb/p/v/runp.sh /d/Develop/winbuild/cb/p/v/logs/pychunk_01"}
 {"kind":"session","ts":"2026-12-21T20:20:44Z","epoch":1797884444.712377,"event":"end","platform":"windows-gfx1151"}
 {"kind":"phase","ts":"2026-12-22T01:22:10Z","phase":"compile","seconds":17993.453,"exit":0,"cmd":"cmd //c start /belownormal /wait /b cmd /c D:\\Develop\\winbuild\\cb\\p\\v\\rel_all.bat"}
+{"kind":"session","ts":"2026-12-22T01:29:17Z","epoch":1797902957.848965,"event":"end","platform":"windows-gfx1151"}
+{"kind":"session","ts":"2026-12-22T01:30:29Z","epoch":1797903029.912727,"event":"start","platform":"windows-gfx1151"}
+{"kind":"phase","ts":"2026-12-22T01:31:30Z","phase":"test","seconds":50.563,"exit":0,"cmd":"timeout 600 python projects/catboost-1.2/src/ci/build_rocm_release.py smoke --archive D:/Develop/release-assets/catboost-1.2/win/catboost-1.2.10+rocm10.2.amd0-windows-x86_64.zip --work-dir D:/Develop/winbuild/cb/p/v/smoke_arch --gpu-ram-part 0.1 --reference-test-error D:/Develop/winbuild/cb/p/e2e/g1_p01_r1/test_error.tsv"}
