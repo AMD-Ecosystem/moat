@@ -4483,3 +4483,102 @@ Leyden AOT cache (same doc, JDK 25 = the GraalVM JVM):
 
 1. **N1 HIP native image (surface item stays owed until you rule).** Recommendation: commit the HIP trace to the port. It is the 54-line merge `scripts/native-image.sh trace` writes into `tornadovm/reachability-metadata.json` (it only adds entries; CUDA, OpenCL and Metal entries stay), plus "HIP" beside CUDA, OpenCL and Metal in `docs/native-image.md` and in the file's `comment` string. It needs a porter round, review and a CUDA no-regression build (metadata only, so the CUDA image build is the check). Alternative: scope native image on HIP out of this PR and name the trace step in the PR body; I did not record that, since the owed entry says it is not scoped out without your ruling.
 2. **`scripts/aot-cache.sh` on an SDK route** is an upstream bug, not in the port. Report it to the jitllm maintainers (or fold the one-line `|| true` into the port as a separate shared-code commit without the `[ROCm]` prefix)? Not recorded as a deferral.
+## Validation 2026-12-22 (linux-gfx950, AMD Instinct MI355X; fork `moat-port` 0804d27d)
+
+Requested by Jeff Daily: validate 0804d27d exactly on gfx950 with no property override, so the shipped gate sets the defaults. Run list: "Porter round 12", What each validator must run (linux-gfx950), both LFM2 classes whole and each LFM2.5-24B method alone, and `Gemma4CpuGpuParityAccelTest` 20+ times (ruling item 3). One AMD Instinct MI355X (`HIP_VISIBLE_DEVICES=5` from the dispatcher), `ulimit -c 0`, `timeout` around every GPU run, everything one at a time on the GPU. No lock taken; nothing pushed to the fork.
+
+**Result: pass. Completed at 0804d27d.** Round 15's fix holds here: the SDK-route CPU suite on this host's HIP-only SDK, which failed `TornadoDevicesTest#subgroupShuffle32IsNeverGrantedToADeviceThatIsNotMetal` at 0ecc2614 (1234 / 1 / 0 / 1), now gives 1234 / 0 / 0 / 1 (TornadoDevicesTest 15 / 0), and so does the default route. Every GPU result is identical to the 0ecc2614 run on this GPU ("Validation 2026-12-21 (linux-gfx950 ...)"): the 80 classes case by case and with the same failure messages digit for digit, LFM2 5 / 0 and 9 / 0 / 3 with identical digits, each 24B method alone the same. Against the gfx950 measurement's "after", the only difference is its one intermittent `hipErrorUnknown (999)`, which passes here. `Gemma4CpuGpuParityAccelTest` passed 25 of 25 at `AMD_LOG_LEVEL=1` with no runtime line, and once more in the class run. No `hipError` in any GPU log.
+
+### Toolchain
+
+- One `cp -a` of the val12 job's `work/` (JDK Temurin 21.0.13.1+2, private Maven repository `m2-base` and `MAVEN_USER_HOME`, TornadoVM v8.3.0 `8f699416` HIP-only dist built for gfx950, scripts, all 57 GGUF fixtures, the meas11 `classes-after` baseline in `baseline/`). Nothing moved or run in place. Its `logs/` was emptied and no fixture needed fetching.
+- Repointed to this job: a per-file search (`find -type f -size -50M -print0 | xargs -0 -n 200 grep -l`) listed 2445 files naming the val12 or meas11 jobs; the 280 text files among them (`setvars.sh`, the dist's `tornado-argfile`, `env.sh`, the scripts, build-tree metadata) were rewritten with `sed`. The `tornadovm/bin/{bin,sdk}` symlinks were relinked, the RUNPATH of the three `libtornado-ck.so` copies rewritten (`patchelf --set-rpath`, now this job's `$FLEET_VENV` `_rocm_sdk_devel`), and the copied `var/hip-codecache` and `bin/__pycache__` deleted.
+- A second, independent Python byte search of every regular file and symlink under `work/` (outside `models`, `hfcache`) finds no symlink into another job, and other-job paths only in composable_kernel `__FILE__` strings inside the three `libtornado-ck.so` and in 89 build artifacts under `tornado-native-libs/*/target` (73 `.o`, 12 codegen `.pyc`, 4 CMake compiler-probe binaries), which nothing loads as a path, as earlier rounds recorded. `ldd` of the dist `libtornado-ck.so` resolves `libamdhip64.so.7` and `libhsa-runtime64.so.1` into this job's venv. `JAVA_HOME`, `which java`, `which python3` and `TORNADOVM_HOME` name this job.
+- ROCm `rocm[libraries,devel]==10.2.0`, `rocm-sdk-device-gfx950==10.2.0` and `patchelf` into `$FLEET_VENV` (`--extra-index-url https://stable.repo.amd.com/rocm/whl-next/`; real copies, the image's 10.1.0 untouched), `rocm-sdk init`; `hipconfig --version` 7.17.26434. `tornado --devices`: one driver, `0:0 (DEFAULT) HIP AMD Instinct MI355X`, 288 GB.
+- Fork cloned fresh into `projects/jitllm/src`, `moat-port` = 0804d27d, `protect-fork` run. `./mvnw -B -Dtornadovm.sdk clean install -DskipTests` BUILD SUCCESS. `git -C projects/jitllm/src status --porcelain`: clean at the end.
+- **No property override anywhere**: `JAVA_TOOL_OPTIONS` unset in every script (`common.sh`). `AMD_LOG_LEVEL=1` to stderr (`AMD_LOG_LEVEL_FILE` unset) on every Maven GPU run; not on the bench.
+- Scripts in this job's `work/scripts/val/` (`common.sh`, `part1.sh`, `part2.sh`, `one.sh`, `classes.sh`, `gemma-loop.sh`, `bench.sh`, `bench-all.sh`, `compare.py`), logs in `work/logs/` (container-local).
+
+### Probe at the head
+
+`HipVersionProbe` compiled against the head's jar, run with the SDK's `tornado-argfile`: `Device version : HIP 9.5`, `hipArchitecture=95`, `hipDefaultsApply=true`, `targetHipDefaultsApply=true`, `hipDefaultCapabilities=[tensor-core-mma, single-pass-rms, shuffle-reduced-fp16-gemv, warp-shuffle, packed-integer-dot, subgroup-shuffle-32, packed-half2-math]`. Every bench banner shows `KV cache : FP16`, `CUDA graphs : on`.
+
+### CPU suite, both routes
+
+```
+./mvnw -B -Dtornadovm.sdk clean install    # SDK route, TORNADOVM_HOME = the HIP-only 8.3.0 dist
+./mvnw -B clean install                    # default route, TORNADOVM_HOME unset
+python3 -m unittest discover -s scripts/tests
+```
+
+| run | result |
+|---|---|
+| SDK route (HIP-only SDK, live device the MI355X) | **1234 / 0 / 0 / 1**, BUILD SUCCESS; TornadoDevicesTest 15 / 0 (0ecc2614 here: 1234 / 1 / 0 / 1) |
+| default route | **1234 / 0 / 0 / 1**, BUILD SUCCESS |
+| scripts | 177 OK (15 skipped: 9 "needs JDK 25", 5 "needs a JDK 22+", 1 "this machine has a CUDA toolkit, so NVRTC is always found"; the last is this host's, not the code's) |
+
+The one skip on each route is the `ModelLoaderProviderBackendTest` assumption, as before.
+
+### The 80 classes
+
+`work/parity-classes.txt`, one `./mvnw -B verify -Paccel-tests -Dtornadovm.sdk -Dsurefire.failIfNoSpecifiedTests=false -Dtest=<class>` each, one after the other (00:52-01:58Z), `JITLLM_TEST_MODELS=work/models`. Compared case by case (`compare.py`, and a second script comparing every failure message):
+
+| | tests | fail | error | skip |
+|---|---|---|---|---|
+| 0804d27d (this run) | 262 | 21 | 31 | 30 |
+| 0ecc2614 on this GPU | 262 | 21 | 31 | 30 |
+| measurement "after" (de04cd4a + properties) | 262 | 21 | 32 | 30 |
+
+- Against 0ecc2614: **80 classes identical case by case**, and all 52 failing or erroring cases carry the same message digit for digit.
+- Against the measurement's "after": 79 classes identical, and the same 52 messages identical. The one difference is `Gemma4CpuGpuParityAccelTest#gemma4E2bQ8_0CpuGpuParity` E -> pass (the measurement's intermittent 999). **No pass -> fail.**
+- No `hipError`, `GPU Memory Error` or `Unknown Event` line in any class log.
+
+Known, ruled gaps seen (each already in the notes and none fails validation): the Llama Q4_0 rounding-class case (`LlamaCpuGpuParity` `relative L2 0.0565781 exceeds 0.0550000 at row 40`); the packed integer-dot decode cases listed in `kv-cache-support.md` (GpuFp16KvLlamaQ4 0.038, GpuFp16KvGemma4Q8 0.013 / 0.014, GpuFp16KvQwen35Q4 0.051 / 0.050, GpuFp16KvQwen35Q8 0.084 / 0.067, GpuFp16KvLlama3B 0.043 / 0.025 and 0.065 / 0.028); Gemma4Q4_0Parity 7.385% and Gemma4Q8_0BatchedPrefill 0.03690% (H100 misses both on unmodified upstream); the native-library refusals on HIP (Gemma4 Q4_0/Q8_0 native prefill, the LFM2 native cases); Glm5NextDecode (22 E, CUDA-only layers); and upstream's own test debt (Qwen35MMAQ5_KPaired 2 F, Qwen35MmaBatchedPrefillWidth256 and its Fp16Kv variant, Qwen35Synthetic `450.20795` / `449.5097`). Skips: Granite 4.0 F16 and Qwen3.5-0.8B F16 (fixtures not published), Metal-only batched modes, `JITLLM_KERNEL_SCREEN` screens, Qwen35PackedDecode.
+
+### LFM2, one Maven run each
+
+| run | result |
+|---|---|
+| Lfm2BatchedPrefillParityAccelTest (whole class) | **5 / 0 / 0 / 0**; 24B At64 and At512 rel L2 1.96e-4, 0 violations; 8B 6.7e-5 to 1.13e-3 |
+| Lfm2Fp16KvParityAccelTest (whole class) | **9 / 0 / 3 / 0**; the three errors are the native-library refusals (`[GPUL-CFG-002] native libraries ... are not implemented for lfm2moe / Q4_K / BATCH_PREFILL_DECODE on hip`); 24B batched 3.5e-4 (0.092% against 45%), 8B 0.057 / 0.060 against 0.12 |
+| each 24B method alone (Batched At64, At512; Fp16Kv batched, cpuGpu, prefillDecode) | 1 / 0 / 0 / 0 each |
+| Fp16Kv nativeBatchedPrefillParityAt64, nativeBatchedPrefillParity alone | 1 / 0 / 1 / 0 each, the same refusal |
+
+The `[PARITY]` and elementwise lines of both class logs are identical to the 0ecc2614 run on this GPU. No device fault.
+
+### Gemma4CpuGpuParityAccelTest x 25 (ruling item 3)
+
+`work/scripts/val/gemma-loop.sh 25`: the whole class (BF16, then Q8_0 in the same JVM) per run, `timeout 900`, `AMD_LOG_LEVEL=1` to stderr, logs and surefire reports kept per run. 02:02:21Z to 02:21:55Z, mean 47 s per run, host load average at run start 6 to 77. **25 / 25 passed (2 / 0 / 0 / 0 each), no `hipError` and no runtime log line in any run.** With the class run above, 26 passes at this head on this GPU. `dmesg`: `read kernel buffer failed: Operation not permitted` (not readable in the container). Counting the investigation's 124, the 0ecc2614 validation's 26 and these 26, the rate with the defaults on is 1 in 189 on this GPU, the one being the measurement's first run.
+
+### Benchmark
+
+`./jitllm bench --gpu --hip --tornadovm-sdk -v -m <model> --pp 512 --tg 128 --repetitions 5` (no property, no config flag), median tok/s pp512 / tg128:
+
+| model | 0804d27d | 0ecc2614 on this GPU | measurement "after" |
+|---|---|---|---|
+| Llama-3.2-1B Q8_0 | 26710 / 671 | 23963 / 667 | 25958 / 673 |
+| Qwen3-4B Q8_0 | 6086 / 223 | 6194 / 232 | 6001 / 222 |
+| Llama-3.1-8B Q8_0 | 5840 / 183 | 5784 / 183 | 5784 / 180 |
+| gemma-4-E2B Q8_0 | 2511 / 172 | 2500 / 164 | 2487 / 174 |
+| Qwen3.5-0.8B Q8_0 | 5332 / 432 | 5312 / 432 | 5313 / 430 |
+| Qwen3-0.6B F16 | 9604 / 590 | 9600 / 349 | 9644 / 549 (588) |
+| Llama-3.2-1B Q8_0 `--depth 4096` | 4745 / 442; reruns 3590 / 461 and 365 / 321 | 4744 / 497 | 4703 / 485 |
+| Llama-3.1-8B Q8_0 `--depth 4096` | 822 / 144 | 819 / 143 | 825 / 143 |
+
+Every row matches the measurement within the noise it recorded, except the Llama-3.2-1B depth row. That row is host noise, not the code: the delta 0ecc2614..0804d27d is one test file, so the jar the bench runs is the same source, and its two reruns at 02:22Z ran while other jobs' compilers held the host at load average 276, the second with pp512 508 +- 299 and tg128 262 +- 188 inside its own five repetitions. Every bench exited 0 with no device error.
+
+### CUDA no-regression gate
+
+Not rerun: it is recorded at 90728d53 ("CUDA no-regression check at 90728d53"), and 90728d53..0804d27d changes `README.md`, `docs/architecture/kv-cache-support.md`, javadoc in `TornadoDevices.java` and `TornadoDevicesTest.java` only (`git diff --stat`: 4 files, 24+ / 17-). On CUDA `targetHipDefaultsApply()` is false, so the round 15 test change leaves the assertion as before there.
+
+### Content checks
+
+`python3 utils/jargon.py --port jitllm`: clean. The ROCm build is documented in `README.md` beside the CUDA one (option paragraph, HIP SDK build). `git -C projects/jitllm/src status --porcelain`: clean.
+
+### State
+
+`set-state jitllm linux-gfx950 completed` at 0804d27d.
+
+### Questions for Jeff
+
+None.
