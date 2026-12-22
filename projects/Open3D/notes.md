@@ -3590,3 +3590,5 @@ GPU, same commands, filters and exclusions as the a187de7f3 entry (driver `agent
 Largest per-test speedups in the whole run: ICPColored/1 2.13 to 0.44 s, ComputeFPFHFeature/1 1.67 to 0.26 s, ICPPointToPlane/1 1.67 to 0.41 s, ICPPointToPoint/1 1.63 to 0.39 s, ICPDoppler/1 5.14 to 2.65 s, ReduceSum64bit2DCase3/1 4.97 to 2.33 s. No new failure; no pass/fail count changed in any suite.
 
 Outcome: 2ca752c70 builds and passes every windows-gfx1151 suite with the same counts as a187de7f3, and the GPU portion of the C++ suite runs about twice as fast. Once 2ca752c70 is pushed and head_sha moves, this is the evidence for windows-gfx1151 at that sha (the tree tested is exactly 2ca752c70; the Linux platforms are unaffected by an `if(MSVC)` change).
+
+Note 2026-12-22: the revalidation section above names 2ca752c70. That local commit was re-committed with a corrected Test Plan sentence (scratch use falls to 219 kernels, not zero) and pushed to moat-fix-7509 as 4c844c1f5; the tree is identical, so every result above applies to 4c844c1f5.
