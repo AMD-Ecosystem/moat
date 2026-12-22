@@ -1003,3 +1003,36 @@ Plan list 2 (F1 rocJPEG, F2 torch.cuda.gds), the missing-target fallback table, 
 
 ### Content checks
 `python3 utils/jargon.py --port MONAI`: clean. ROCm build documentation present (`docs/source/installation.md`, "GPU-enabled installation (AMD ROCm)").
+
+## Validation 2026-12-22 (validator, linux-gfx942): completed at 380cc9e1
+
+Verdict: **completed at 380cc9e12c5e2c1caef712124100b3c0ae6e2e3c** on MI300X (`gfx942:sramecc+:xnack-`, one GPU pinned through `HIP_VISIBLE_DEVICES`). This answers this platform's `validation-failed` at 91bd2d0c: the 20 Grad-CAM errors in the full unit runner are gone, and the only failures left are the two hipCIM `test_read_malformats_2/_3`, which that run classified as dependency (hipCIM behavior). Nothing was pushed to the fork.
+
+### Environment
+- The 91bd2d0c gfx942 validator job's venv copied with `cp -al` into this job's `$FLEET_VENV` (the dispatcher's 3.11 venv set aside as `venv.dispatcher-py311`). The 130 text files naming that job were rewritten with `sed -i` (new inodes; checked that the other job's copy still names itself), `__pycache__` dropped, and `grep -r` over the whole venv, binaries included, then finds no reference to the other job. The editable MONAI install was replaced by this job's build (finder maps `monai` to this job's clone). Same stack as that run: Python 3.12.3, torch 2.15.0+rocm10.2.0 (HIP 7.17.26434), TheRock ROCm 10.2.0, amd-cupy 14.1.1, amd-hipcim 26.6.0, NumPy 2.5.5, MLflow 3.19.0, pytest 9.2.0.
+- Fork: fresh `git clone` of AMD-Ecosystem/MONAI, detached at 380cc9e1, `protect-fork MONAI` run. rocPyDecode 8f3f715f6ecf rebuilt in the job dir with the same commands as the 91bd2d0c run, so the unit run has the same rocJPEG coverage.
+- Test env as the 91bd2d0c run: `PYTHONPATH=<src>:<rocpyjpeg>/lib`, `LD_PRELOAD=<devel>/lib/libamdhip64.so`, `ROCM_PATH`/`LIBVA_DRIVERS_PATH` unset, `BUILD_MONAI=1`, MIOpen db, `TORCH_EXTENSIONS_DIR`, `HF_HOME` and `TORCH_HOME` private to the job (MIOpen db started empty), `HF_TOKEN` unset, `OPENBLAS_NUM_THREADS=32`, `OMP_NUM_THREADS=1`, `TMPDIR=/tmp/v2942m`, `ulimit -c 0`, a `timeout` on every GPU run, no `QUICKTEST`. Runner processes import `cucim` before torch (the `hipfile-exports-taskflow-symbols` workaround): `$PY -c "from cucim import CuImage; import runpy, sys; sys.argv=['tests/runner.py']+sys.argv[1:]; runpy.run_path('tests/runner.py', run_name='__main__')" <args>`.
+
+### Build (clean clone at 380cc9e1)
+`BUILD_MONAI=1 PYTORCH_ROCM_ARCH=gfx942 MAX_JOBS=48 $FLEET_VENV/bin/python -m pip install --no-build-isolation --no-deps -v -e <src>`: 211 s, `BUILD_MONAI_CPP=True, BUILD_MONAI_CUDA=True, TORCH_VERSION=21500`, every compile line carries `-DMONAI_ROCM_ARCH_LIST=gfx942`, and `_C.so` carries only `amdgcn-amd-amdhsa--gfx942`. Warnings identical to the 91bd2d0c build (35894 `warning:` lines: 35884 unchecked `hipError_t` `-Wunused-value`, 4 deprecations, 4 attributes). `print_config`: rev 380cc9e1, `HAS_EXT=True, USE_COMPILED=True`, `monai._C.compiled_with_cuda: 1`. Recorded target list `monai._C.rocm_arch_list()` = `'gfx942'`; `_compiled_unsupported(cuda:0)` False. (One earlier attempt exited 1 in 1 s because the wrapper ran pip from the MOAT checkout instead of the clone; the telemetry row with exit 1 is that.)
+
+### Results
+| run | command | result | at 91bd2d0c on this GPU |
+|---|---|---|---|
+| paired runner | `tests/runner.py -p '^(test_set_determinism\|test_vis_gradcam)$' --timeout 600` | **Ran 23, OK** (`TestSetDeterminism` runs before `TestGradientClassActivationMap` in the same process) | errors=20 (`python -m unittest` pairing) |
+| module alone | `tests/runner.py -p '^test_vis_gradcam$' --timeout 600` | **Ran 20, OK** | OK |
+| unittest pairing | `python -m unittest tests.utils.test_set_determinism tests.visualize.test_vis_gradcam` | **Ran 23, OK** | FAILED (errors=20) |
+| full unit runner, upstream order | `tests/runner.py -p '^(?!test_integration\|test_auto3dseg_ensemble\|(?:<22 weight modules>\|test_handler_mlflow)$).*(?<!_dist)$' --timeout 1200` | **Ran 17530 in 2727 s, failures=2, errors=0, skipped=203** | Ran 17553, failures=2, errors=20, skipped=203 |
+| MLflow minus the bundle download | `pytest -v -rs tests/handlers/test_handler_mlflow.py -k "not test_dataset_tracking"` | **22 passed, 1 deselected** | (ran inside the unit runner, `test_dataset_tracking` included) |
+| plan test list 1 | the list-1 `pytest` command of the 91bd2d0c run | **686 passed, 0 skipped, 0 failed** (162 s); test_gmm 5, bilateral/PHL CUDA 19, test_spatial_gpu_support 24 | 686 passed |
+| spatial GPU support | `pytest -v tests/transforms/test_spatial_gpu_support.py` | **24 passed** | 24 passed |
+
+- Unit runner: `test_set_determinism` (log line 28086) runs before the Grad-CAM module (line 28935), and all 20 Grad-CAM tests finish without error. The 23 fewer tests than at 91bd2d0c are exactly `test_handler_mlflow` (23 tests, excluded from the runner per porter round 3 and run above without `test_dataset_tracking`). The 2 failures are `tests.utils.enums.test_wsireader.TestCuCIM.test_read_malformats_2/_3`, the same `(RuntimeError, ValueError, OpenSlideError) not raised` the 91bd2d0c run classified as hipCIM behavior (dependency, untouched by the port). No other failure or error. 18 rocJPEG test cases ran in the runner.
+- Weights: the 22-module exclusion plus `test_handler_mlflow::test_dataset_tracking`, per the 2026-12-21 ruling. After all runs `HF_HOME` and `TORCH_HOME` in the job are empty, so nothing was downloaded.
+- Delta check: `git diff --stat 91bd2d0c 380cc9e1` is `tests/visualize/test_vis_gradcam.py` only (+10 -6); no build input changed. The plan test list 2, the missing-target fallback table, the optional-dependency set, the allowed-weight modules and the integration suite at 91bd2d0c are unaffected by this delta and were not rerun.
+
+### CUDA gate
+Not rerun: the CUDA 12.8 compile check at 91bd2d0c (linux-gfx950 section above) still describes this head, because the delta is one Python test file with no compile input. No CUDA toolkit on this host.
+
+### Content checks
+`python3 utils/jargon.py --port MONAI`: clean (local `dev` at b4dce70e, `moat-port` at 380cc9e1). ROCm build documentation as recorded at 91bd2d0c (`docs/source/installation.md`), unchanged by the delta. `git -C projects/MONAI/src status --porcelain` shows no modified tracked files (only untracked build output).
