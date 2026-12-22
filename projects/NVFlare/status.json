@@ -6,9 +6,9 @@
   "fork_default_branch": "main",
   "priority": 0.0,
   "ext_type": "unknown",
-  "stage": "unclaimed",
+  "stage": "awaiting-fork",
   "adopted_at": "2026-11-11T20:57:44Z",
-  "updated_at": "2026-11-11T22:59:15Z",
+  "updated_at": "2026-12-22T21:48:40Z",
   "head_sha": null,
   "depends_on": [],
   "porting": null,
@@ -35,6 +35,15 @@
     "duplicate_effort": "AMD-Ecosystem/NVFlare main/rocm-enablement (1 commit, gfx942/gfx950, not offered upstream)",
     "viable": true,
     "summary": "NVIDIA FLARE (pure-Python FL; only CUDA is optional CGBN paillier plugin for secure XGBoost); AMD fork is one rocm-smi commit, Instinct-only, 183 behind and now conflicting; Linux/macOS only upstream, Windows waiver candidate",
-    "at": "2026-11-11T21:21:58Z"
+    "at": "2026-11-11T21:21:58Z",
+    "decided": {
+      "choice": "fork",
+      "by": "jeffdaily",
+      "at": "2026-12-22T21:48:38Z",
+      "recorded_as": {
+        "login": "jeffdaily",
+        "gh_host": "github.com"
+      }
+    }
   }
 }
