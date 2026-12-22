@@ -1429,7 +1429,7 @@ Scope: aa41f78e, ab1e5d3c, 724e2254, 2a75b282. Verdict: **review-passed at 2a75b
 ### The two segfaults the porter saw: not caused by the change
 - **`gfx942:sramecc+` probe (on the new code).** It died while importing MONAI. Its directory holds 56 `.pyc` files where a finished run has 438, the last one `monai/networks/utils.py`; `gmm.py` was not imported and the build directory is empty. So `load_module` and the new check had not run. Of the changed code only imports and function definitions had executed.
 - **Crash at exit (on aa41f78e's code).** That command only imports MONAI and prints. It never calls `load_module`.
-- Not reproduced: 0 crashes in 88 probes (44 per commit), and in 280 stress runs, up to 48 at a time: 112 on 5c0c6d9b, 104 on 2a75b282 and 64 importing only PyTorch.
+- Not reproduced: 0 crashes in 88 probes (44 per commit), and in 320 stress runs, up to 48 at a time: 128 on 5c0c6d9b, 128 on 2a75b282 and 64 importing only PyTorch.
 - The root cause is unknown. No core or native stack was kept, so which library crashed cannot be said.
 
 ### Error text, not blocking
