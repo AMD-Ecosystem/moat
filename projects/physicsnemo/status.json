@@ -6,9 +6,9 @@
   "fork_default_branch": "main",
   "priority": 0.0,
   "ext_type": "python",
-  "stage": "ported",
+  "stage": "reviewing",
   "adopted_at": "2026-11-12T16:29:57Z",
-  "updated_at": "2026-12-22T10:46:07Z",
+  "updated_at": "2026-12-22T10:54:54Z",
   "head_sha": "a8f402919f8a807bf13c5eecdf2fb97bbdd770b6",
   "depends_on": [
     "warp-1.17"
@@ -52,7 +52,7 @@
       "failed_sha": "1e3ac3c3ed03fb5cf1ad1ab4a407e3a084dfffbe",
       "started_at": "2026-12-22T09:55:26Z",
       "completed_at": null,
-      "updated_at": "2026-12-22T10:46:07Z",
+      "updated_at": "2026-12-22T10:54:54Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -67,7 +67,7 @@
         "last_session_at": null
       },
       "state": "validation-failed",
-      "last_agent": "validator"
+      "last_agent": "reviewer"
     },
     "windows-gfx1151": {
       "blocked": false,
@@ -116,5 +116,9 @@
     "at": "2026-12-22T10:46:07Z"
   },
   "reviewed_sha": "c099eeda73874c0e8954093fe6706aa64793c1ac",
-  "porting": null
+  "porting": {
+    "arch": "linux-gfx1100",
+    "since": "2026-12-22T10:54:54Z",
+    "holder": "167137500dd7"
+  }
 }
