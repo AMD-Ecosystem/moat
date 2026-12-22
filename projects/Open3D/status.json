@@ -7,7 +7,7 @@
   "priority": 7.305,
   "ext_type": "cmake",
   "adopted_at": "2026-05-29T23:30:03Z",
-  "updated_at": "2026-12-22T18:45:52Z",
+  "updated_at": "2026-12-22T18:53:08Z",
   "head_sha": "4c844c1f54cf2be2a0e8c12463e6e41b5ea8afbc",
   "pr_url": "https://github.com/isl-org/Open3D/pull/7509",
   "pr_state": "open",
@@ -228,7 +228,7 @@
   "fix": {
     "branch": "moat-fix-7509",
     "base_sha": "bee3129d781a008015e6d70afd98b85789270c10",
-    "review_pr": null,
+    "review_pr": "https://github.com/AMD-Ecosystem/Open3D/pull/2",
     "opened_at": "2026-12-04T18:24:33Z"
   },
   "porting_released": {
