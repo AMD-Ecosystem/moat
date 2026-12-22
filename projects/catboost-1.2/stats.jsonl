@@ -180,3 +180,4 @@
 {"kind":"phase","ts":"2026-12-22T02:36:40Z","phase":"test","seconds":12.374,"exit":0,"cmd":"bash /d/Develop/winbuild/cb/p/v/runp.sh /d/Develop/winbuild/cb/p/v/logs/pychunk_19"}
 {"kind":"phase","ts":"2026-12-22T02:39:18Z","phase":"test","seconds":157.737,"exit":0,"cmd":"bash /d/Develop/winbuild/cb/p/v/runp.sh /d/Develop/winbuild/cb/p/v/logs/pychunk_20"}
 {"kind":"phase","ts":"2026-12-22T02:39:31Z","phase":"test","seconds":12.261,"exit":0,"cmd":"bash /d/Develop/winbuild/cb/p/v/runp.sh /d/Develop/winbuild/cb/p/v/logs/pychunk_21"}
+{"kind":"session","ts":"2026-12-22T03:07:32Z","epoch":1797908852.848162,"event":"end","platform":"windows-gfx1151"}
