@@ -112,8 +112,8 @@ utils/timeit.sh physicsnemo test -- python -m pytest test/ --ignore-glob='*docs*
 ```
 Then, on a host with two exclusive GPUs, the multi-GPU shards:
 ```
-python -m pytest test/ --multigpu-static -m multigpu_static -rfEs
-torchrun --nproc_per_node=2 -m pytest test/ --multigpu-dynamic -m multigpu_dynamic -rfEs
+python -m pytest test/ --multigpu-dynamic -rfEs
+torchrun --standalone --nproc-per-node 2 -m pytest test/ --multigpu-static -rfEs
 ```
 Plus `make doctest` (`--doctest-modules physicsnemo/`, excluding internal, experimental and onnx paths), and the `examples/minimal` scripts that need no external dataset (Warp neighbor list, mesh, datapipes, guardrails, ShardTensor examples, UQ) as a supplementary smoke run.
 
