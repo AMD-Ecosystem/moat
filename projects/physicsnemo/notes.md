@@ -724,7 +724,7 @@ earth2grid-marked tests, `pytest test/nn/module/test_healpix.py test/experimenta
 - The union kernel builds the right forest (86 roots, the right partition, every time). The wrong labels come from GPU kernels that read stale values of `parent` after it: after the union kernel and `wp.synchronize()`, a torch kernel reading `parent` (`parent + 0`) differs from a D2H copy of it at 27 to 200 of 262144 entries, and the gather `least[parent]` is wrong on the GPU while the same gather on the host copies is right. `AMD_SERIALIZE_KERNEL=3` does not help; GPU 1 behaves the same.
 - **Pure HIP reproducer, no Warp, no torch** (`hipuf/uf.hip`, `hipcc --offload-arch=gfx942 -O3`): an init kernel, a union kernel with the same algorithm (64-bit `atomicCAS` hooks, path-splitting plain stores `parent[x] = g`), `hipDeviceSynchronize()`, then a copy kernel. The kernel copy differs from a `hipMemcpy` D2H of the same array at 41 to 221 entries in **10 of 10 reps** (HIP runtime 7.17, ROCm 10.2.0). Changing only the union kernel: `__threadfence()` at its end gives 0 of 6, agent-scope atomic stores for the splits (`__hip_atomic_store(..., __ATOMIC_RELAXED, __HIP_MEMORY_SCOPE_AGENT)`) give 0 of 6; `-O0` still fails (5 of 6).
 - Reading: the path-splitting writes are plain stores that different threads make to the same element concurrently (a data race under the C++ and CUDA memory models, which the kernel's docstring argues is benign). On a GPU with one L2 the last write wins and every later kernel sees it. MI300X has an L2 per XCD; racing plain stores from two XCDs leave two different copies, and a later kernel can read the stale one. Kernel boundaries do not reconcile that for racing non-atomic stores.
-- **Fix for the porter (checked as a diagnostic, nothing committed):** make the splitting store atomic. physicsnemo's `_union_kernel` with `parent[x] = g` replaced by `wp.atomic_exch(parent, x, g)` in `_find_splitting` (root kernel unchanged), through `vectorized_connected_components` with the test's input: **20 of 20 right** (unmodified: 2 of 20). It is correct on CUDA as well (it removes the race); gating it on `torch.version.hip` or keeping it shared is the porter's call. Callers that inherit the wrong result: `mesh/utilities/_duplicate_detection.py`, `mesh/boundaries/_topology.py` (3 sites), `mesh/generate/_repair.py`, and ISLA `_geometry.py:4364`. The `wp.init()` ordering bug above is a separate upstream bug in the same function; one line fixes it.
+- **Fix for the porter (checked as a diagnostic, nothing committed):** make the splitting store atomic. physicsnemo's `_union_kernel` with `parent[x] = g` replaced by `wp.atomic_exch(parent, x, g)` in `_find_splitting` (root kernel unchanged), through `vectorized_connected_components` with the test's input: **20 of 20 right** (unmodified: 2 of 20). It is correct on CUDA as well (it removes the race); gating it on `torch.version.hip` or keeping it shared is the porter's call. Callers that inherit the wrong result: `mesh/utilities/_duplicate_detection.py`, `mesh/boundaries/_topology.py` (3 sites), `mesh/generate/_repair.py`, `mesh/remeshing/_remeshing.py`, `mesh/repair/nonmanifold_edges.py` (4 sites), `mesh/repair/orientation.py`, `mesh/utilities/_topology.py`, and ISLA `_geometry.py:4364`. The `wp.init()` ordering bug above is a separate upstream bug in the same function; one line fixes it.
 - After the fix: rerun `test/mesh/utilities/test_duplicate_detection.py` several times in one process and as part of the full `test/mesh` directory, and repeat the test body 20 times.
 
 ### CUDA no-regression and CPU
@@ -750,7 +750,7 @@ physicsnemo has no compiled code, so there is no nvcc compile. `cuda-not-validat
 
 ## Lesson for cuda-to-rocm: racing plain stores leave MI300X L2s inconsistent across kernels
 
-For faults-memory-streams.md, next to "A last block reduces kernel needs __threadfence()". Lock-free GPU algorithms often let threads race plain (non-atomic) stores to the same word, when every value written is "safe" (pointer jumping or path splitting in a concurrent union-find, label propagation). On a GPU with one L2 the last store wins and every later kernel reads it. MI300X (gfx942) has an L2 per XCD: two XCDs that store different values to the same word each keep their own copy, and **a later kernel, launched after a full device synchronize, can still read the stale one**, while a D2H copy reads the other. Kernel boundaries do not reconcile this for racing non-atomic stores. Symptoms: right results on the first call in a process, wrong ones after allocations are reused; GPU gathers of the output disagree with host gathers of the same buffer; `AMD_SERIALIZE_KERNEL` changes nothing. Fix: make the racing stores atomic (relaxed, agent scope: `__hip_atomic_store`, `atomicExch`, Warp `wp.atomic_exch`), or put a `__threadfence()` before the kernel ends. Both are correct on CUDA too. Pure-HIP check: run the kernel, `hipDeviceSynchronize`, copy the array with a trivial kernel, and compare that copy with a `hipMemcpy` D2H of the array. (physicsnemo union-find: 2 of 20 calls right before the fix, 20 of 20 after.)
+For faults-memory-streams.md, next to "A last block reduces kernel needs __threadfence()". Lock-free GPU algorithms often let threads race plain (non-atomic) stores to the same word, when every value written is "safe" (pointer jumping or path splitting in a concurrent union-find, label propagation). On a GPU with one L2 the last store wins and every later kernel reads it. MI300X (gfx942) has an L2 per XCD: two XCDs that store different values to the same word each keep their own copy, and **a later kernel, launched after a full device synchronize, can still read the stale one**, while a D2H copy reads the other. Kernel boundaries do not reconcile this for racing non-atomic stores. It takes two writers: a word with one plain writer and many racing plain readers was never stale in a later kernel (0 of 800 reps, against 22 of 800 with a second writer), so a search for this fault looks for store/store races only. Symptoms: right results on the first call in a process, wrong ones after allocations are reused; GPU gathers of the output disagree with host gathers of the same buffer; `AMD_SERIALIZE_KERNEL` changes nothing. Fix: make the racing stores atomic (relaxed, agent scope: `__hip_atomic_store`, `atomicExch`, Warp `wp.atomic_exch`), or put a `__threadfence()` before the kernel ends. Both are correct on CUDA too. Pure-HIP check: run the kernel, `hipDeviceSynchronize`, copy the array with a trivial kernel, and compare that copy with a `hipMemcpy` D2H of the array. (physicsnemo union-find: 2 of 20 calls right before the fix, 20 of 20 after.)
 
 ## Porter round 4 (2026-12-22, linux-gfx942, MI300X, fleet job mi300b-20261221-212823)
 
@@ -914,15 +914,15 @@ Build and run: `hipcc --offload-arch=gfx942 -O3 [-DSPLIT_EXCH [-DROOT_EXCH]] uf3
 - `test/mesh` (`-n 8 --dist load`, shuffled, seeds 1 to 3): **8203 passed, 52 skipped, 0 failed** each time (validator: 8204 passed, 1 failed, the union-find).
 - `test/experimental/models/isla` (`-n 8 --dist load`, shuffled, seeds 1 to 3): 1585/1583/1585 passed, 497 skipped, 1 xfailed, 17/19/17 failed. Every failure is a recorded class: 13 `test_isla_goldens` (TheRock CPU BLAS, deferral `therock-torch-213-openblas-cpu-defects`), 2 `test_tree_read_cuda_matches_cpu_float64` (PyTorch float64 softmax, pytorch#208337), 1 `test_isla_smooth_direction[fp32]` (the open numerics case), and 1 to 3 stream-timing tests under xdist (`second_stream ...marks_what_its_work_reads_as_in_use[cuda-not_marked]`, `...waits_for_its_own_kernels_alone[cuda]`, `query_shared ...caller_s_stream_is_behind[cuda-not_recorded]`). `test_isla_second_stream.py test_isla_query_shared.py` serially, 3 times: **56 passed, 1 skipped, 0 failed** each.
 - `test/models/globe` (Barnes-Hut through `ClusterTree`, shuffled, seeds 1 to 3): **339 passed, 0 failed** each.
-- Cost on MI300X (`uf_time.py`, 20 calls after warm-up, both kernels launched as the module does, plain and atomic alternated twice): n=2**18, m=2**20: plain 1.84/2.00 ms, atomic 1.97/1.95 ms; n=2**22, m=2**24: plain 5.10/5.08 ms, atomic 5.24/5.16 ms (within noise to about 3%).
+- Cost on MI300X (`uf_time.py`, 20 calls after warm-up, both kernels launched as the module does, plain and atomic alternated twice): n=2**18, m=2**20: plain 1.84/2.00 ms, atomic 1.97/1.95 ms; n=2**22, m=2**24: plain 5.10/5.08 ms, atomic 5.24/5.16 ms (within noise to about 3% for these two shapes; the round 4 review timed more: about 23% on a mesh-shaped input, up to 1.8 times on small dense ones, at most about 1.1 ms a call).
 - `git -C projects/physicsnemo/src status --porcelain`: clean.
 
 ### Other Warp kernels: the same racing-store pattern (sweep)
 
 A read-only sweep of all 69 files with `@wp.kernel` or `@triton.jit` in `physicsnemo/` found **no other kernel where two threads plain-store different values to one element in one launch**. What it found, checked:
 - `mesh/spatial/_lbvh_warp.py` `_node_boxes_kernel` (bottom-up boxes in one launch: a child's thread writes its box, `_fence()`, `atomic_add(arrivals)`; the second arrival reads the sibling's box). Single writer per box, but it relies on `_fence()`, a native snippet `#if defined(__CUDA_ARCH__) __threadfence(); #endif`. The sweep claimed this compiles out on ROCm; **it does not**: a probe kernel (`func_native` returning whether `__CUDA_ARCH__` / `__HIP_DEVICE_COMPILE__` is defined) reads 1 and 1 on the MI300X (0 and 0 on CPU), so Warp defines `__CUDA_ARCH__` for AMD kernels (as round 1 found for `_warp_count`). Stress (`lbvh_stress.py`): `node_boxes` vs the torch `_node_boxes`, 20 calls each in one process, n = 2**16 and 2**20 random points, morton and midpoint topologies, leaf sizes 1 and 8: **equal in every bit 160 of 160**.
-- Same-value racing stores (harmless, as the root kernel): `_point_walk_warp.py:170` and `isla/_tree_intrinsic.py:1139` (`overflow[0] = 1`), `mesh/sampling/_poisson_disk/_warp_impl/_kernels.py:391-392` (`deleted[i] = 1`, `weights[i] = -inf` for a possibly repeated index), Triton `isla/_geometry_fast.py:163` (one reduced value per program). Covered by `test/mesh` (3 shuffled passes above) and the ISLA runs.
-- Unclear, low risk: Triton `isla/_fused_read.py:615` `_nm_cells_kernel` (`gx[cell]` scatter, race-free if `forest.cells` has no duplicate, as the torch reference assumes), and two-pass CSR fills in `nn/functional/neighbors/radius_search/kernels.py:124-129` and `models/figconvnet/warp_neighbor_search.py:78` (disjoint if pass 2 finds what pass 1 counted; deterministic hash-grid queries). Not stressed here.
+- Same-value racing stores (harmless, as the root kernel): `_point_walk_warp.py:170` and `isla/_tree_intrinsic.py:1139` (`overflow[0] = 1`), `mesh/sampling/_poisson_disk/_warp_impl/_kernels.py:391-392` (`deleted[i] = 1`, `weights[i] = -inf`; the index is in fact never repeated, see the round 4 review), Triton `isla/_geometry_fast.py:163` (one reduced value per program). Covered by `test/mesh` (3 shuffled passes above) and the ISLA runs.
+- Unclear, low risk: Triton `isla/_fused_read.py:615` `_nm_cells_kernel` (`gx[cell]` scatter, race-free if `forest.cells` has no duplicate, as the torch reference assumes), and two-pass CSR fills in `nn/functional/neighbors/radius_search/kernels.py:124-129` and `models/figconvnet/warp_neighbor_search.py:78` (disjoint if pass 2 finds what pass 1 counted; deterministic hash-grid queries). Not stressed here; checked in the round 4 review, no duplicate found.
 - Cross-launch reads of single-writer stores (bottom-up level kernels in `isla/_geometry.py`, `_fused_read.py`, `_lbvh_warp._node_fill_kernel`) behave like any kernel-to-kernel dependency and need nothing.
 
 ### The wider `wp.init()` ordering bug (upstream, not fixed here)
@@ -936,7 +936,7 @@ A read-only sweep of all 69 files with `@wp.kernel` or `@triton.jit` in `physics
 3. The strengthened test: 5 calls in a row, each compared with the torch loop. Confirm it fails on MI300X with the plain store (10 of 10 here) and passes with the fix, and that the extra four calls cost little (about 2 ms each on MI300X).
 4. Whether leaving the root kernel's stores plain is right (measured: 0 bad reps over 120 with plain root stores after an atomic split; see the `uf3.hip` table). If the reviewer prefers no racing plain store at all, two more `wp.atomic_exch` in `_root_kernel` were measured equally correct.
 5. The sweep above: any other racing plain store the reviewer finds, especially the two "unclear" items, which were not stressed.
-6. Shared-code scope: no `torch.version.hip` gate, because the race is a defect on every GPU and the fix costs within noise to about 3% on MI300X. Not run on NVIDIA (no NVIDIA host reachable from this job); physicsnemo has no compiled code, so there is no nvcc compile.
+6. Shared-code scope: no `torch.version.hip` gate, because the race is a defect on every GPU and the fix costs at most about 1.1 ms a call on MI300X (table in the round 4 review). Not run on NVIDIA (no NVIDIA host reachable from this job); physicsnemo has no compiled code, so there is no nvcc compile.
 7. Squash list: these two commits stand on their own (fixes to upstream code, not folds of earlier port commits). The earlier squash notes are unchanged.
 
 ### For the validator (next round)
@@ -947,3 +947,74 @@ Revalidate gfx942 at `c099eeda`: the round's change touches only `_union_find_wa
 
 1. **The wider `wp.init()` ordering bug** (above; deferral `physicsnemo-warp-launch-before-init`). Public calls such as `ClusterTree.from_points` on a GPU fail in a fresh process (measured on MI300X; the code path has no ROCm branch). Recommendation: rule it `now` for a small follow-up commit on the fork that calls `wp.init()` at the top of `FunctionSpec.warp_launch_context` (one line covers all 31 files; `wp.init()` returns at once after the first call), with a fresh-process test; it is upstream's bug, so whether to tell NVIDIA stays with the other upstream items.
 2. **Telling NVIDIA about the union-find race.** Recommendation: as the validator suggested, carry the fix on the fork and decide upstream reporting together with the sharded-knn regression and the `wp.init()` ordering bug; nothing was drafted.
+
+## Review 2026-12-22, round 4 delta (linux-gfx942, reviewer, fleet job mi300b-20261221-225649)
+
+Requested by Jeff Daily: review `1e3ac3c3..c099eeda` (porter round 4, `0ace1970` and `c099eeda`) with the pr-review skill, running code. The work lock was held by the first dispatch of this same review (fleet job 222341, 06:26Z; confirmed by recomputing its holder id), which ended when this host's container was recreated at 06:55Z, so it was taken over as a resume. One MI300X (`HIP_VISIBLE_DEVICES=5`), `ulimit -c 0`, `timeout` around every GPU run. Nothing was pushed to the fork.
+
+### Port Review: physicsnemo (moat-port, delta 1e3ac3c3..c099eeda)
+
+Makes the union-find's racing path-splitting store atomic and initializes Warp before `connected_components` takes the launch stream. **Approve**: no blocking problem. Two wording findings in a pushed commit message go on the squash list. A child agent fact-checked every finding and tried to refute the "no other racing store" claim; it refuted nothing.
+
+#### Commit Hygiene (squash list, does not block)
+
+1. `c099eeda` body, last sentence: "The mesh and ISLA test directories pass as before in shuffled orders." ISLA does not pass: 17 to 19 tests failed in each of the porter's orders, all in classes that failed before the change. Replace with: "test/mesh passes in three shuffled orders. The ISLA directory has the same failures as before this change."
+2. `c099eeda` body: "Split with `wp.atomic_exch`, which removes the race". It removes the store/store race; the finds still read `parent` with plain loads while other threads write it. Replace with: "which makes the competing stores atomic". ("On CPU ... is a plain store" is a plain read and write; same line.)
+
+#### Records corrected in place (records-only)
+
+- Validation 2026-12-22, callers of the union-find: the list missed `mesh/remeshing/_remeshing.py`, `mesh/repair/nonmanifold_edges.py` (4 sites), `mesh/repair/orientation.py` and `mesh/utilities/_topology.py`.
+- Round 4, cost: "within noise to about 3%" held only for the two shapes timed (table below).
+- Round 4, sweep: `_mark_wse_deleted_batch`'s index is never repeated (`topk` indices are distinct, and deleted ones are skipped), and the "unclear" items are now checked.
+- The lesson on racing plain stores: states that it takes two writers.
+
+### Evidence (checks that found no problem)
+
+Environment, built fresh in the job directory: `rocm[libraries,devel,device-gfx942]==10.2.0`, `torch[device-gfx942]==2.13.0+rocm10.2.0`, `torchvision==0.28.0+rocm10.2.0`, Warp `1.17.0+rocm10.2.amd0` (released wheel, sha256 checked), physicsnemo editable with `[mesh-extras,model-extras,datapipes-extras,uq-extras,sym]` and the dev group. The optional backends (CuPy, apex, TransformerEngine, PyG, hipMM, hipRAFT, earth2grid) and the CPU-only torch venv were not built: the delta's tests do not need them, and `test/mesh` has the same pass and skip counts as the porter's full environment.
+
+- **Validator's input (2**20 random pairs, 2**18 elements), labels against scipy:**
+
+  | tree | 20 calls in one process | 20 fresh processes, one call each |
+  |---|---|---|
+  | `1e3ac3c3` (needs an early `wp.init()`) | 4 right | 20 right |
+  | `0ace1970` (init fix, plain store) | 1 right | 19 right |
+  | `c099eeda` | **20 right** | **20 right** |
+
+  Without an early `wp.init()`, `1e3ac3c3` raises the recorded `AttributeError`; `c099eeda` returns `tensor([0, 0, 2, 2, 4], device='cuda:0')` for the commit's one-line example.
+- **Strengthened test alone, fresh processes:** plain store (`0ace1970` with the new test file) failed 10 of 10; `c099eeda` passed 20 of 20.
+- **Algorithm unchanged:** random graphs (0.3 to 4 pairs per element), chains, sorted chains, stars, and duplicate and self pairs, 2 to 2**20 elements, against scipy: 56 of 56 right on CPU, 168 of 168 on the GPU. By reading: the exchange writes the same value to the same non-root element and its return value is unused; a hook's compare-and-swap succeeds only on a root, so a split cannot undo a hook. The kernel ISA has 4 `global_atomic_swap_x2` where the plain build has plain stores.
+- **`uf3.hip` from the notes, 30 reps:** plain: wrong labels 27 (n=2**18, m=2**20) and 2 (n=2**20, m=2**20); atomic split, with plain or atomic root stores: 0 differences of any kind. Leaving the root kernel's same-value stores plain is right.
+- **Cost, MI300X, median ms of 100 calls, 3 alternating repeats (range):**
+
+  | input (elements / pairs) | plain | atomic |
+  |---|---|---|
+  | random 2**12 / 2**14 | 0.26 to 0.27 | 0.26 to 0.28 |
+  | random 2**12 / 2**17 | 0.43 to 0.45 | 0.46 to 0.49 |
+  | random 2**12 / 2**20 | 1.29 to 1.33 | 2.35 to 2.41 |
+  | random 2**14 / 2**20 | 2.22 to 2.28 | 2.93 to 3.07 |
+  | random 2**16 / 2**20 | 1.51 to 1.62 | 1.90 to 2.28 |
+  | random 2**18 / 2**20 | 1.61 to 1.78 | 1.74 to 1.88 |
+  | random 2**20 / 2**20 | 1.66 to 1.68 | 1.79 to 1.82 |
+  | random 2**20 / 2**22 | 3.33 to 3.36 | 3.29 to 3.43 |
+  | face adjacency of a triangle grid, 980000 / 1468600 | 1.12 to 1.13 | 1.37 to 1.39 |
+
+  So up to 1.8 times on small dense inputs and about 23% on a mesh-shaped one, never more than about 1.1 ms a call. Accepted for a correctness fix; no commit makes a cost claim.
+- **Sweep, repeated independently:** an AST pass over every `wp.kernel`/`wp.func` (434 functions, 643 array stores) listed the 214 stores whose index is not purely the thread id; those and the Triton stores with data-dependent indices were read with their callers, by the reviewer and separately by the child agent. No other kernel plain-stores different values to one element in one launch.
+  - `_nm_cells_kernel`: `forest.cells` is a permutation by construction (`_tree_intrinsic._scatter`), and at run time in 20 of 20 forests (1 to 200000 cells, 1 or 3 groups, with and without repeated points).
+  - Two-pass CSR fills: `radius_search` and the figconvnet search gave the brute-force counts with no duplicate pair, 20 of 20 calls each (84851 pairs). `_write_wse_csr` and `_bvh_warp._fill` have the same structure (same query and predicate in both passes); read, not stressed.
+  - **Store/read races, which round 4's sweep did not consider** (Poisson-disk reads `candidate_alive[neighbor]` while its owner writes it): a plain-HIP probe in which every thread reads 32 random words around its one plain write, then a copy kernel compared with a D2H copy. One writer per word: 0 of 800 reps stale (n = 2**10 to 2**22, 200 each). A second writer per word: 22 of 800 stale, so the probe can see the fault. Only words with two writers are at risk.
+- **LBVH `__threadfence()` claim is right:** the compiled `_node_boxes_kernel` has `buffer_wbl2 sc1` and `buffer_inv sc1` before the arrival `global_atomic_add`, so the snippet is not compiled out. The fence matters: the same protocol in plain HIP without it is wrong in 79 of 80 reps, with it 0 of 1580. `node_boxes` against the torch boxes: 960 of 960 equal (2**12, 2**16, 2**18, 2**20 points, both topologies, leaf sizes 1 and 8). There is no fence between the atomic and the reads of the sibling's box, which is formally an acquire gap; it was not seen to fail, including 400 reps with a random delay of up to 20000 clock ticks between the fence and the atomic. That is not a proof; the kernel is upstream's and not part of this delta.
+- **`test/mesh`, `-n 8 --dist load`, shuffled:** seeds 11 and 13: 8203 passed, 52 skipped, 0 failed; seed 12: 8202 passed, 53 skipped, 0 failed (the extra skip is `test_cluster_tree.py:660`, "needs about 96 GiB of free device memory", with other suites on the same GPU).
+- **Callers' tests, serial, shuffled (seeds 21, 22, 23):** `test_duplicate_detection.py`, `boundaries`, `repair`, `generate`, `remeshing`, `test_hidden_syncs.py`: 913 passed, 5 skipped, 0 failed each.
+- **`test/experimental/models/isla`, `-n 8`, shuffled:** seed 31: 20 failed, 1582 passed; seed 32: 17 failed, 1585 passed. `1e3ac3c3` with seed 31: also 20 failed, 1582 passed, the same tests except one stream-timing test on each side. The classes are the recorded ones (13 goldens, 2 float64 softmax, 1 smooth direction, the rest stream timing under load); `test_isla_second_stream.py test_isla_query_shared.py` serially: 56 passed, 1 skipped, 3 of 3 times. `test/models/globe`: 339 passed.
+- **Hygiene:** titles 49 and 71 characters, no `[ROCm]` prefix (shared code; right), `Signed-off-by` on both as upstream's CONTRIBUTING requires, no agent trailer; `jargon.py --port` clean, `audit-commits` OK, ASCII, `ruff check` clean, 0 commits behind the fork's `main`. The measured claims in both messages reproduced, except the two sentences above. No compiled code, so no nvcc compile; not run on NVIDIA.
+- **Deferral `physicsnemo-warp-launch-before-init`:** reproduced with `ClusterTree.from_points` in a fresh process at `c099eeda`; the count of 31 files is right.
+
+### Verdict
+
+`review-passed` at `c099eeda73874c0e8954093fe6706aa64793c1ac`.
+
+### Questions for jeff
+
+1. **The wider `wp.init()` ordering bug** (deferral `physicsnemo-warp-launch-before-init`). In a fresh process, the public `ClusterTree.from_points` on a GPU tensor fails with `AttributeError: 'NoneType' object has no attribute 'cuda_devices'`, and 31 files share the call order. Recommendation: rule it `now`, as one shared commit calling `wp.init()` at the top of `FunctionSpec.warp_launch_context` plus a fresh-process test, and do it before the gfx942 revalidation, since it moves the head.
+2. **Telling NVIDIA about the union-find race.** It is upstream's code. Recommendation: no separate report now; carry the fix on the fork and decide it together with the sharded-knn regression and the `wp.init()` ordering bug.
