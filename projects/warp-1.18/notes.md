@@ -2543,3 +2543,140 @@ Question from jeff: clang-cl compiles at -O0 when it is given no /O flag; were t
 - **Host code in the shipped wheels:** `wp_volume_get_voxel_size` in warp.dll of each release (1.14 to 1.17) keeps its arguments in registers and has the std::map lookup inlined as a loop; `wp_array_scan_int_host` has no argument home-slot spills; warp-clang.dll's `_wp_assert` is shrink-wrapped. None of these has -O0 code shape.
 - **Kernels compiled at run time** do not depend on the host compiler: hipRTC gets an explicit `-O<level>` from Warp's optimization level, and CPU kernels are compiled by warp-clang's own LLVM with its own level.
 Scripts and extracted files: `agent_space/w118/optcheck/` (cmp.py, tot.py; not committed).
+
+## Phase 3 check (linux-gfx1201), 67342f9f
+
+2026-12-22, requested by jeff Daily under "Ruling: gfx1201 host fault (2026-12-21)": the first gfx1201 check (`5daf7903`) stopped on a host fault; the host has since been power-cycled (up 8 minutes at the start, both cards at 519 MB `USED_VRAM`). Not a porter round: `port/warp-1.18` checked out and `orient.sh` run only to sync, no lock taken, no stage or platform change, fork not edited and nothing pushed (clone push URL `DISABLED`). Dispatcher pin `HIP_VISIBLE_DEVICES=0,1` kept (this time the right indices); one-GPU runs used a subset of it. Every GPU run under `ulimit -c 0`, `timeout -k 60`, a fresh `WARP_CACHE_PATH`, cwd `agent_space/`, its own session with stdin from `/dev/null`, the source tree first on `PYTHONPATH`, and the zombie reaper of the earlier check (`agent_space/run.sh <label> <seconds> <python args>`, below), under `utils/timeit.sh warp-1.18 test`.
+
+**Verdict: the host fault is gone, and no failure points at the port or at a new ROCm defect.** The 30-start init check had 0 bad starts; no process crashed at init, and the reaper never fired in any run. Tiles in release and debug mode, geometry and texture files pass. The full default suite ran on one GPU four times (`--maxjobs` 4, 4, 3, 2) and on two GPUs twice (`--maxjobs` 4, 2); the one-GPU run at `--maxjobs 2` is **clean: Ran 9461, OK (skipped=149)**, with exactly the 13 expected error lines. Every failure in them is one class: the parallel workers fill the 16 GiB card (`USED_VRAM` sampled at 16283-16286 MB of 16304 MB, even at `--maxjobs 3`), a process that does not expect it gets a device out-of-memory, and where that OOM hits a `hipMallocAsync` (Warp's 1-byte priming allocation in `get_context_info`, or `wp_alloc_device_async`) the process then segfaults, the signature of ROCm/rocm-systems#17242 (warp-1.17's `hip-freeasync-after-mallocasync-oom-double-free`, closed by jeff as superseded by that issue). Each failing test passes alone 3 of 3, and a probe reproduces the exact failure with a card filled by another process (below). None of the named intermittents appeared. The two-GPU run at `--maxjobs 2` still had one out-of-memory error (`test_cuda_graph_alloc_transient_stream_cuda_0`, OOM in `wp_cuda_graph_launch`, the case warp-1.17's Finding 1 also recorded), OK alone 3 of 3.
+
+### Step 1: startup check (before any build)
+`agent_space/startcheck.sh <ROCm 10.2 root> <log>`: 30 fresh `python -I hipinit.py <root>` processes (the earlier check's ctypes probe: load the job venv's ROCm 10.2 `libamdhip64.so.7`, call `hipGetDeviceCount`), each under `ulimit -c 0` and `timeout 60`, `HIP_VISIBLE_DEVICES=0,1`: **30 of 30 exit 0, each `rc 0 count 2`**. (`core_pattern` still pipes to apport.) The earlier check had 7 to 13 bad starts per 30 on this host.
+
+### Environment
+- Job venv `$FLEET_VENV` (Python 3.11.17, ROCm 10.1.0 linked from the image): `pip install --ignore-installed --extra-index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[devel,device-gfx1201]==10.2.0"` -> `python -m rocm_sdk version` 10.2.0, `libamdhip64.so.7.17.26434`; then `pip install usd-core nlopt build` (usd-core 26.11, nlopt 2.11.0), which pulled numpy 2.4.6 over 1.26.4, so `pip install --no-deps --force-reinstall numpy==1.26.4`: afterwards only `numpy-1.26.4.dist-info` is present, scipy 1.10.1 imports and `nlopt.opt(nlopt.LD_MMA, 2)` builds.
+- git-lfs 3.4.1 from its GitHub release into `agent_space/bin` (sha256 `1772dc260961db27958088740b7e9ecebf945abad8c2d504d412448f53faf147`, the earlier check's).
+- Fresh clone: `GIT_LFS_SKIP_SMUDGE=1 git clone --branch release/1.18.0.amd0 https://github.com/AMD-Ecosystem/warp projects/warp-1.18/src`, push URL `DISABLED`, `git checkout 67342f9f0173b0b19c797c33ee9ddfc4485e5088` (= `origin/release/1.18.0.amd0`), `git lfs pull`, `git lfs fsck` OK, LFS `pre-push` moved to `pre-push.lfs-original`.
+- Build (`agent_space/build.sh` under `utils/timeit.sh warp-1.18 compile`, 48.5 s): `python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx1201 --no-rocm-rpath -j 24` -> "Warp build succeeded", 40 `warning:` lines, all the known `hipError_t` `nodiscard` set. Banner `Warp 1.18.0+rocm10.2.amd0 initialized:` / `ROCm 10.2, HIP runtime 7.17` / `"cuda:0"` and `"cuda:1"` : `"AMD Radeon RX 9070 XT" (16 GiB, gfx1201, mempool enabled)`, `CUDA peer access: Not supported` (as in warp-1.15 to 1.17 on this host, so no `check_p2p()` override applies); `Device.arch` 120.
+- Integrity: `git -C projects/warp-1.18/src status --porcelain --untracked-files=no` empty at the end.
+
+### Results (library at `67342f9f`, `python -m warp.tests -s autodetect ...`)
+| run | devices | result |
+|---|---|---|
+| `-p "test_tile*.py" --maxjobs 4` | HIP 0 | **Ran 1021 in 189.1 s, OK (skipped=17)**, 0 `Warp CUDA error` lines |
+| `-p "test_tile*.py" --maxjobs 4 --warp-debug`, every tile file except `test_tile_struct.py` (`-k warp.tests.tile.<file>.` for the other 32 files) | HIP 1 | **Ran 992 in 298.6 s, OK (skipped=17)**, 0 error lines |
+| `test_tile_struct.py` in debug mode without `test_tile_struct_constructor_assign_stack_cpu` (`agent_space/run_except.py debug warp.tests.tile.test_tile_struct test_tile_struct_constructor_assign_stack_cpu`) | HIP 1 | **Ran 28, OK** |
+| `--maxjobs 4 -k warp.tests.geometry.` | HIP 0 | **Ran 433 in 73.2 s, OK (skipped=1)**: `TestDelaunay.test_flip_graph_capture_cuda_0` (conditional graph nodes) |
+| `--maxjobs 4 -k warp.tests.cuda.test_texture` (`test_texture.py` 233, `test_texture_compiler.py` 56) | HIP 0,1 | **Ran 289 in 20.9 s, OK (skipped=1)**: `test_texture_interop_requires_hardware` ("No suitable devices"); `test_texture_sample_rejects_32bit_int_{cpu,cuda_0,cuda_1}` ok |
+| full suite 1, `--maxjobs 4` | HIP 0 | Ran 9461 in 512.0 s, FAILED (failures=1, errors=4396, skipped=98): out-of-memory, then the runner's process pool broke ("86/243 suites completed"; 4395 tests reported as crashed). Below |
+| full suite 2, `--maxjobs 4`, `PYTHONFAULTHANDLER=1`, VRAM sampled every second | HIP 0 | Ran 9461 in 803.9 s, FAILED (failures=3, skipped=149): three CPU tile cases whose child process segfaults at exit after an OOM. Below |
+| full suite 3, `--maxjobs 3`, the same | HIP 0 | Ran 9461 in 996.3 s, FAILED (failures=1, skipped=149): `TestTilePrint.test_register_tile_cpu_blocks`, the same signature |
+| full suite 4, `--maxjobs 2`, the same | HIP 0 | **Ran 9461 in 1889.9 s, OK (skipped=149)**, the 13 expected error lines (7 x 906, 3 x 719, 2 x 1, 1 x 2 `alloc_cache_alloc`); `USED_VRAM` still reached 16278 MB in the last 220 s |
+| full suite, two GPUs, `--maxjobs 4`, the same | HIP 0,1 | Ran 13779 in 817.2 s, FAILED (failures=1, skipped=209): `TestTileSort.test_tile_sort_heap_backed_cpu_cpu`, the same signature |
+| full suite, two GPUs, `--maxjobs 2`, the same | HIP 0,1 | Ran 13779 in 2393.9 s, FAILED (errors=1, skipped=209): `TestGraph.test_cuda_graph_alloc_transient_stream_cuda_0`, `RuntimeError: Graph launch error: Warp CUDA error 2: out of memory (in function wp_cuda_graph_launch, warp/native/warp.cu:5182)`, plus 1 x `2: out of memory (wp_cuda_stream_synchronize)`; the 27 expected error lines otherwise. Alone (`python -m unittest -v <id>`, HIP 0,1): **OK 3 of 3** |
+
+- Tile skips, both modes: MathDx 8 + 4, the 64 KiB budget 4 (66688 x2, 66816, 67584 bytes needed), NVRTC 1, the 17 of the earlier gfx1201 check and of gfx1100/gfx942 for one GPU. Debug total 992 + 28 pass, 17 skip, the one upstream CPU case left out. Passing in both modes: `test_tile_sort_radix_path_cuda_0`, `test_tile_reduce_struct_texture_field{,_single_warp}_cuda_0`.
+- Test counts: one GPU 9461 (`cpu` 3087, `cuda_0` 3265), two GPUs 13779 (`cpu` 3125, `cuda_0` 3265, `cuda_1` 3131), the same totals as porting session 6's gfx1100 suites. Every skip in the two-GPU junit has a recorded reason: conditional graph nodes and pause/resume (1.14 ruling), "No suitable devices" 28, MathDx 16 + 8, JAX too old 10, "Insufficient free memory" 10 (below), the shared-memory budget 8, the no-peer and no-mempool-access gates of this pair (6 "Peer-to-Peer transfers not supported", 6 + 3 + 1 + 1 + 1 access gates), Matplotlib 5, the HIP graph instantiation gate 3, C.4's PTX checks 3, warp-clang ASan 4, and the pairs and singles of session 6's list. One GPU: 149, the same reasons with the one-GPU gates, 4 of them "Insufficient free memory".
+- `Warp CUDA error` lines: full suite 2 has the one-GPU set of 13 (7 x 906, 3 x 719, 2 x 1, 1 x 2 `alloc_cache_alloc` from `test_oom_failure`) plus 3 x `2: out of memory (get_context_info, warp.cu:416)`, one per failing child; the two-GPU suite has the set of 27 (14 x 906, 6 x 719, 4 x 1, 2 x 2, 1 x 900) plus 1 such line; suite 3 has 13 + 1; suite 4 has exactly the 13.
+- Known intermittents ("For validators"): none appeared. In suites 2 and the two-GPU suite the radix-sort bit-range cases, `test_array_runtime_zero_step_*`, `test_devices_can_access_self_cuda_*`, `test_tape_copy_adjoint_stream_cuda_*`, `test_texture_sample_rejects_32bit_int_*` and the three int32 segmented-sort cases that failed on gfx950 at `5daf7903` (`test_segmented_sort_pairs_invalid_ranges`, `..._invalid_inferred_range`, `TestApicSegmentedSort.test_capture_with_invalid_segmented_sort_range`) all pass (21 and 32 such cases ok); 2813 pool-off `TestAsync` copies pass in the two-GPU suite.
+- Host health during the runs: the reaper found no zombie in any run (no `*.reaped` file), no `Fatal Python error` or `Segmentation fault` in any runner log outside the children named below, `USED_VRAM` back to 519 MB on both cards after every run, no process left behind.
+
+### The failures: device memory exhausted by the suite's workers, then ROCm/rocm-systems#17242
+- Full suite 1: `Warp CUDA error 2: out of memory (wp_alloc_device_async, warp.cu:1197)` in `TestDeterministicCounter.test_counter_phase0_suppresses_strided_gap_view_cuda_0` (ERROR, `Failed to allocate 16 bytes on device 'cuda:0'`), then `2: out of memory (check_kernel_launch, deterministic.cu:75)` and `test_counter_reproducibility_cuda_0` FAIL ("counter runs differ", 1024 of 1024: the second launch did not run). Later in the run the process pool broke; run without `PYTHONFAULTHANDLER`, so which worker died is not known, but a worker whose `hipMallocAsync` failed dying afterwards is #17242's signature. This is warp-1.17's Finding 1 (porting session 5: an OOM in `wp_alloc_device_async`, then "process pool broken") at `--maxjobs 4` instead of 6. Both deterministic cases alone (`python -m unittest -v <both ids>`, HIP 1): **OK 3 of 3**.
+- Full suites 2, 3 and two-GPU: the failing tests (`TestTilePrint.test_register_tile_cpu_blocks`, `TestTileSort.test_tile_sort_heap_backed_cpu_cpu`, `TestTileSort.test_tile_sort_surviving_lane_heap_backed_cpu_cpu`) each run a CPU-only kernel in a child process (`run_python_subprocess`, which hides only `CUDA_VISIBLE_DEVICES`, so the child still opens the HIP device). The child prints its result (`[1 2 3 4 5 6 7 8] = tile(...)`, `ok`), then logs `Warp CUDA error 2: out of memory (in function get_context_info, warp/native/warp.cu:416)` and dies with SIGSEGV (rc -11). `warp.cu:416` is upstream's `check_cuda(cudaMallocAsync(&dummy, 1, NULL))`, the driver-bug workaround that primes a new context's default-stream pool; followed by `cudaFreeAsync(dummy)` of the null pointer. Alone (`python -m unittest -v <three ids>`, HIP 0): **OK 3 of 3**; `test_tile_sort_heap_backed_cpu_cpu` alone with both GPUs visible: **OK 3 of 3**.
+- **Probe** (`agent_space/probes/fill_vram.py` and `child.py`, below), HIP 1: one process fills the card with `hipMalloc` (256 MiB, then 16 MiB, then 1 MiB blocks until each fails: 15758 MiB held, `USED_VRAM` 16277 MB) and holds it; meanwhile `child.py` (start Warp, one CPU kernel, print, exit) under `run.sh`: **3 of 3 print `ok 8`, log the same `get_context_info, warp.cu:416` OOM line, and segfault (rc 139)**. With the holder gone: 3 of 3 `ok 8`, rc 0. So the failure needs only a full card at the moment a Warp process starts, whatever fills it.
+- What fills the card: VRAM sampled once a second rose above 12 GB at about 580 s and stayed at 15.5-16.3 GB for the last 100 to 140 s of suites 2 and 3 (the tile classes run last, which is where the CPU-block children sit). warp-1.17's Finding 1 gives the mechanism: the HIP allocation cache keeps each worker's freed blocks up to the device's total memory (no environment knob for the threshold; `WARP_ENABLE_HIP_ALLOC_CACHE=0` turns it off, and then any caught OOM in a `hipMallocAsync` crashes at exit, #17242). 1.18's suite has 717 more tests than 1.17's (9461 against 8744 on one GPU) and new CPU-block tests that start child processes late in the run, so `--maxjobs 4`, which passed 1.17 on these cards, is no longer enough; `--maxjobs 3` failed the same way, and `--maxjobs 2` passed on one GPU. With two GPUs at `--maxjobs 2` each worker also holds cached memory on both cards, and the one OOM there (a graph launch) is warp-1.17 Finding 1's second case; that process did not crash, since the graph launch's OOM is not a failed `hipMallocAsync`.
+- The same cache effect inside one process: `test_copy_large_stride_*` and `test_fill_large_*` need 12 GB free and skip under the suite ("Insufficient free memory"). Alone (`-k test_copy_large_stride -k test_fill_large --maxjobs 1`, HIP 0,1, three times): `test_fill_large_cuda_{0,1}` and `test_copy_large_stride_cpu_cpu` pass, the 8 cross-device copies skip, because `test_fill_large` ran first in the process and its 8.6 GB stays cached. `-k test_copy_large_stride` alone: `cpu_cpu`, `cpu_cuda0`, `cpu_cuda1`, `cuda0_cpu`, `cuda1_cpu` pass; `cuda0_cuda0`, `cuda0_cuda1`, `cuda1_cuda0`, `cuda1_cuda1` skip (each card reports 16.2-16.5 GB free in a fresh process).
+- Not a port defect: the failing code paths (CPU tile kernels, the deterministic counter) are unrelated to the device memory they lose, each passes alone, and the probe fails without any test. Not a new ROCm defect: the crash after a failed `hipMallocAsync` is ROCm/rocm-systems#17242 (warp-1.17 deferral `hip-freeasync-after-mallocasync-oom-double-free`, closed as superseded by it on 2026-12-15); nothing in warp-1.14 to 1.18's notes or deferrals describes a separate defect here. The earlier check's HIP-init segfaults (with no memory pressure, at the first `hipGetDeviceCount`) did not recur.
+
+### For jeff
+1. The host repair worked: 0 of 30 bad starts, no init crash, no zombie in any GPU run of this check.
+2. gfx1201 has one clean full suite at `67342f9f`: one GPU, `--maxjobs 2` (9461 OK). Both two-GPU suites (`--maxjobs` 4 and 2) failed one test each on device out-of-memory, each OK alone 3 of 3, so there is no clean two-GPU suite. Every failure seen is the OOM-then-#17242 class above and passes alone; whether that is enough for this platform's Phase 3 evidence, or a clean suite at lower parallelism is required, is your call. The suite needs less parallelism on these 16 GiB cards than "For validators" says (`--maxjobs 4`). The underlying cause is the HIP allocation cache keeping each worker's freed blocks up to the card's total memory (warp-1.17 Finding 1's note for you); a lower default threshold, or a test-runner setting that turns it down, would let the suite share a small card, and that is a port design change, not something this check could make.
+3. Not run here: the GL interop under GLX (the plan's gfx1201 row; porting session 6 ran the same code path on gfx1100), the two-GPU file session and forced p2p (no peer access on this pair, so the override does not apply), and debug mode with two GPUs (deferral `hip-debug-module-load-hang-multi-gpu`).
+
+### For validators (added)
+- linux-gfx1201 (16 GiB RX 9070 XT): at `--maxjobs 4` and 3 the 1.18 suite fills the card in its last minutes; a CPU test whose child logs `out of memory (get_context_info, warp.cu:416)` and exits -11, or an OOM followed by "process pool broken", is that, not a finding. Rerun it alone. Use `--maxjobs 2` for the one-GPU suite (clean here); with two GPUs even `--maxjobs 2` hit one graph-launch OOM.
+- `test_copy_large_stride_*` and `test_fill_large_*` skip under the suite on 16 GiB cards; run `-k test_copy_large_stride` alone to exercise the CPU-device pairs.
+
+### Surface
+No entry moved (a check, not a porter round). This is gfx1201 evidence at `67342f9f` for `test:tile` and `device:tile-wavefront-width` (release and debug), `feature:device-textures` (hardware sampler), the geometry entries, and `test:warp-tests-default-suite` subject to item 2 above.
+
+### Scripts
+`agent_space/startcheck.sh` (with the earlier check's `hipinit.py`, unchanged):
+```bash
+#!/bin/bash
+# 30 fresh processes that only call hipGetDeviceCount, each under ulimit -c 0 and timeout 60.
+# Usage: startcheck.sh <rocm root> <log>
+ulimit -c 0
+for i in $(seq 1 30); do
+  out=$(timeout 60 "$FLEET_VENV/bin/python" -I "$(dirname "$0")/hipinit.py" "$1" 2>&1); rc=$?
+  echo "$i exit=$rc $out" >> "$2"
+done
+```
+`agent_space/run.sh` (the earlier check's reaper, run in the foreground loop):
+```bash
+#!/bin/bash
+# run.sh <label> <seconds> <python args...>: one GPU run with the source tree on PYTHONPATH, no core files,
+# a timeout, a fresh kernel cache, cwd outside the tree, its own session and stdin from /dev/null.
+# Zombies of this run with live threads (a crash stuck in the apport core pipe) are logged to <log>.reaped and killed.
+label=$1; secs=$2; shift 2
+A="$(cd "$(dirname "$0")" && pwd)"
+ulimit -c 0
+export WARP_CACHE_PATH=$(mktemp -d "$A/cache.$label.XXXX")
+export PYTHONPATH="$A/../projects/warp-1.18/src${PYTHONPATH:+:$PYTHONPATH}"
+log="$A/logs/$label.log"
+cd "$A"
+setsid timeout -k 60 "$secs" "$FLEET_VENV/bin/python" "$@" > "$log" 2>&1 < /dev/null &
+pid=$!
+while kill -0 $pid 2>/dev/null; do
+  for p in $(ps -eo pid,stat | awk '$2 ~ /^Z/ {print $1}'); do
+    t=$(ls /proc/$p/task 2>/dev/null | sed -n 2p)
+    [ -n "$t" ] || continue
+    if tr '\0' '\n' < /proc/$p/task/$t/environ 2>/dev/null | grep -qx "WARP_CACHE_PATH=$WARP_CACHE_PATH"; then
+      echo "$(date -Is) reaped pid $p exit_code=$(awk '{print $52}' /proc/$p/stat) threads=$(ls /proc/$p/task | wc -l)" >> "$log.reaped"
+      kill -KILL $p
+    fi
+  done
+  sleep 10
+done
+wait $pid; rc=$?
+echo "rc $rc" >> "$log"
+exit $rc
+```
+`agent_space/vram.sh`:
+```bash
+#!/bin/bash
+# Sample USED_VRAM of both cards once a second until <stopfile> exists. Usage: vram.sh <out> <stopfile>
+while [ ! -e "$2" ]; do
+  echo "$(date +%s) $(amd-smi metric -m -g 0 1 2>/dev/null | awk '/^GPU:/{g=$2} /  USED_VRAM:/{printf "g%s=%s ", g, $2}')" >> "$1"
+  sleep 1
+done
+```
+`agent_space/probes/fill_vram.py` (run with `python -I fill_vram.py <rocm root>`, stdin from a FIFO held open while the child runs):
+```python
+# Fill the visible GPU with hipMalloc blocks (256 MiB, then 16 MiB, then 1 MiB, until each fails), print the
+# count, then hold until stdin closes. Usage: python fill_vram.py <rocm root>
+import ctypes, glob, sys
+lib = ctypes.CDLL(glob.glob(sys.argv[1] + "/lib/libamdhip64.so.7")[0])
+held = 0
+for size in (256 << 20, 16 << 20, 1 << 20):
+    while True:
+        p = ctypes.c_void_p()
+        if lib.hipMalloc(ctypes.byref(p), ctypes.c_size_t(size)) != 0:
+            break
+        held += size
+print("held MiB", held >> 20, flush=True)
+sys.stdin.read()
+```
+`agent_space/probes/child.py` (`agent_space/run.sh probe_full_<i> 120 probes/child.py`):
+```python
+# What the failing tests' children do: start Warp, run one CPU kernel, print ok, exit.
+import warp as wp
+@wp.kernel
+def k(a: wp.array(dtype=int)):
+    a[wp.tid()] = 1
+a = wp.zeros(8, dtype=int, device="cpu")
+wp.launch(k, dim=8, inputs=[a], device="cpu")
+print("ok", a.numpy().sum(), flush=True)
+```
+`agent_space/run_except.py` is the earlier gfx950/gfx1201 checks' script of that name.
