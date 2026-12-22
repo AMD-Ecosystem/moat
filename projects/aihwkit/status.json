@@ -7,7 +7,7 @@
   "priority": 0.0,
   "ext_type": "cmake",
   "adopted_at": "2026-06-04T01:19:43Z",
-  "updated_at": "2026-12-22T05:14:10Z",
+  "updated_at": "2026-12-22T19:34:56Z",
   "head_sha": "357bee199f0b920bad64cbd1beac1a29da7477ba",
   "depends_on": [],
   "pr_url": "https://github.com/IBM/aihwkit/pull/770",
@@ -204,5 +204,12 @@
   },
   "fix_merged_at": "2026-11-18T16:47:55Z",
   "reviewed_sha": "357bee199f0b920bad64cbd1beac1a29da7477ba",
-  "porting": null
+  "porting": null,
+  "pr_approval": {
+    "approved_by": "jeffdaily",
+    "at": "2026-12-22T19:33:57Z",
+    "head_sha": "357bee199f0b920bad64cbd1beac1a29da7477ba",
+    "content_sha256": "81e17767b040b2fabbfe73d54f3155a89c70df68d8ceb56d81e28ca5a6b92145",
+    "review_pr": "https://github.com/AMD-Ecosystem/aihwkit/pull/3"
+  }
 }
