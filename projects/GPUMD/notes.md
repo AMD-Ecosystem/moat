@@ -3355,3 +3355,31 @@ Side observation, not a delta effect: gpumd and nep are 8 B and 24 B smaller tha
 Integrity: `git status --porcelain --untracked-files=no` empty at 3c3da8ce. Nothing pushed to the fork.
 
 Result: device code and host code are identical on gfx942, so the 02670c01 pass was carried forward: `moatlib.py carry-forward GPUMD linux-gfx942 3c3da8ce binary-equiv --host-checked`. This covers a single-target `HIP_ARCH=gfx942` build only; a mixed build that includes a gfx11 or gfx120x target schedules this file with max-ilp for gfx942 too, and that gfx942 code has not been run.
+
+## Validation 2026-12-21 (windows-gfx1151) -- sync round 4 at 3c3da8ce (subset, by jeff's ruling)
+
+GPU: AMD Radeon 8060S (gfx1151, wave32 APU, 20 CUs), Windows 11, `HIP_VISIBLE_DEVICES=0`, `ulimit -c 0`, one GPU process at a time (tasklist checked: no other gpumd/nep process), each step run once under `timeout 900`. Toolchain: TheRock ROCm **10.2.0** pip SDK (`agent_space/cumm_venv/Lib/site-packages/_rocm_sdk_devel`; `hipcc --version`: HIP 7.17.26434, AMD clang 24.0.0git bdc35841), not the 7.14 SDK of the 2026-12-04 run. Fresh clone `agent_space/gpumd-win8` of AMD-Ecosystem/GPUMD `moat-sync-ff9d191` at **3c3da8ceb818dc05048614cafacb70c09cdf74ca** (= record head_sha = reviewed_sha), protect-fork installed, tracked tree clean. Nothing pushed; `moat-port` untouched. amdhip64_7.dll, amd_comgr.dll, hiprtc0717.dll, hiprtc-builtins0717.dll and rocm_kpack.dll staged next to the executables (10.2 versions); `<sdk>/bin` also on PATH for hipblas/hipsolver/hipfft.
+
+### Build
+    utils/timeit.sh GPUMD compile -- bash -c "cd <clone>/src && mingw32-make -f makefile.hip gpumd nep nesk HIP_ARCH=gfx1151 LDFLAGS=\"-L<sdk>/lib\" CC=\"<sdk>/bin/hipcc.exe\" CFLAGS=\"-O3 --offload-arch=gfx1151 -DUSE_HIP -std=c++17\" -j8 -k"
+rc 0, 111.6 s, "The gpumd executable is successfully compiled!", 0 `error:` lines, no ld.lld crash (the 02670c01 copyPhysReg crash does not occur). 251 hipcc compile commands in the log. gpumd 19667968 B, nep 4170752 B, nesk 740352 B (copied to `.exe` for the harness).
+
+**max-ilp log check:** the command-line `CFLAGS` did not suppress the makefile's guard. `-mllvm -amdgpu-sched-strategy=max-ilp` appears on **exactly one** compile command, `phonon/nep_analytic_hessian.cu` (`hipcc.exe -O3 --offload-arch=gfx1151 -DUSE_HIP -std=c++17 -mllvm -amdgpu-sched-strategy=max-ilp -I./ ... -c phonon/nep_analytic_hessian.cu`), and on none of the other 250 (`grep -c max-ilp` = 1).
+
+### Pre-run read of the sources
+- `test_replica.py` (now `tests/pytest/test_replica.py`) diff since bd6ca061: path edits, and fewer loop iterations in other tests (clock cases reuse one prepared directory, solver/mode cross-products halved). The two batched tests (`check_batched_matches_per_slot`: 20 + 2x40 MD steps on the 2000-atom PbTe `prepare_large`, repeat=2) are unchanged: no repeat loop, no allocation anywhere near 2 GiB.
+- Regression manifest: `neighbor_alias_control` no longer exists. Upstream eba22008 (2026-12-10, "remove redundant regression case") moved it into pytest contract cases, and the suite no longer prints a relations line, so relation `neighbor_alias_translation_invariance` has no regression-runner counterpart. The other six cases exist unchanged by id; there is no unchanged equivalent to substitute, so the subset is 6 cases, not 7. Fixtures are the same small systems; no repeat loop.
+
+### Tests (real gfx1151)
+Python: `agent_space/cumm_venv` python 3.12.10 (pytest 9.2.0; the torch312_venv of 12-04 is gone) with `PYTHONPATH=agent_space/pydeps7` (ase 3.30.0, calorine 4.1, numpy 2.5.5, same deps dir as 12-04); `GPUMD_COMMAND`/`GPUMD`/`NEP_COMMAND` point at the `.exe` files.
+- `cd tests/pytest; python -m pytest test_replica.py -k test_batched_matches_per_slot -v` -> **2 passed** (prd, remd), 7.41 s (12-04: 2 passed, 7.07 s). Nothing else of test_replica.py was run.
+- `python tests/regression/run_regression.py --repo-root . --suite full --baseline src/gpumd.exe --candidate src/gpumd.exe --baseline-nep src/nep.exe --candidate-nep src/nep.exe --program gpumd --timeout-scale 3 --case neighbor_alias_aliased --case nve --case nvt_ber --case nvt_nhc --case npt_ber_iso --case nvt_mttk` -> **6 passed, 0 failed** (12-04: 7 passed incl. the since-removed `neighbor_alias_control`, plus the translation-invariance relation).
+- No hang, fault or 719. Not run (ruling): the other 18 replica tests, the NEP/pytest suites, the full regression, and test_smooth_cutoff_analytic_hessian_matches_fd.
+
+### Hessian test safety read (not run)
+`tests/pytest/test_nep_model_consistency.py::test_smooth_cutoff_analytic_hessian_matches_fd[2,3,4]` (the test that exercises `phonon/nep_analytic_hessian.cu`): per order it trains a tiny model with `nep` (COMMON_KEYWORDS: population 10, generation 2, on the small shared train.xyz), runs one `compute_hessian analytic` gpumd job on a 4-atom cluster in a 15 A box, then 12 central-difference gpumd runs (2 atoms x 3 axes x +/-) of `run 1` on the same 4 atoms. There is a Python loop of 6 iterations (12 gpumd launches) per order, 39 gpumd launches and 3 nep trainings in total across the 3 orders, each a few MB of GPU memory and sub-second; no repeat-until loop, no atomics stress, no allocation of any size. It also ran as 3 passed (13 s) on gfx1100 at this head. It looks safe for this laptop in my reading (many short sequential process launches, each exiting cleanly; the known laptop hazards are long repeated kernels and multi-GiB allocations, neither present); jeff decides whether to add it.
+
+### Gates
+Integrity: `git status --porcelain --untracked-files=no` empty in the clone at 3c3da8ce. `python utils/jargon.py --port GPUMD`: clean. CUDA gate: done at 3c3da8ce on mi355 (entry above), not repeated here. Documentation: `makefile.hip` and `doc/installation.rst` unchanged by this check; the documented build was reproduced above with the Windows CFLAGS.
+
+Result: **completed** at 3c3da8ce on windows-gfx1151.
