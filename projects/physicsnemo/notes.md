@@ -1170,3 +1170,137 @@ for dt in (torch.float16, torch.bfloat16):
 ## Lesson for cuda-to-rocm: torch symmetric memory can rendezvous but never signal on RDNA3 PCIe peers
 
 For faults-memory-streams.md (multi-GPU). On two Radeon PRO W7800 (gfx1100) with peer access, PyTorch's `get_symm_mem_workspace` succeeds, but `barrier()` and `put_signal`/`wait_signal` never complete (torch 2.13 and 2.15 on ROCm 10.2; on 2.15 only a wait that starts after the peer's signal returns). Code that treats a successful rendezvous as proof the transport works (a halo exchange choosing symmetric memory over all-to-all) hangs with both ranks spinning and no error. Probe with a bounded signal round trip before choosing the transport, and keep the collective fallback. (physicsnemo)
+
+## Porter round 5 (2026-12-22, linux-gfx1100, two Radeon PRO W7800, fleet job rx7900-20261222-015223-port5)
+
+Requested by Jeff Daily: fix the two gfx1100 validation failures at `1e3ac3c3` (notes "Validation 2026-12-22 (linux-gfx1100)", "What the porter must decide" 1 and 2) as new commits on `c099eeda`. Pushed `c099eeda..a8f40291` to the fork's port branch; `advance-head` to `a8f40291`.
+
+### Environment
+
+The validator's job venv (rx7900-20261221-184445) hard-linked with `cp -al` (its `cpuref` and `t215` scratch venvs left out, every `__pycache__` dropped). The 161 text files that named the old job (console-script shebangs, `pyvenv.cfg`, the editable `.pth`, `00_amdsmi_first.pth`, `direct_url.json` files) were rewritten to new files (`sed` to a temp file plus `mv`, so no hard-linked inode was edited); `grep -rl` then finds no reference to the old job in the venv, binaries included, and no symlink points into it. The fork clone is `git clone --local` of the validator's clone (objects hard-linked, fresh worktree) with `origin`/`upstream` reset to GitHub, `moat-port` from `origin`, `protect-fork` run. torch 2.13.0+rocm10.2.0, warp 1.17.0+rocm10.2.amd0, `HIP_VISIBLE_DEVICES=0,1` (dispatcher pin) kept, `ulimit -c 0`, every GPU run under a timeout with torchrun wrapped in the validator's `run2.sh` (kills the ranks too).
+
+### 1. Halo transport: why the signal is lost (diagnosis)
+
+`sig_probe.py` (below): after the rendezvous, each rank `put_signal`s its peer and `wait_signal`s it on a side stream, then reads both signal pads through a second stream. Rank 0 finished; rank 1's wait never did. Rank 0 read rank 1's pad *remotely* as `[0, 0, 1, ...]` (its own signal, slot `world*channel + 0`, is in memory), while rank 1 read its *own* pad as all zeros: the waiting GPU keeps reading a stale value of its own memory, so a peer's P2P write is not visible to the spinning CAS. Writing 1 into rank 1's own slot from rank 1 (a local `fill_` on another stream) released the wait at once and every later NCCL collective and `torch.cuda.synchronize()` completed. Over later runs the loss is in both directions: GPU 1 missed GPU 0's signal in every run, GPU 0 missed GPU 1's in about a third (2 of 6). torch's own device-side `timeout_ms` cannot bound the probe: on timeout the kernel calls `trap()`/`abort()` (`CUDASymmetricMemory-inl.cuh`), which kills the process.
+
+`symm_sig.py` (validator's reproducer) rerun here at the start of the round, 90 s bound each: `signal` -- both ranks queue `put_signal`/`wait_signal` at 0.05 s and never finish; `barrier` -- both ranks stage and never return. So the PyTorch-level hang still stands (deferral `torch-symm-mem-signal-hang-gfx1100`; the diagnosis above should go in that report).
+
+### 1. The fix (`4a52180f`, `[ROCm] Probe symmetric-memory signals before choosing the halo transport`)
+
+`_check_symm_mem_ipc` keeps the rendezvous and, only when `torch.version.hip` is set, calls `_signal_round_trip_ok(handle, group_name)`: `dist.barrier`, then on a side stream four rounds of `put_signal` to every peer followed by `wait_signal` from every peer on channel 0, one event after each step. The host polls each event (10 s deadline per step while all is well, none after a failure). A step still pending is released by hand -- a wait by writing 1 to its own slot, a put by writing 0 to the peer's slot it spins on -- and polled again; if even that fails it warns, skips the synchronize and still joins the agreement. Then the own channel-0 slots are zeroed, and an `all_reduce(MIN)` of the per-rank result makes every rank choose the same backend (`_symm_mem_usable` caches it per group, as before). CUDA's path is unchanged (rendezvous only). `test_halo_scatter_symm_mem_equivalence_1d`'s `_symm_mem_capable` asks `_symm_mem_usable(mesh)` on ROCm after its own rendezvous, so it skips on such a host instead of hanging; on CUDA it is unchanged.
+
+Evidence on the two W7800 (`select_probe.py`: `torchrun --standalone --nproc-per-node 2`, `select_halo_backend(None)` then an NCCL `all_reduce` and `torch.cuda.synchronize()`):
+- Real probe: funcol in 16 of 16 runs (13 with one handshake round while iterating, 3 with the final four rounds), about 10.1 s once per process group, the cached call 0.1 ms; the all_reduce and synchronize afterwards complete in every run.
+- A put stuck on a non-zero peer slot (`PRESIGNAL=1`, rank 1 pre-writes its slot): before the put release was added the probe fell back but rank 0's later synchronize hung on the spinning put kernel (killed); with it, funcol in 10 s and everything after completes.
+- Success branch: with rank 1's waits stubbed out (a proxy handle, one round), symm_mem was chosen in 0.08 to 0.27 s in 4 of 6 runs (the other 2 were GPU 0 missing GPU 1's signal, i.e. the real defect), so the synchronize/zero/agree-True path runs. With four rounds the stub cannot model a healthy host (skipping rank 1's waits leaves rank 0's round-2 put waiting), so the four-round success path is shown only by its identity with the halo backend's own put/wait pattern; gfx942 revalidation is the real check (below).
+- `torchrun --standalone --nproc-per-node 2 -m pytest test/domain_parallel/test_halo_scatter_compile.py --multigpu-static -q`, defaults: 4 passed, 8 skipped (6 cpu parametrizations, the 2 symm-mem equivalence cases); before: hang in `test_halo_scatter_correct_1d[cuda:0-aot_eager]`.
+- Static shard, defaults (no `PHYSICSNEMO_HALO_BACKEND`), one Inductor cache per rank (`-p rank_cache`, for the separate deferral `torch-inductor-cache-cross-rank-device`): `torchrun --standalone --nproc-per-node 2 -m pytest test/ --multigpu-static -p no:cacheprovider -p rank_cache -rfE --timeout=900 -q` -- **1071 passed, 235 xfailed, 4 failed** (`test_knn_1dmesh` x4, upstream, deferral `physicsnemo-sharded-knn-unregistered-op`), 2:51. gfx942's 1073 includes the 2 equivalence cases that skip here.
+- Dynamic shard: `python -m pytest test/ --multigpu-dynamic -p no:cacheprovider -rfE --timeout=900 -q` -- **36 passed**, 7:23.
+- `test/distributed/test_halo_scatter_gloo.py` (GPUs hidden): 13 passed.
+
+What MI300X (gfx942) takes: ROCm, so the probe runs once per group. The gfx942 validations recorded the symm-mem equivalence test passing with symm-mem auto-selected (`assert select_halo_backend(mesh).name == "symm_mem"` in that test), so its signals arrive: every step settles within the deadline, no release, `ok` is True on every rank, and `select_halo_backend` returns symm_mem as before, after one barrier, 4 x 2 x (world-1) one-block kernels and one all_reduce. If gfx942 regressed, the same test's assert would fail there (`_symm_mem_capable` now asks the probe on ROCm, and a false probe skips rather than fails, so the reviewer should check gfx942's static run reports the two equivalence cases as passed, not skipped). Not run on gfx942 in this round.
+
+### 2. fp16 GELU (`a8f40291`, `[ROCm] ISLA: build the 16-bit GELU table from PyTorch's 16-bit kernel`)
+
+Measured on gfx1100 (`gelu_paths.py`, `gelu_bwd.py`, both GPUs, below):
+- Forward: native fp16 `gelu(x)` vs `gelu(x.float()).to(fp16)`: 3 of 63488 finite inputs, 1 ulp (the validator's three). bf16: 0. Native fp16 is path-independent (strided, misaligned, single-element, 2-D transposed, in-place: 0 differences from contiguous), so it is a well-defined function on ROCm. Correction to the validation record: with mpmath (50 digits) the native kernel is the correctly rounded value at all three inputs (x=0.00133895874: exact 6.70194598e-4, distances 2.3839e-7 native vs 2.3845e-7 table; x=-0.00133895874 the same mirrored; x=-1.48535156: 3.0496e-5 vs 3.0539e-5); every exact value is within 0.0004 ulp of a rounding tie. The validator's float64 check had called the table correct at the first two.
+- Backward: `(dy.float() * gelu_backward(1, x.float())).to(fp16)` (what the fused kernel computes) vs native fp16 `gelu_backward(dy, x)`: 29 of 507904 (8 draws of the test's `dy`), all 1 ulp, closer to float64: native 17, table 12; bf16 0; native backward also path-independent. The validator saw only the forward failure because the test's forward assert stops it first.
+- Verdict: the forward mismatch is a defect in our path's construction (the table assumes the CUDA build's property that the 16-bit kernel is exactly the float32 kernel rounded, which the module docstring states; on ROCm the kernels are compiled apart), fixable exactly. The backward mismatch is a CUDA-specific assumption in the test that no table can satisfy (the rounding of a float32 product inside PyTorch's ROCm fp16 kernel), unbiased against float64.
+- Fix: `_gelu_tables` takes the forward table from `gelu(x16)` when `torch.version.hip` is set (CUDA builds it as before; the module docstring says so); the backward table's first column (`f.float()`) follows. In `test_fused_basis_gelu_tables_are_pytorchs_gelu_on_every_input` the backward comparison allows 1 ulp (int16 bit-pattern distance) on ROCm only; CUDA keeps `torch.equal`. The forward asserts and the kernel-read test are unchanged and bitwise on both.
+- `python -m pytest test/experimental/models/isla/test_isla_tree_read.py -k gelu -q`: 4 passed (with `c099eeda`'s files: 2 failed, the two fp16 cases).
+- `python -m pytest test/experimental/models/isla -n 8 --dist loadfile -p no:cacheprovider -q --timeout=1200 -rf`: 1587 passed, 15 failed, 497 skipped, 1 xfailed (5:00); the 15 are exactly the validator's known ones (13 `test_isla_goldens` CPU-BLAS fixture cases, 2 `test_tree_read_cuda_matches_cpu_float64`, pytorch#208337).
+
+### Content checks
+
+- `python3 utils/jargon.py --port physicsnemo`: clean; also `--commits main..moat-port` and `--diff main..moat-port` with `-C projects/physicsnemo/src`: clean (22 commits). A planted sample with in-house words fails it (rc 1), so the check runs.
+- `python3 utils/prose.py` on both commit messages: clean. `moatlib.py audit-commits physicsnemo`: OK. Titles 72 and 69 characters, `[ROCm]`, one line per paragraph, "Authored with Claude.", Test Plan, `Signed-off-by: Jeff Daily`.
+- `ruff check` and `ruff format --check` on the four files: clean.
+- `git -C projects/physicsnemo/src status --porcelain`: clean at `a8f40291`.
+- `wp.init()` ordering in the other 31 files: untouched (deferral `physicsnemo-warp-launch-before-init`, unruled).
+
+### What the review must check
+
+1. `_signal_round_trip_ok`: the release logic (a wait released by its own slot, a put by the peer's slot), the agreement all_reduce being reached on every rank on every path (including the warning path, which skips the synchronize), and that the probe is collective exactly where the old rendezvous already was (once per group, inside `_symm_mem_usable`, from the custom op's eager implementation).
+2. That CUDA's selection is unchanged (`torch.version.hip` gate in `_check_symm_mem_ipc` and in the test's `_symm_mem_capable`; the latter's `return True` moved out of the `try` with the same meaning).
+3. The 10 s once-per-group cost on hosts that lose signals, and whether four rounds is the right strength (a host that loses signals only rarely could still pass; the evidence here is 16 of 16 failing at least one direction in one round).
+4. The GELU split: forward table from the 16-bit kernel on ROCm only, and the ROCm-only 1-ulp backward tolerance with its measured basis (29 of 507904, unbiased).
+5. For the next gfx942 validation: the static shard should show `test_halo_scatter_symm_mem_equivalence_1d[aot_eager|inductor]` passed (not skipped), proving the probe keeps MI300X on symm-mem.
+
+### Reproducers (this round)
+
+`sig_probe.py` (`torchrun --standalone --nproc-per-node 2 sig_probe.py`):
+
+```python
+import os, sys, time, torch, torch.distributed as dist
+import torch.distributed._symmetric_memory as symm_mem
+rank = int(os.environ["RANK"]); torch.cuda.set_device(rank)
+dist.init_process_group("nccl", device_id=torch.device("cuda", rank))
+g = dist.group.WORLD.group_name
+t0 = time.time()
+def log(m): print(f"[rank{rank} {time.time()-t0:6.2f}s] {m}", flush=True)
+h = symm_mem.get_symm_mem_workspace(g, 1 << 20); log("workspace ok")
+peer = 1 - rank; ws = 2; ch = 1
+pad = h.get_signal_pad(rank, (64,), torch.uint32)
+ppad = h.get_signal_pad(peer, (64,), torch.uint32)
+side = torch.cuda.Stream(); aux = torch.cuda.Stream()
+def pads():
+    with torch.cuda.stream(aux):
+        a = pad[:8].to(torch.int64).cpu(); b = ppad[:8].to(torch.int64).cpu()
+    aux.synchronize(); return a.tolist(), b.tolist()
+dist.barrier()
+with torch.cuda.stream(side):
+    h.put_signal(peer, channel=ch); e1 = torch.cuda.Event(); e1.record()
+    h.wait_signal(peer, channel=ch); e2 = torch.cuda.Event(); e2.record()
+dl = time.time() + 10
+while time.time() < dl and not (e1.query() and e2.query()): time.sleep(0.05)
+log(f"put done {e1.query()} wait done {e2.query()} pads {pads()}")
+if not e2.query():
+    with torch.cuda.stream(aux):
+        pad[ws * ch + peer].fill_(1)
+    aux.synchronize()
+    dl = time.time() + 10
+    while time.time() < dl and not e2.query(): time.sleep(0.05)
+    log(f"after local release: wait done {e2.query()} pads {pads()}")
+dist.barrier(); torch.cuda.synchronize(); dist.destroy_process_group(); log("done")
+```
+
+Output: rank 0 `put done True wait done True pads ([0,0,0,...], [0,0,1,...])`; rank 1 `put done True wait done False pads ([0,0,0,...], [0,0,0,...])`, then `after local release: wait done True`.
+
+`select_probe.py` (`torchrun --standalone --nproc-per-node 2 select_probe.py`):
+
+```python
+import os, time, torch, torch.distributed as dist
+rank = int(os.environ["RANK"]); torch.cuda.set_device(rank)
+dist.init_process_group("nccl", device_id=torch.device("cuda", rank))
+from physicsnemo.domain_parallel.shard_utils import halo_scatter as hs
+t0 = time.time(); b = hs.select_halo_backend(None); t1 = time.time(); b2 = hs.select_halo_backend(None)
+print(f"[rank{rank}] first select {b.name} in {t1-t0:.2f}s, cached {b2.name} in {time.time()-t1:.4f}s", flush=True)
+x = torch.ones(4, device="cuda"); dist.all_reduce(x); torch.cuda.synchronize()
+print(f"[rank{rank}] all_reduce after probe {x[0].item()}", flush=True)
+dist.destroy_process_group()
+```
+
+`gelu_bwd.py` (the backward measurement):
+
+```python
+import torch
+F = torch.nn.functional
+for dt in (torch.float16, torch.bfloat16):
+    x = torch.arange(1 << 16, dtype=torch.int32, device="cuda").to(torch.int16).view(dt)
+    ok = torch.isfinite(x); xf = x.float()
+    g = torch.ops.aten.gelu_backward(torch.ones_like(xf), xf)
+    gen = torch.Generator(device="cuda").manual_seed(0); n = 0
+    for _ in range(8):
+        dy = torch.randn(x.shape, generator=gen, device="cuda").mul(4).to(dt)
+        ref = torch.ops.aten.gelu_backward(dy, x); tab = (dy.float() * g).to(dt)
+        n += int((ok & (ref != tab) & ~(ref.isnan() & tab.isnan())).sum())
+    print(dt, "mismatches", n)
+```
+
+## Lesson for moat-porting: a probe that polls a pgrep pattern kills its own shell
+
+`pkill -f "<pattern>"` from the agent's shell killed that shell again in this round (exit 144), and a background `until ! pgrep -f "<pattern>"` loop never ended because it matched its own command line; select PIDs with `ps -eo pid,cmd | grep "[p]attern"` (the bracket keeps grep and the shell from matching) instead. Extends the earlier lesson "a killed torchrun leaves its ranks running on the GPUs". (physicsnemo)
+
+## Lesson for cuda-to-rocm: on RDNA3 PCIe peers a spinning GPU misses the peer's write to its own memory
+
+For faults-memory-streams.md (multi-GPU), refining "torch symmetric memory can rendezvous but never signal on RDNA3 PCIe peers". On two W7800 the peer's `put_signal` store reaches the waiting GPU's memory (the peer reads it back over P2P), but the waiting GPU's spinning compare-and-swap on its own pad keeps seeing the old value; a local store to the same slot releases it immediately. The loss is intermittent and in both directions. A host-bounded probe therefore works without device-side timeouts (which `trap()` and kill the process): run the signals on a side stream, poll events from the host with a deadline, release a stuck wait by writing its own slot and a stuck put by clearing the peer slot it spins on, repeat the handshake a few times because some signals do arrive, and agree on the outcome with a collective so all ranks pick the same transport. (physicsnemo)
