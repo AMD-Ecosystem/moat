@@ -780,3 +780,5 @@
 {"kind":"phase","ts":"2026-12-22T23:14:51Z","phase":"test","seconds":1689.417,"exit":0,"cmd":"/usr/bin/python3 -I /var/lib/jenkins/fleet/jobs/mi355-20261222-142637-val17-jitllm-gfx950-prompt/work/scripts/queue.py new n1,n2,n3,n4,n5 /var/lib/jenkins/fleet/jobs/mi355-20261222-142637-val17-jitllm-gfx950-prompt/work/classes-ord.txt"}
 {"kind":"phase","ts":"2026-12-22T23:36:42Z","phase":"test","seconds":1300.164,"exit":0,"cmd":"/usr/bin/python3 -I /var/lib/jenkins/fleet/jobs/mi355-20261222-142637-val17-jitllm-gfx950-prompt/work/scripts/queue.py old old1,old2,old3,old4,old5 /var/lib/jenkins/fleet/jobs/mi355-20261222-142637-val17-jitllm-gfx950-prompt/work/cl-old-ord.txt"}
 {"kind":"session","ts":"2026-12-22T23:37:24Z","epoch":1797982644.974441,"event":"end","platform":"linux-gfx950"}
+{"kind":"session","ts":"2026-12-22T22:30:12Z","epoch":1797978612.229008,"event":"start","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-22T23:39:25Z","epoch":1797982765.569706,"event":"end","platform":"linux-gfx942"}

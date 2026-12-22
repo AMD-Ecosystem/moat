@@ -5343,6 +5343,42 @@ The review counted 1279 with 4 skips. Here only the usual `ModelLoaderProviderBa
 64 greedy tokens, prompt "Explain in three sentences why the sky is blue.", sha256 of stdout. The image is built from 75feda8c with GraalVM (BUILD SUCCESS, 63 downcalls) and run with the launcher's `-Dtornado.enable.mathOptimizations=false`.
 
 | model | a9ce8676 JVM, 8.3.0 | 75feda8c JVM, 8.3.1 | 75feda8c image |
+## Validation 2026-12-22 (linux-gfx942, MI300X, validator; full run at fork `moat-port` 75feda8c)
+
+Requested by Jeff Daily: a full validation of the round 17 sync (upstream 3.3.0, TornadoVM 8.3.1), following "Validation 2026-12-21 (linux-gfx942 ...)" so the runs compare. One AMD Instinct MI300X, `HIP_VISIBLE_DEVICES=2` from the dispatcher (kept), `ulimit -c 0`, a timeout around every GPU run. No lock taken, nothing pushed to the fork.
+
+**Result: pass. Completed at 75feda8c**, with two gaps:
+
+- **The LFM2 classes did not run on real weights.** Their licence does not cover us (question 1). `Lfm2BatchKernelAccelTest` uses synthetic data and did run.
+- **RCCL on two GPUs did not run.** The dispatcher gave one GPU (question 2).
+
+The CUDA compile check is still owed from round 17: this host has no CUDA toolkit. **cuda-not-validated: no nvcc or NVRTC here.**
+
+### Toolchain
+
+- Copied (`cp -a`) from the review 17 job, which was only read: JDK Temurin 21.0.13.1, GraalVM CE 25.6.5.1, Maven repositories, TornadoVM 8.3.1 `2eee6c26` HIP-only (jdk21 and jdk22plus), and 8.3.0 for the a9ce8676 runs. TornadoVM was **not rebuilt** in this job.
+- 333 text files and 6 symlinks were repointed. No symlink or RUNPATH names another job. Compiled composable_kernel objects still hold old job names as strings, as before.
+- ROCm is the image's Python environment, read-only. `tornado --devices`: `0:0 (DEFAULT) HIP AMD Instinct MI300X`, 192 GB.
+- 45 fixtures (153 GB) were fetched anonymously from the repositories these notes name; every sha256 matches the Hub's. The 8B Llama is the SanctumAI file `ea19c8cc...`. Licences by model card: Apache-2.0, MIT or Llama community; Mistral-7B-v0.3 is Apache-2.0 at its base model; Qwen1.5-MoE is tongyi-qianwen, which allows commercial use below 100 million monthly users. The nemochonk weights were not fetched.
+- `granite-4.0-1b-F16.gguf` is not published. unsloth's BF16 file `ffe7afe7...` under that name reproduces round 11's digits exactly, so that is what this platform used before.
+
+### CPU side
+
+| run | result | before |
+|---|---|---|
+| `./mvnw -B -Dtornadovm.sdk clean install` | **1279 / 0 / 0 / 4** | review 17: the same |
+| `./mvnw -B clean install`, `TORNADOVM_HOME` unset | **1279 / 0 / 0 / 4** | the same |
+| `TornadoDevicesTest`, HIP SDK | **15 / 0 / 0 / 0** | the same |
+| `python3 -m unittest discover -s scripts/tests` | 177 OK (14 skipped) | the same |
+| `./mvnw -B -Pspotless spotless:check` | BUILD SUCCESS | the same |
+
+At a9ce8676 the suites were 1234 / 0 / 0 / 1. The extra 45 tests come with upstream's merge. Three of the four skips are absent fixtures: the suites ran with the 3-model directory, as in the review.
+
+### JVM generation and the HIP native image
+
+`./jitllm run --gpu --hip -v --temperature 0 --max-new-tokens 64`, prompt "Explain in three sentences why the sky is blue.", sha256 of stdout. The image ran with the launcher's `-Dtornado.enable.mathOptimizations=false`.
+
+| model | JVM a9ce8676 (8.3.0) | JVM 75feda8c (8.3.1) | native image 75feda8c |
 |---|---|---|---|
 | Llama-3.2-1B Q8_0 | `624ce16f789ff963` | same | same |
 | Qwen3-0.6B F16 | `b27b59dc24e3911d` | same | same |
@@ -5420,3 +5456,80 @@ Four passing Gemma 4 classes (CpuGpuParity, KQuantParity, KQuantBatchedPrefill, 
 ### Questions for Jeff
 
 1. **May we use the LFM2 weights for validation?** Their license excludes commercial use by a company of AMD's size, and four of the 80 classes need them. Recommendation: no. Leave those classes out on every platform and rely on `Lfm2BatchKernelAccelTest`, which needs no weights, unless AMD legal clears them. Copies that earlier jobs downloaded on other hosts would then be deleted.
+| Qwen3.5-0.8B Q4_0 | `ca7028afcf6223ae` | same | not run |
+| Gemma-4-E2B Q8_0 | `c22d37cb526b4d50` | same | same |
+| Gemma-4-E2B Q4_0 | `3e569059c299d560` | same | not run |
+
+All exit 0 with no `hipError` at `AMD_LOG_LEVEL=1`. The image warns only that two option spellings stop working in TornadoVM 8.4.0.
+
+### The 80 accelerator classes
+
+One `./mvnw -B -Dtornadovm.sdk -o verify -Paccel-tests -Dtest=<class> -Dsurefire.failIfNoSpecifiedTests=false` each. Unlike the earlier serial run, several ran at once on the GPU, each JVM pinned to 32 CPU threads.
+
+| | tests | fail | error | skip |
+|---|---|---|---|---|
+| 0ecc2614 (recorded) | 262 | 21 | 31 | 29 |
+| 75feda8c | 262 | **21** | **24** | **51** |
+
+**The whole difference is LFM2:** its four classes (22 tests) skip without weights. Before, they were 15 passes and 7 native-library refusals. Every other total matches, and the failures are the recorded ones:
+
+| class | now | recorded |
+|---|---|---|
+| LlamaCpuGpuParity, Q4_0 unsloth | rel. L2 0.0565781 | same |
+| GpuFp16KvLlama3B, 4 cases | 0.0246, 0.0434, 0.0284, 0.0648 | same |
+| GpuFp16KvLlamaQ4 | 0.0383 | same |
+| GpuFp16KvGemma4Q8 | 0.0141 / 0.0132 | same |
+| GpuFp16KvQwen35Q4 | 0.0498 / 0.0507 / 0.0507 | same |
+| GpuFp16KvQwen35Q8 | 0.0669 / 0.0842 / 0.0842 | same |
+| Gemma4Q4_0Parity | 1219727 violations (7.386%) | **1219711 (7.385%)** |
+| Gemma4Q8_0BatchedPrefill | 6093 (0.03689%), worst 38.7x | **6094 (0.03690%), worst 38.6x** |
+| Qwen35Synthetic | 449.5097 for 450.20795 | same |
+| Qwen35MMAQ5_KPaired (2), Width256, Width256Fp16Kv | plan or bit-exact assertions | same causes |
+| Glm5NextDecode (22 E), two Gemma 4 native prefill (2 E) | not implemented on HIP | same |
+
+- **The two Gemma 4 shifts are real but negligible**, 16 and 1 elements out of 16.5 million. a9ce8676 on TornadoVM 8.3.0 still gives the old figures here, and 75feda8c gives the new ones with 16 or 32 CPU threads. So they come from the sync, not from this run's CPU limits. jitllm and TornadoVM could not be separated: a9ce8676 does not compile against 8.3.1.
+- `[kv-precision]`: 28 of 42 rows inside the 0.01 / 0.9999 bound (worst 0.99999022 / 0.0083); top-1 is 1.0 in all 42. The other 14 are the failing classes above and Qwen1.5-MoE Q4_0 (0.040), which passes its class.
+- No class log has a `hipError`, `GPU Memory Error` or `Unknown Event Type`.
+
+### Classes outside the 80
+
+| class | result | porter or review 17 |
+|---|---|---|
+| Lfm2BatchKernel | 17 / **8** / 0 / 0 | the same eight, including upstream's `mixtureHalfTilesIQ4_XS` |
+| MuseGlimmerCpuGpuParity (`-Daccel.device.memory=40GB`) | 2 / 0 / 0 / 0; rel. L2 0.0238 and 0.0096, bound 0.04 | 2 / 0 / 0 / 0 |
+| NemochonkKernels, BatchKernels, DecodeAttention | 5, 6 and 2, all pass | same |
+| Qwen35DeltaRuleWarpNumerics | 5 / 0 / 0 / 1 | same |
+| Qwen4ExpIndexerKernels, Qwen4ExpExpertKQuantWarp, Q4_KWideMatrix | 4, 5 and 3, all pass | same |
+| ConversationAccelTest, one run per method | 11 / 0 / 0 / 1 | same |
+| PromptFormContinuation, ContinuationPlacement | 7 and 3, all pass | same |
+| TurnBudget, MemoryPlanAccuracy | 4 / 0 / 0 / 0, 4 / 0 / 0 / 1 | 2 and 3 skips; more fixtures here |
+| TensorParallelLlama (`-Pnccl`, one GPU) | 2 / 0 / 0 / 0; 1.88e-4 and 0.0155 | same as at 0804d27d |
+| SharedHeadsAttention; four nemochonk model classes | skipped: Metal only; no weights | |
+
+**One crash, not the port's.** A Maven launcher JVM died with SIGSEGV in compiled `java.util.stream` code 0.4 s after start, before any test JVM existed and with no HIP library loaded. The same command passed when repeated. It happened once in more than 100 launches.
+
+### Benchmark
+
+`./jitllm bench --gpu --hip --tornadovm-sdk -v -m <model> --pp 512 --tg 128 --repetitions 5`, median tok/s, pp512 / tg128. New and old alternated, one at a time on the GPU; a CPU-only test and other jobs were running on the host.
+
+| model | 75feda8c | a9ce8676, same session | 0ecc2614 (recorded) |
+|---|---|---|---|
+| Llama-3.2-1B Q8_0 | 22497 / 600 | 21391 / 590 | 22435 / 599 |
+| Qwen3-4B Q8_0 | 4566 / 209 | 4687 / 208 | 4740 / 212 |
+| Llama-3.1-8B Q8_0 | 4191 / 162 | 4111 / 162 | 4223 / 164 |
+| gemma-4-E2B Q8_0 | 2097 / 167 | 2083 / 169 | 2096 / 170 |
+| Qwen3.5-0.8B Q8_0 | 4085 / 413 | 4120 / 426 | 4158 / 427 |
+| Qwen3-0.6B F16 | 7521 / 593 | 7674 / 594 | 7676 / 602 |
+
+- **No regression found.** Everything is within 4% of the recorded figures. The banners are unchanged: FP16 cache, graphs on, hipBLAS for Llama and Qwen3.
+- Qwen3.5 decode was repeated: 401 and 414 on the new commit, 418 and 344 on the old. The ranges overlap, so 413 against 426 is not a finding; a change of about 3% cannot be excluded.
+- LFM2.5-24B (1482 / 240 before) was not run, for its licence.
+
+### Gates
+
+`jargon.py --port jitllm`: clean. `audit-clean jitllm`: OK. `audit-commits jitllm`: only the false positive the review ruled on. The README documents the HIP build. `git -C projects/jitllm/src status --porcelain`: clean at 75feda8c.
+
+### Questions for Jeff
+
+1. **May we use the LFM2 weights?** `LFM2-8B-A1B` and `LFM2.5-24B-A2B` are under the LFM Open License v1.0, which grants no commercial use to a company with 10 million dollars or more in yearly revenue. Your rule is to treat AMD as commercial, so I did not download them. Earlier validations on gfx942, gfx950 and gfx1100 did use them. Recommendation: stop using them unless Legal clears it, and tell the gfx950 and gfx1100 validators the same. The cost is that no real LFM2 model has been checked since the sync.
+2. **Should RCCL be rerun on two GPUs at 75feda8c?** It passed at 0804d27d; round 17 and its review asked for it in this run, but I had one GPU. Recommendation: yes, as a short two-GPU job (the layer split, `TensorParallelLlamaAccelTest` and `TensorSplitAgainstLayerSplitAccelTest`), before the PR opens.

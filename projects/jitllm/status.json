@@ -8,21 +8,21 @@
   "ext_type": "java-tornadovm",
   "stage": "review-passed",
   "adopted_at": "2026-11-17T19:23:49Z",
-  "updated_at": "2026-12-22T23:37:24Z",
+  "updated_at": "2026-12-22T23:39:25Z",
   "head_sha": "75feda8c6543433e69327b1d0bdd914b03236d08",
   "depends_on": [
     "TornadoVM"
   ],
   "waivers": {},
   "platforms": {
-    "windows-gfx1151": {
+    "linux-gfx942": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": null,
+      "validated_sha": "75feda8c6543433e69327b1d0bdd914b03236d08",
       "failed_sha": null,
-      "started_at": null,
-      "completed_at": null,
-      "updated_at": "2026-11-17T19:59:57Z",
+      "started_at": "2026-11-30T22:02:08Z",
+      "completed_at": "2026-12-22T23:39:25Z",
+      "updated_at": "2026-12-22T23:39:25Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -36,16 +36,22 @@
         "first_session_at": null,
         "last_session_at": null
       },
-      "last_agent": "intake"
+      "last_agent": "validator",
+      "state": "completed",
+      "validated_prior": [
+        "0ecc2614059f4c18ab2a725e2f5cddb6935004f1",
+        "0804d27d9360d3c4c5be9809323013f40bb1d511",
+        "a9ce86767740df1d161f116408b8d26017fe0990"
+      ]
     },
-    "linux-gfx942": {
+    "linux-gfx1100": {
       "blocked": false,
       "blocked_reason": null,
       "validated_sha": "a9ce86767740df1d161f116408b8d26017fe0990",
       "failed_sha": null,
-      "started_at": "2026-11-30T22:02:08Z",
-      "completed_at": "2026-12-22T20:34:27Z",
-      "updated_at": "2026-12-22T22:04:34Z",
+      "started_at": "2026-12-17T20:10:16Z",
+      "completed_at": "2026-12-22T20:38:16Z",
+      "updated_at": "2026-12-22T20:38:16Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -59,7 +65,6 @@
         "first_session_at": null,
         "last_session_at": null
       },
-      "last_agent": "reviewer",
       "state": "completed",
       "validated_prior": [
         "0ecc2614059f4c18ab2a725e2f5cddb6935004f1",
@@ -70,8 +75,8 @@
         "to": "a9ce86767740df1d161f116408b8d26017fe0990",
         "method": "binary-equiv",
         "class": "mixed",
-        "detail": "read 0804d27d..a9ce8676: native-image metadata, docs, script only; classes identical; MI300X ROCm 10.2: TornadoDevicesTest 15/0, CPU suite 1234/0 both routes, HIP native image text = JVM (64 greedy to",
-        "at": "2026-12-22T20:34:27Z",
+        "detail": "read git diff 0804d27d..a9ce8676: native-image metadata JSON, docs and a script comment string, no Java or kernel source, 1181 class files identical; on W7800 with ROCm 10.2 and HIP the default device",
+        "at": "2026-12-22T20:38:16Z",
         "host_checked": true
       }
     },
@@ -125,14 +130,14 @@
         "a9ce86767740df1d161f116408b8d26017fe0990"
       ]
     },
-    "linux-gfx1100": {
+    "windows-gfx1151": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "a9ce86767740df1d161f116408b8d26017fe0990",
+      "validated_sha": null,
       "failed_sha": null,
-      "started_at": "2026-12-17T20:10:16Z",
-      "completed_at": "2026-12-22T20:38:16Z",
-      "updated_at": "2026-12-22T20:38:16Z",
+      "started_at": null,
+      "completed_at": null,
+      "updated_at": "2026-11-17T19:59:57Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -146,20 +151,7 @@
         "first_session_at": null,
         "last_session_at": null
       },
-      "state": "completed",
-      "validated_prior": [
-        "0ecc2614059f4c18ab2a725e2f5cddb6935004f1",
-        "0804d27d9360d3c4c5be9809323013f40bb1d511"
-      ],
-      "carry_forward": {
-        "from": "0804d27d9360d3c4c5be9809323013f40bb1d511",
-        "to": "a9ce86767740df1d161f116408b8d26017fe0990",
-        "method": "binary-equiv",
-        "class": "mixed",
-        "detail": "read git diff 0804d27d..a9ce8676: native-image metadata JSON, docs and a script comment string, no Java or kernel source, 1181 class files identical; on W7800 with ROCm 10.2 and HIP the default device",
-        "at": "2026-12-22T20:38:16Z",
-        "host_checked": true
-      }
+      "last_agent": "intake"
     }
   },
   "license_spdx": "Apache-2.0",
@@ -190,6 +182,5 @@
     "since": "2026-12-22T21:53:09Z",
     "at": "2026-12-22T22:04:34Z"
   },
-  "reviewed_sha": "75feda8c6543433e69327b1d0bdd914b03236d08",
-  "porting": null
+  "reviewed_sha": "75feda8c6543433e69327b1d0bdd914b03236d08"
 }
