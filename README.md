@@ -150,8 +150,8 @@ The project name links upstream.
 | [3DUNDERWORLD-SLS-GPU_CPU](https://github.com/theICTlab/3DUNDERWORLD-SLS-GPU_CPU) ([fork](https://github.com/AMD-Ecosystem/3DUNDERWORLD-SLS-GPU_CPU/tree/moat-port)) | ✅ | ✅ | ✅ | 🟢 [#33](https://github.com/theICTlab/3DUNDERWORLD-SLS-GPU_CPU/pull/33) |
 | [3P-ADMM-PC2](https://github.com/Samarvivian/3P-ADMM-PC2) ([fork](https://github.com/AMD-Ecosystem/3P-ADMM-PC2/tree/moat-port)) | ✅ | ✅ | ✅ | 🟣 [#10](https://github.com/Samarvivian/3P-ADMM-PC2/pull/10) |
 | [accelerated-scan](https://github.com/proger/accelerated-scan) ([fork](https://github.com/AMD-Ecosystem/accelerated-scan/tree/moat-port)) | ✅ | ✅ | ✅ | 🟢 [#17](https://github.com/proger/accelerated-scan/pull/17) |
-| [aihwkit](https://github.com/IBM/aihwkit) ([fork](https://github.com/AMD-Ecosystem/aihwkit/tree/moat-port)) | ✅ | ✅ | ✅ | 🔵 [#770](https://github.com/IBM/aihwkit/pull/770) fork is upstream's AMD path |
-| [aihwkit-1.2](https://github.com/IBM/aihwkit) ([fork](https://github.com/AMD-Ecosystem/aihwkit/tree/release/1.2.0.amd0)) | ✅ | ✅ | ✅ | — fork release line; no upstream pull request |
+| [aihwkit](https://github.com/IBM/aihwkit) ([fork](https://github.com/AMD-Ecosystem/aihwkit/tree/moat-port)) | 🔄 | 🔄 | 🔄 | 🔵 [#770](https://github.com/IBM/aihwkit/pull/770) fork is upstream's AMD path |
+| [aihwkit-1.2](https://github.com/IBM/aihwkit) ([fork](https://github.com/AMD-Ecosystem/aihwkit/tree/release/1.2.0.amd0)) | ✅ | ✅ | ✅ | 🔵 released on the fork as `v1.2.0-amd0` ([branch](https://github.com/AMD-Ecosystem/aihwkit/tree/release/1.2.0.amd0)) |
 | [alien](https://github.com/chrxh/alien) ([fork](https://github.com/AMD-Ecosystem/alien/tree/moat-port)) | ✅ | ✅ | ✅ | 🟣 [#710](https://github.com/chrxh/alien/pull/710) |
 | [amgcl](https://github.com/ddemidov/amgcl) ([fork](https://github.com/AMD-Ecosystem/amgcl/tree/moat-port)) | ✅ | ✅ | ✅ | 🟣 [#315](https://github.com/ddemidov/amgcl/pull/315) |
 | [anari-visionaray](https://github.com/szellmann/anari-visionaray) ([fork](https://github.com/AMD-Ecosystem/anari-visionaray/tree/moat-port)) | ✅ | ✅ | ✅ | 🟣 [#10](https://github.com/szellmann/anari-visionaray/pull/10) |
@@ -160,7 +160,7 @@ The project name links upstream.
 | [arrayfire](https://github.com/arrayfire/arrayfire) ([fork](https://github.com/AMD-Ecosystem/arrayfire/tree/moat-port)) | ✅ | ✅ | ✅ | 🔵 [#3708](https://github.com/arrayfire/arrayfire/pull/3708) fork is upstream's AMD path |
 | [AutoDock-GPU](https://github.com/ccsb-scripps/AutoDock-GPU) ([fork](https://github.com/AMD-Ecosystem/AutoDock-GPU/tree/moat-port)) | ✅ | ✅ | ✅ | 🟢 [#320](https://github.com/ccsb-scripps/AutoDock-GPU/pull/320) |
 | [autoware_cuda](https://github.com/autowarefoundation/autoware_cuda) ([fork](https://github.com/AMD-Ecosystem/autoware_cuda/tree/moat-port)) | 🔄 | 🔄 | 🎫 | 🟢 [#14](https://github.com/autowarefoundation/autoware_cuda/pull/14) |
-| [autoware_universe](https://github.com/autowarefoundation/autoware_universe) ([fork](https://github.com/AMD-Ecosystem/autoware_universe/tree/moat-port)) | 🔧 | 🔧 | 🎫 | — |
+| [autoware_universe](https://github.com/autowarefoundation/autoware_universe) ([fork](https://github.com/AMD-Ecosystem/autoware_universe/tree/moat-port)) | ✅ | ✅ | 🎫 | — |
 | [axolotl](https://github.com/axolotl-ai-cloud/axolotl) ([fork](https://github.com/AMD-Ecosystem/axolotl/tree/moat-port)) | 🔧 | 🔧 | 🔧 | — |
 | [bam](https://github.com/ZaidQureshi/bam) ([fork](https://github.com/AMD-Ecosystem/bam/tree/moat-port)) | 🚫 | 🚫 | 🚫 | ⏸ on hold |
 | [barney](https://github.com/NVIDIA/barney) ([fork](https://github.com/AMD-Ecosystem/barney/tree/moat-port)) | ✅ | ✅ | ✅ | 🟣 [#46](https://github.com/NVIDIA/barney/pull/46) |
@@ -173,6 +173,7 @@ The project name links upstream.
 | [catboost](https://github.com/catboost/catboost) ([fork](https://github.com/AMD-Ecosystem/catboost-moat/tree/moat-port)) | ✅ | ✅ | ✅ | 🟢 [#3111](https://github.com/catboost/catboost/pull/3111) |
 | [catboost-1.2](https://github.com/catboost/catboost) ([fork](https://github.com/AMD-Ecosystem/catboost/tree/release/1.2.10.amd0)) | ✅ | ✅ | ⬜ | — fork release line; no upstream pull request |
 | [Clair3](https://github.com/HKU-BAL/Clair3) | ⬜ | ⬜ | 🎫 | — |
+| [colabfold-cuda](https://github.com/sokrypton/colabfold-cuda) ([fork](https://github.com/AMD-Ecosystem/colabfold-cuda/tree/moat-port)) | ✅ | ✅ | 🎫 | — |
 | [colmap](https://github.com/colmap/colmap) ([fork](https://github.com/AMD-Ecosystem/colmap/tree/moat-port)) | ✅ | ✅ | 🎫 | 🟣 [#4635](https://github.com/colmap/colmap/pull/4635) via [#4795](https://github.com/colmap/colmap/pull/4795) |
 | [ColossalAI](https://github.com/hpcaitech/ColossalAI) ([fork](https://github.com/AMD-Ecosystem/ColossalAI/tree/moat-port)) | 🔧 | ✅ | 🎫 | — |
 | [ComfyUI-3D-Pack](https://github.com/MrForExample/ComfyUI-3D-Pack) | ⬜ | ⬜ | ⬜ | ⚖️ license-restricted -- gap-matrix intake 2026-11-10: licence issues in bundled components |
@@ -190,17 +191,17 @@ The project name links upstream.
 | [cudaKDTree](https://github.com/ingowald/cudaKDTree) ([fork](https://github.com/AMD-Ecosystem/cudaKDTree/tree/moat-port)) | ✅ | ✅ | ✅ | 🟣 [#40](https://github.com/ingowald/cudaKDTree/pull/40) |
 | [CudaSift](https://github.com/Celebrandil/CudaSift) ([fork](https://github.com/AMD-Ecosystem/CudaSift/tree/moat-port)) | ✅ | ✅ | ✅ | 🟢 [#97](https://github.com/Celebrandil/CudaSift/pull/97) |
 | [CuMesh](https://github.com/JeffreyXiang/CuMesh) ([fork](https://github.com/AMD-Ecosystem/CuMesh/tree/moat-port)) | ✅ | ✅ | ✅ | 🟢 [#36](https://github.com/JeffreyXiang/CuMesh/pull/36) |
-| [cumm](https://github.com/FindDefinition/cumm) ([fork](https://github.com/AMD-Ecosystem/cumm/tree/moat-port)) | ✅ | ✅ | ⬜ | — |
+| [cumm](https://github.com/FindDefinition/cumm) ([fork](https://github.com/AMD-Ecosystem/cumm/tree/moat-port)) | ✅ | ✅ | ✅ | 🟢 [#38](https://github.com/FindDefinition/cumm/pull/38) |
 | [cumm-0.8](https://github.com/FindDefinition/cumm) ([fork](https://github.com/AMD-Ecosystem/cumm/tree/release/0.8.2.amd0)) | ⬜ | 🔧 | 🔧 | — fork release line; no upstream pull request |
 | [cuopt](https://github.com/NVIDIA/cuopt) | ⬜ | ⬜ | ⬜ | ⚪ other |
 | [cuPDLP-C](https://github.com/COPT-Public/cuPDLP-C) ([fork](https://github.com/AMD-Ecosystem/cuPDLP-C/tree/moat-port)) | ✅ | ✅ | ✅ | 🟢 [#41](https://github.com/COPT-Public/cuPDLP-C/pull/41) |
 | [cuPDLPx](https://github.com/MIT-Lu-Lab/cuPDLPx) ([fork](https://github.com/AMD-Ecosystem/cuPDLPx/tree/moat-port)) | ✅ | ✅ | ✅ | 🟣 [#94](https://github.com/MIT-Lu-Lab/cuPDLPx/pull/94) |
 | [cupoch](https://github.com/neka-nat/cupoch) ([fork](https://github.com/AMD-Ecosystem/cupoch/tree/moat-port)) | ✅ | ✅ | ✅ | 🟣 [#143](https://github.com/neka-nat/cupoch/pull/143) |
 | [cupy](https://github.com/cupy/cupy) ([fork](https://github.com/ROCm/cupy/tree/moat-port)) | ✅ | ✅ | ✅ | 🟢 [#10467](https://github.com/cupy/cupy/pull/10467) |
-| [cupy-14.2](https://github.com/cupy/cupy) ([fork](https://github.com/ROCm/cupy/tree/release/14.2.0.amd0)) | ✅ | ✅ | ⬜ | — fork release line; no upstream pull request |
+| [cupy-14.2](https://github.com/cupy/cupy) ([fork](https://github.com/ROCm/cupy/tree/release/14.2.0.amd0)) | ✅ | ✅ | ✅ | 🔵 released on the fork as `v14.2.0-amd0` ([branch](https://github.com/ROCm/cupy/tree/release/14.2.0.amd0)) |
 | [CuRast](https://github.com/m-schuetz/CuRast) ([fork](https://github.com/AMD-Ecosystem/CuRast/tree/moat-port)) | ✅ | ✅ | ✅ | 🟢 [#2](https://github.com/m-schuetz/CuRast/pull/2) |
 | [curobo](https://github.com/NVlabs/curobo) ([fork](https://github.com/AMD-Ecosystem/curobo/tree/moat-port)) | 🔧 | 🔧 | 🔧 | — |
-| [cuSZ](https://github.com/szcompressor/cuSZ) ([fork](https://github.com/AMD-Ecosystem/cuSZ/tree/moat-port)) | 🔄 | 🔄 | 🔄 | 🟢 [#91](https://github.com/szcompressor/cuSZ/pull/91) |
+| [cuSZ](https://github.com/szcompressor/cuSZ) ([fork](https://github.com/AMD-Ecosystem/cuSZ/tree/moat-port)) | ✅ | ✅ | ✅ | 🟢 [#91](https://github.com/szcompressor/cuSZ/pull/91) |
 | [cuSZ-0.19](https://github.com/szcompressor/cuSZ) ([fork](https://github.com/AMD-Ecosystem/cuSZ/tree/release/0.19.1.amd0)) | ✅ | ✅ | ✅ | 🔵 released on the fork as `v0.19.1-amd0` ([branch](https://github.com/AMD-Ecosystem/cuSZ/tree/release/0.19.1.amd0)) |
 | [CV-CUDA](https://github.com/CVCUDA/CV-CUDA) ([fork](https://github.com/AMD-Ecosystem/CV-CUDA/tree/moat-port)) | ✅ | ✅ | 🎫 | 🟢 [#293](https://github.com/CVCUDA/CV-CUDA/pull/293) |
 | [CV-CUDA-0.19](https://github.com/CVCUDA/CV-CUDA) ([fork](https://github.com/AMD-Ecosystem/CV-CUDA/tree/release/0.19.0.amd0)) | ✅ | ✅ | 🎫 | 🔵 released on the fork as `v0.19.0-amd0` ([branch](https://github.com/AMD-Ecosystem/CV-CUDA/tree/release/0.19.0.amd0)) |
@@ -238,7 +239,7 @@ The project name links upstream.
 | [gdtk](https://github.com/gdtk-uq/gdtk) ([fork](https://github.com/AMD-Ecosystem/gdtk/tree/moat-port)) | ✅ | ✅ | ✅ | 🟢 [#184](https://github.com/gdtk-uq/gdtk/pull/184) |
 | [GOMC](https://github.com/GOMC-WSU/GOMC) ([fork](https://github.com/AMD-Ecosystem/GOMC/tree/moat-port)) | ✅ | ✅ | ✅ | 🟢 [#562](https://github.com/GOMC-WSU/GOMC/pull/562) |
 | [GooFit](https://github.com/GooFit/GooFit) ([fork](https://github.com/AMD-Ecosystem/GooFit/tree/moat-port)) | ✅ | ✅ | 🎫 | — |
-| [gpu4pyscf](https://github.com/pyscf/gpu4pyscf) ([fork](https://github.com/AMD-Ecosystem/gpu4pyscf/tree/hip-ecp-gshell)) | ✅ | 🔄 | 🎫 | 🟣 [#1075](https://github.com/pyscf/gpu4pyscf/pull/1075) + 9 more split PRs |
+| [gpu4pyscf](https://github.com/pyscf/gpu4pyscf) ([fork](https://github.com/AMD-Ecosystem/gpu4pyscf/tree/hip-ecp-gshell-pr)) | ✅ | ✅ | 🎫 | 🟢 [#1121](https://github.com/pyscf/gpu4pyscf/pull/1121) |
 | [GPU_IPC](https://github.com/KemengHuang/GPU_IPC) ([fork](https://github.com/AMD-Ecosystem/GPU_IPC/tree/moat-port)) | ✅ | ✅ | 🎫 | 🟣 [#4](https://github.com/KemengHuang/GPU_IPC/pull/4) |
 | [Gpufit](https://github.com/gpufit/Gpufit) ([fork](https://github.com/AMD-Ecosystem/Gpufit/tree/moat-port)) | ✅ | ✅ | ✅ | 🟢 [#149](https://github.com/gpufit/Gpufit/pull/149) |
 | [GPUMD](https://github.com/brucefan1983/GPUMD) ([fork](https://github.com/AMD-Ecosystem/GPUMD/tree/moat-port)) | ✅ | ✅ | ✅ | 🔵 [#1888](https://github.com/brucefan1983/GPUMD/pull/1888) fork is upstream's AMD path |
@@ -254,7 +255,7 @@ The project name links upstream.
 | [Isaac-GR00T](https://github.com/NVIDIA/Isaac-GR00T) ([fork](https://github.com/AMD-Ecosystem/Isaac-GR00T/tree/moat-port)) | 🔧 | 🔧 | 🎫 | ⏸ on hold |
 | [Isaac-GR00T-n1.7](https://github.com/NVIDIA/Isaac-GR00T) ([fork](https://github.com/AMD-Ecosystem/Isaac-GR00T/tree/release/n1.7.amd0)) | ✅ | ✅ | 🎫 | 🔵 released on the fork as `v1.7-amd0` ([branch](https://github.com/AMD-Ecosystem/Isaac-GR00T/tree/release/n1.7.amd0)) |
 | [IsaacLab](https://github.com/isaac-sim/IsaacLab) ([fork](https://github.com/AMD-Ecosystem/IsaacLab/tree/moat-port)) | ✅ | ✅ | ⬜ | — |
-| [jitllm](https://github.com/beehive-lab/jitllm) ([fork](https://github.com/AMD-Ecosystem/jitllm/tree/moat-port)) | 🔧 | 🔧 | 🔧 | — |
+| [jitllm](https://github.com/beehive-lab/jitllm) ([fork](https://github.com/AMD-Ecosystem/jitllm/tree/moat-port)) | ⬜ | ⬜ | ⬜ | — |
 | [k2](https://github.com/k2-fsa/k2) ([fork](https://github.com/AMD-Ecosystem/k2/tree/moat-port)) | ✅ | ✅ | ✅ | 🟣 [#1353](https://github.com/k2-fsa/k2/pull/1353) |
 | [kaldi](https://github.com/kaldi-asr/kaldi) ([fork](https://github.com/AMD-Ecosystem/kaldi/tree/moat-port)) | ✅ | ✅ | 🎫 | 🟢 [#4986](https://github.com/kaldi-asr/kaldi/pull/4986) |
 | [kaldifeat](https://github.com/csukuangfj/kaldifeat) ([fork](https://github.com/AMD-Ecosystem/kaldifeat/tree/moat-port)) | ✅ | ✅ | ✅ | 🟢 [#124](https://github.com/csukuangfj/kaldifeat/pull/124) |
@@ -303,7 +304,7 @@ The project name links upstream.
 | [oidn](https://github.com/RenderKit/oidn) ([fork](https://github.com/AMD-Ecosystem/oidn/tree/moat-port)) | ✅ | ✅ | ✅ | 🟢 [#307](https://github.com/RenderKit/oidn/pull/307) |
 | [oneflow](https://github.com/Oneflow-Inc/oneflow) ([fork](https://github.com/AMD-Ecosystem/oneflow/tree/moat-port)) | ✅ | ✅ | 🎫 | 🟢 [#10697](https://github.com/Oneflow-Inc/oneflow/pull/10697) |
 | [op43dgs](https://github.com/LetianHuang/op43dgs) ([fork](https://github.com/AMD-Ecosystem/op43dgs/tree/moat-port)) | ✅ | ✅ | ✅ | 🟢 [#15](https://github.com/LetianHuang/op43dgs/pull/15) |
-| [Open3D](https://github.com/isl-org/Open3D) ([fork](https://github.com/AMD-Ecosystem/Open3D/tree/moat-port)) | ✅ | ✅ | 🔄 | 🟢 [#7509](https://github.com/isl-org/Open3D/pull/7509) |
+| [Open3D](https://github.com/isl-org/Open3D) ([fork](https://github.com/AMD-Ecosystem/Open3D/tree/moat-port)) | 🔄 | 🔄 | 🔄 | 🟢 [#7509](https://github.com/isl-org/Open3D/pull/7509) |
 | [Open3D-0.20](https://github.com/isl-org/Open3D) ([fork](https://github.com/AMD-Ecosystem/Open3D/tree/release/0.20.0.amd0)) | 🔧 | 🔧 | 🔧 | — fork release line; no upstream pull request |
 | [opencv](https://github.com/opencv/opencv) ([fork](https://github.com/AMD-Ecosystem/opencv/tree/moat-port)) | 🎫 | 🚫 | 🎫 | 🟢 [#29285](https://github.com/opencv/opencv/pull/29285) |
 | [opencv_contrib](https://github.com/opencv/opencv_contrib) ([fork](https://github.com/AMD-Ecosystem/opencv_contrib/tree/moat-port)) | ✅ | ✅ | ✅ | 🟢 [#4147](https://github.com/opencv/opencv_contrib/pull/4147) |
@@ -332,7 +333,7 @@ The project name links upstream.
 | [SCAMP](https://github.com/zpzim/SCAMP) ([fork](https://github.com/AMD-Ecosystem/SCAMP/tree/moat-port)) | ✅ | ✅ | ✅ | 🟢 [#145](https://github.com/zpzim/SCAMP/pull/145) |
 | [slime](https://github.com/THUDM/slime) ([fork](https://github.com/AMD-Ecosystem/slime/tree/moat-port)) | 🔧 | ⬜ | ⬜ | — |
 | [SpargeAttn](https://github.com/thu-ml/SpargeAttn) | 🚫 | — | — | ⚪ not-portable |
-| [spconv](https://github.com/traveller59/spconv) ([fork](https://github.com/AMD-Ecosystem/spconv/tree/moat-port)) | ✅ | ✅ | ⬜ | — |
+| [spconv](https://github.com/traveller59/spconv) ([fork](https://github.com/AMD-Ecosystem/spconv/tree/moat-port)) | ✅ | ✅ | ✅ | — |
 | [spconv_cpp](https://github.com/autowarefoundation/spconv_cpp) ([fork](https://github.com/AMD-Ecosystem/spconv_cpp/tree/moat-port)) | 🔧 | ⬜ | ⬜ | — |
 | [splatad](https://github.com/carlinds/splatad) ([fork](https://github.com/AMD-Ecosystem/splatad/tree/moat-port)) | ✅ | ✅ | ✅ | 🟢 [#24](https://github.com/carlinds/splatad/pull/24) |
 | [sppark](https://github.com/supranational/sppark) ([fork](https://github.com/AMD-Ecosystem/sppark/tree/moat-port)) | ✅ | ✅ | ✅ | 🟢 [#82](https://github.com/supranational/sppark/pull/82) |
@@ -357,7 +358,8 @@ The project name links upstream.
 | [warp-1.14](https://github.com/NVIDIA/warp) ([fork](https://github.com/AMD-Ecosystem/warp/tree/release/1.14.0.amd0)) | ✅ | ✅ | ✅ | 🔵 released on the fork as `v1.14.0+rocm10.2.0` ([branch](https://github.com/AMD-Ecosystem/warp/tree/release/1.14.0.amd0)) |
 | [warp-1.15](https://github.com/NVIDIA/warp) ([fork](https://github.com/AMD-Ecosystem/warp/tree/release/1.15.0.amd0)) | ✅ | ✅ | ✅ | 🔵 released on the fork as `v1.15.0+rocm10.2.0` ([branch](https://github.com/AMD-Ecosystem/warp/tree/release/1.15.0.amd0)) |
 | [warp-1.16](https://github.com/NVIDIA/warp) ([fork](https://github.com/AMD-Ecosystem/warp/tree/release/1.16.1.amd0)) | ✅ | ✅ | ✅ | 🔵 released on the fork as `v1.16.1-amd0` ([branch](https://github.com/AMD-Ecosystem/warp/tree/release/1.16.1.amd0)) |
-| [warp-1.17](https://github.com/NVIDIA/warp) ([fork](https://github.com/AMD-Ecosystem/warp/tree/release/1.17.0.amd0)) | 🔧 | 🔧 | 🔧 | — fork release line; no upstream pull request |
+| [warp-1.17](https://github.com/NVIDIA/warp) ([fork](https://github.com/AMD-Ecosystem/warp/tree/release/1.17.0.amd0)) | ✅ | ✅ | ✅ | 🔵 released on the fork as `v1.17.0-amd0` ([branch](https://github.com/AMD-Ecosystem/warp/tree/release/1.17.0.amd0)) |
+| [warp-1.18](https://github.com/NVIDIA/warp) ([fork](https://github.com/AMD-Ecosystem/warp/tree/release/1.18.0.amd0)) | 🔧 | 🔧 | 🔧 | — fork release line; no upstream pull request |
 | [wenet](https://github.com/wenet-e2e/wenet) ([fork](https://github.com/AMD-Ecosystem/wenet/tree/rocm-support)) | ✅ | ✅ | 🎫 | 🟣 [#2831](https://github.com/wenet-e2e/wenet/pull/2831) |
 | [world_engine](https://github.com/Overworldai/world_engine) | ⬜ | ⬜ | ⬜ | ⚖️ license-restricted -- gap-matrix intake follow-up 2026-11-12: GPL-3 |
 | [yalm](https://github.com/andrewkchan/yalm) ([fork](https://github.com/AMD-Ecosystem/yalm/tree/moat-port)) | ✅ | ✅ | ✅ | 🟢 [#12](https://github.com/andrewkchan/yalm/pull/12) |
