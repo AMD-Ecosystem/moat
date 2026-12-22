@@ -6,9 +6,9 @@
   "fork_default_branch": "main",
   "priority": 0.0,
   "ext_type": "cmake",
-  "stage": "review-passed",
+  "stage": "porting",
   "adopted_at": "2026-11-11T18:07:23Z",
-  "updated_at": "2026-12-22T20:04:55Z",
+  "updated_at": "2026-12-22T20:14:02Z",
   "head_sha": "139e1970a1ea4f9edc70432a610590fa0db5fa00",
   "depends_on": [],
   "waivers": {
@@ -50,7 +50,7 @@
       "failed_sha": null,
       "started_at": "2026-11-23T22:51:19Z",
       "completed_at": "2026-12-22T00:29:55Z",
-      "updated_at": "2026-12-22T00:29:55Z",
+      "updated_at": "2026-12-22T20:14:02Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -64,7 +64,7 @@
         "first_session_at": null,
         "last_session_at": null
       },
-      "last_agent": "validator",
+      "last_agent": "porter",
       "state": "completed",
       "validated_prior": [
         "be397b6c2652afc26ba5a29070b31323f1fad126",
@@ -170,6 +170,16 @@
   "pr_opened_at": "2026-12-07T19:48:26Z",
   "pr_state": "open",
   "published_sha": "139e1970a1ea4f9edc70432a610590fa0db5fa00",
-  "fix": null,
-  "fix_merged_at": "2026-12-22T20:04:55Z"
+  "fix": {
+    "branch": "moat-fix-14",
+    "base_sha": "139e1970a1ea4f9edc70432a610590fa0db5fa00",
+    "review_pr": null,
+    "opened_at": "2026-12-22T20:14:02Z"
+  },
+  "fix_merged_at": "2026-12-22T20:04:55Z",
+  "porting": {
+    "arch": "linux-gfx942",
+    "since": "2026-12-22T20:14:02Z",
+    "holder": "ea8469f5a7c2"
+  }
 }
