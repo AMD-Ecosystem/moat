@@ -1868,3 +1868,44 @@ Checked, no build, no GPU:
 - No `## Lesson for ...` sections in this round.
 
 Owed after review: revalidation at 058d8c1 (windows-gfx1151 exercises the change; Linux platforms per classify), and the nvcc compile check at the new head before presenting.
+## Linux and CUDA configure identity for 058d8c1 (2026-12-22)
+
+Scope: evidence only, asked for by jeff. Configure and compile on a Linux host, no GPU used (`HIP_VISIBLE_DEVICES=-1`, `CUDA_VISIBLE_DEVICES=` empty). No tests ran, no carry-forward run, no verdict or state recorded, nothing pushed to the fork, no fork source edited.
+
+Compared: 357bee199f0b920bad64cbd1beac1a29da7477ba (moat-port) and 058d8c1d3d9c9049ef7f0b8c41371e8446633130 (moat-sync-f420245). `git diff --stat` between them: `cmake/dependencies_hip.cmake`, 6 insertions, nothing else. The insertions sit inside `if(USE_HIP)` / `if(WIN32)` / `if(CMAKE_HIP_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")`.
+
+### Result
+
+`cmp` on the raw files, no path normalization and no comment filtering:
+
+| 357bee1 vs 058d8c1 | build.ninja | CMakeFiles/rules.ninja | CMakeCache.txt | extra |
+|---|---|---|---|---|
+| HIP gfx90a | identical (1390 lines, sha256 d18cad9c6c0c1185...) | identical (104) | identical (702) | sha256 of all 75 `.o` files identical |
+| HIP gfx1100 | identical (1390 lines, sha256 306e21bfda291c99...) | identical (104) | identical (702) | sha256 of all 75 `.o` files identical |
+| CUDA sm_80 + sm_90 | identical (1407 lines, sha256 3e40838dfa3d991e...) | identical (113) | identical (1041) | compile_commands.json identical (452) |
+
+- The CMake `-- ` status lines are the same between the two commits in all three configurations, timings aside.
+- `Xarch_device` occurs 0 times in all three 058d8c1 build.ninja files. The HIP compile flags at 058d8c1 are `-O3 -DNDEBUG -std=gnu++20 --offload-arch=<gfx> -fPIC`; the gfx90a cache has `CMAKE_HIP_FLAGS_RELEASE=-O3 -DNDEBUG`, `_RELWITHDEBINFO=-O2 -g -DNDEBUG`, `_MINSIZEREL=-Os -DNDEBUG`.
+- Sensitivity check: the same comparison between gfx90a and gfx1100 at 058d8c1 reports 44 differing build.ninja lines and 42 differing objects, which is the number of HIP objects.
+
+All six runs were full builds, rc=0 with 0 errors, not configure-only: scikit-build runs the `cmake` package's own binary, so the configure-only shim first tried was bypassed, and the documented command was then left to compile. The three files were therefore copied after the build; CMake configured the project once per run. HIP: 42 HIP objects and 2470 log lines containing "warning" (setuptools' excluded) in each run. CUDA: all 37 `.cu.o` compiled at both commits with no compiler or CMake warnings; `cuobjdump --list-elf` shows sm_80 and sm_90 on all 37 at 058d8c1. CUDA objects were not compared between the commits.
+
+Not covered: Windows (the delta changes that build), and any runtime behavior.
+
+### Method
+
+One fork clone at one path (`projects/aihwkit/src`). For each run: check that `git status --porcelain` is empty, `git checkout --detach <sha>`, delete `_skbuild` and the previous `.so`, run the command, copy the files out. Each run so configured into a new `_skbuild/linux-x86_64-3.12/cmake-build` at the same absolute path, which is why no normalization was needed. `PYTHONPATH`, `USE_HIP` and `USE_CUDA` unset. `git status --porcelain` empty after every run.
+
+HIP, the command of the 2026-12-22 linux-gfx90a and linux-gfx1100 validations (default options, `RPU_USE_TORCH_BUFFERS=ON`), with `-j32`:
+```
+V=<job>/venv312; R=$V/lib/python3.12/site-packages/_rocm_sdk_devel
+export PATH=$V/bin:$PATH ROCM_PATH=$R LD_LIBRARY_PATH=$R/lib/host-math/lib
+TORCH_CMAKE=$(python -c "import torch,os;print(os.path.dirname(torch.__file__))")/share/cmake
+python setup.py build_ext -j32 --inplace -DUSE_HIP=ON -DUSE_CUDA=OFF -DCMAKE_HIP_ARCHITECTURES=<gfx90a|gfx1100> \
+  -DCMAKE_HIP_COMPILER=$R/lib/llvm/bin/clang++ -DROCM_PATH=$R "-DCMAKE_PREFIX_PATH=$TORCH_CMAKE;$R" \
+  -DRPU_BLAS=OpenBLAS -DOpenBLAS_INCLUDE_DIR=$R/lib/host-math/include/openblas \
+  -DOpenBLAS_LIB=$R/lib/host-math/lib/librocm-openblas.so
+```
+Job-private Python 3.12.3 venv from https://stable.repo.amd.com/rocm/whl-next/: torch 2.15.0+rocm10.2.0, amd-torch-device-gfx90a and -gfx1100 at the same version (both in one venv), rocm[libraries,devel]==10.2.0, `rocm-sdk init`. AMD clang 24.0.0git (bdc35841c97f), scikit-build 0.19.1, setuptools 84.2.1, pybind11 3.1.0, cmake 4.5.1, ninja 1.13.2, numpy 2.5.5.
+
+CUDA, the command recorded in "CUDA compile check 2026-12-21 (nvcc 12.8): aihwkit moat-sync-f420245 357bee1" with `-j32`. The host has no system CUDA toolkit; that earlier job's directory was still there, so its toolkit (nvcc V12.8.93), OpenBLAS 0.3.26 and Python venv (torch 2.11.0+cu128, scikit-build 0.19.1, pybind11 3.1.0) were used in place, read-only. GCC 13.3.0.
