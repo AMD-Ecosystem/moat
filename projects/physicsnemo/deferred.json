@@ -87,6 +87,19 @@
       "upstream_issue": null,
       "created_at": "2026-12-21T23:23:36Z",
       "decided": null
+    },
+    {
+      "id": "torch-sparse-spmm-wave64-shuffle",
+      "kind": "other",
+      "component": "pytorch_sparse",
+      "summary": "rusty1s/pytorch_sparse ef897d8 (with the 64-bit shuffle-mask patch the physicsnemo notes describe), built for gfx942 with ROCm 10.2.0 and torch 2.13.0+rocm10.2.0: torch_sparse.matmul(SparseTensor, dense) on the GPU is wrong on wave64. spmm_kernel in csrc/cuda/spmm_cuda.cu assumes 32-lane warps (row = thread_idx >> 5, lane = thread_idx & 31, SHFL_SYNC(FULL_MASK, x, i) for i < 32, which on ROCm is __shfl(x, i) with the default width of 64), so lanes 32 to 63 of a wavefront read the other row's lanes: with an identity 64x64 SparseTensor every odd row of A @ B is wrong (32 of 64 rows; max error 14 to 20 on random 0/1 matrices, CPU 2.4e-6). Sparse-sparse products (torch.sparse.mm) are correct. physicsnemo does not reach this kernel: GraphCast's PyG backend uses only SparseTensor @ SparseTensor in khop_adj_all_k (GPU result identical to CPU). The physicsnemo notes' earlier statement that spmm is correct on the GPU did not hold. Fix belongs in pytorch_sparse (pass width 32 to the shuffles, or index lanes by warpSize). Not reported upstream.",
+      "refs": [
+        "projects/physicsnemo/notes.md"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-22T05:15:18Z",
+      "decided": null
     }
   ]
 }
