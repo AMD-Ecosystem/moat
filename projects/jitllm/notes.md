@@ -4747,3 +4747,56 @@ This changes the porter's sequencing in its question 1: the sync with upstream 3
 1. **Skip the mi355 nvcc build for this commit?** Your rule asks for a real nvcc compile before any round is brought to you. Recommendation: waive it for a9ce8676, for the reasons above, and do the nvcc check once on the sync round, whose upstream changes do reach the CUDA path.
 
 The porter's two questions stand. The only change is to the first: the sync round can start now.
+
+## Validation 2026-12-22 (linux-gfx942, MI300X, validator; carry-forward 0804d27d -> a9ce8676)
+
+Requested by Jeff Daily: carry this platform's validation from 0804d27d to fork head a9ce8676 (round 16, review passed) after reading the delta and checking it on this host, and run the new HIP native image. One AMD Instinct MI300X, `HIP_VISIBLE_DEVICES=2` from the dispatcher (kept), `ulimit -c 0`, `timeout` around every GPU run, one GPU job at a time. No lock taken, nothing pushed to the fork.
+
+**Result: carried forward, `binary-equiv --host-checked`, to a9ce8676.** TornadoDevicesTest 15 / 0 on HIP, the CPU suite 1234 run / 0 failures on both routes, and the native image built from the committed metadata generates on the MI300X with text byte-identical to the JVM's.
+
+### Delta read
+
+`git diff 0804d27d a9ce8676`: 3 files, 59+ / 5-. `tornadovm/reachability-metadata.json` (6 reflection types and 3 downcall signatures added, the `comment` string names HIP, no entry removed), `docs/native-image.md` (HIP named twice), `scripts/native-image.sh` (HIP in the usage comment and in the `comment` string it writes). No Java, kernel, pom or launcher change. `classify`: `class=mixed arch_independent=False inert=False` (".sh" and ".json" are unknown file types), hence `--host-checked`.
+
+`diff -rq` of `target/classes` built here from both commits: only `tornadovm/reachability-metadata.json` differs. The compiled classes are identical, and that file is native-image builder input, so the JVM path is unchanged.
+
+### Runs
+
+Clean clones at a9ce8676. The SDK is HIP-only, so `tornado --devices` lists `0:0 (DEFAULT) HIP AMD Instinct MI300X` with no `JAVA_TOOL_OPTIONS`.
+
+```
+./mvnw -B -Dtornadovm.sdk test -Dtest=TornadoDevicesTest -Dsurefire.failIfNoSpecifiedTests=false   # JDK 21, HIP SDK
+./mvnw -B -Dtornadovm.sdk clean install                                                            # CPU suite, SDK route
+./mvnw -B clean install                                                                            # CPU suite, default route, TORNADOVM_HOME unset
+./mvnw -B -Dtornadovm.sdk clean package -DskipTests && ./mvnw -B -Dtornadovm.sdk -Pnative -DskipTests package   # GraalVM, jdk22plus HIP SDK
+./jitllm run --gpu --hip -v --temperature 0 --max-new-tokens 64 -m Llama-3.2-1B-Instruct-Q8_0.gguf --prompt "Explain in three sentences why the sky is blue."
+./target/jitllm -Duse.tornadovm=true -Dtornado.tvm.maxbytecodesize=65536 -Djava.library.path=$TORNADOVM_HOME/lib -Djitllm.verbose=true -Xmx20g \
+  -m Llama-3.2-1B-Instruct-Q8_0.gguf --temperature 0 --max-new-tokens 64 -p "Explain in three sentences why the sky is blue." --instruct
+```
+
+| run at a9ce8676 | result |
+|---|---|
+| TornadoDevicesTest, HIP default device | **15 / 0 / 0 / 0**, BUILD SUCCESS |
+| CPU suite, SDK route | **1234 / 0 / 0 / 4**, BUILD SUCCESS, 35.5 s |
+| CPU suite, default route | **1234 / 0 / 0 / 4**, BUILD SUCCESS, 34.4 s |
+| JVM on MI300X, 64 greedy tokens | exit 0, stdout sha256 `624ce16f789ff963`, decode 441 tok/s |
+| HIP native image build | BUILD SUCCESS, 90.00 MiB, 1m 10s, peak RSS 25.29 GiB, 63 downcalls, 66 JNI types |
+| HIP native image on MI300X, same model and prompt | exit 0, stdout `624ce16f789ff963`, **byte-identical** to the JVM; prefill 2134 tok/s on 21 tokens, decode 457 tok/s |
+
+- Both generations report `Device : HIP / AMD Instinct MI300X`, hipBLAS and FP16 tensor-core prefill; no `hipError` at `AMD_LOG_LEVEL=1`. The rates are one run each, not a benchmark. The hash is also the one the port and review of round 16 recorded.
+- The 4 skips on each route are in `ModelLoaderProviderBackendTest` (the usual assumption), `ModelDescriptionTest` and `Qwen35WeightFootprintTest` (fixture-gated; this toolchain carries three models), as the port and review of round 16 recorded.
+- Not rerun: the accelerator classes, benchmark and two-GPU runs. Their evidence is from earlier heads with the same classes.
+
+### Toolchain
+
+- One `cp -a` of the port16 job's `tc/` (finished, exit 0, only read): Temurin 21.0.13.1+2, GraalVM CE 25.6.5.1, TornadoVM v8.3.0 `8f699416` HIP-only SDKs (jdk21, jdk22plus), private Maven repositories, three models. Llama sha256 `3f87a880...`, the pinned file.
+- 214 text files and 4 symlinks repointed. A byte search of every file under `tc/` outside `models` leaves 68 binaries naming port16 (composable_kernel objects and `libtornado-ck.so`; embedded strings). The RUNPATH of both SDKs' `libtornado-ck.so` names only the image's ROCm 10.2.0. The copied `var/hip-codecache` directories were renamed, so kernels compiled here.
+- ROCm 10.2.0 from the image's Python environment, read-only; `hipconfig --version` 7.17.26434. Nothing installed. Scripts and logs are in the job directory (container-local).
+
+### Gates
+
+`jargon.py --port jitllm`: clean (after `git branch main origin/main` in the fresh clone). `audit-commits`, `audit-clean`: OK. `git -C projects/jitllm/src status --porcelain`: clean, HEAD a9ce8676. CUDA no-regression: not rerun; "Review 2026-12-22, round 16" judged its CUDA image builds enough for this commit and leaves the waiver of the nvcc build to Jeff.
+
+### Questions for Jeff
+
+None new. Three from round 16 stay open: the nvcc build waiver for a9ce8676, the upstream 3.3.0 sync before the PR, and where to report the `scripts/aot-cache.sh` bug.

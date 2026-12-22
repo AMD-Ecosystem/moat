@@ -8,7 +8,7 @@
   "ext_type": "java-tornadovm",
   "stage": "review-passed",
   "adopted_at": "2026-11-17T19:23:49Z",
-  "updated_at": "2026-12-22T20:25:24Z",
+  "updated_at": "2026-12-22T20:34:27Z",
   "head_sha": "a9ce86767740df1d161f116408b8d26017fe0990",
   "depends_on": [
     "TornadoVM"
@@ -87,11 +87,11 @@
     "linux-gfx942": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "0804d27d9360d3c4c5be9809323013f40bb1d511",
+      "validated_sha": "a9ce86767740df1d161f116408b8d26017fe0990",
       "failed_sha": null,
       "started_at": "2026-11-30T22:02:08Z",
-      "completed_at": "2026-12-22T00:41:38Z",
-      "updated_at": "2026-12-22T20:25:24Z",
+      "completed_at": "2026-12-22T20:34:27Z",
+      "updated_at": "2026-12-22T20:34:27Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -108,15 +108,16 @@
       "last_agent": "reviewer",
       "state": "completed",
       "validated_prior": [
-        "0ecc2614059f4c18ab2a725e2f5cddb6935004f1"
+        "0ecc2614059f4c18ab2a725e2f5cddb6935004f1",
+        "0804d27d9360d3c4c5be9809323013f40bb1d511"
       ],
       "carry_forward": {
-        "from": "0ecc2614059f4c18ab2a725e2f5cddb6935004f1",
-        "to": "0804d27d9360d3c4c5be9809323013f40bb1d511",
+        "from": "0804d27d9360d3c4c5be9809323013f40bb1d511",
+        "to": "a9ce86767740df1d161f116408b8d26017fe0990",
         "method": "binary-equiv",
         "class": "mixed",
-        "detail": "read git diff 0ecc2614..0804d27d: one test file (TornadoDevicesTest.java, 5+/3-), no main code; on MI300X with ROCm 10.2 and HIP as default device (-Dtornado.hip.priority=50) TornadoDevicesTest 15/0 a",
-        "at": "2026-12-22T00:41:38Z",
+        "detail": "read 0804d27d..a9ce8676: native-image metadata, docs, script only; classes identical; MI300X ROCm 10.2: TornadoDevicesTest 15/0, CPU suite 1234/0 both routes, HIP native image text = JVM (64 greedy to",
+        "at": "2026-12-22T20:34:27Z",
         "host_checked": true
       }
     },
