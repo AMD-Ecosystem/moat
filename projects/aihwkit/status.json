@@ -7,7 +7,7 @@
   "priority": 0.0,
   "ext_type": "cmake",
   "adopted_at": "2026-06-04T01:19:43Z",
-  "updated_at": "2026-12-22T04:12:01Z",
+  "updated_at": "2026-12-22T04:16:11Z",
   "head_sha": "357bee199f0b920bad64cbd1beac1a29da7477ba",
   "depends_on": [],
   "pr_url": "https://github.com/IBM/aihwkit/pull/770",
@@ -17,7 +17,7 @@
   "pr_state": "closed",
   "license_spdx": "MIT",
   "upstream_repo_id": 296369718,
-  "stage": "delta-ported",
+  "stage": "reviewing",
   "platforms": {
     "windows-gfx1201": {
       "state": "completed",
@@ -54,7 +54,7 @@
       "failed_sha": null,
       "started_at": null,
       "completed_at": null,
-      "updated_at": "2026-12-21T21:46:14Z",
+      "updated_at": "2026-12-22T04:16:11Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -207,5 +207,9 @@
   },
   "fix_merged_at": "2026-11-18T16:47:55Z",
   "reviewed_sha": "990ed6dcebba1e6f9ac3bac00be250188af7609e",
-  "porting": null
+  "porting": {
+    "arch": "linux-gfx942",
+    "since": "2026-12-22T04:16:11Z",
+    "holder": "324609e60a2f"
+  }
 }
