@@ -1587,3 +1587,59 @@ python -I cb_border_probe.py --data-dir <fork src>/catboost/pytest/data/querywis
 - GPU tree 0 splits (feature:border): 32:0.5, 16:0.7956475019454956, 17:0.2791299819946289, 1:0.1456109881401062, 46:0.4334090054035187, 24:0.952567994594574; first leaves -0.0004512139712460339, 0.0008836648776195943, 0, 0; scale_and_bias [1, [0.06050201132893562]]; learn RMSE 0.0838391049207708, eval 0.08555928458169285.
 - CPU tree 0 splits: 31:0.13418300449848175, 1:0.15647999942302704, 39:0.005463364999741316, 15:0.7484174966812134, 16:0.564610481262207, 35:0.42358699440956116; learn 0.08380628604220984, eval 0.08557730021207806.
 - The same probe on Linux gfx1100 (same wheel build recipe) is dispatched to compare tree 0 split by split.
+
+## One-tree border probe on Linux gfx1100 (2026-12-22)
+Evidence only, requested by jeff: no lock, no stage or platform state changed, no fork clone edits or pushes. The laptop's `cb_border_probe.py`, verbatim, on AMD Radeon Pro W7800 48GB (gfx1100, wave32, Linux), `HIP_VISIBLE_DEVICES=2` (dispatcher pin), one GPU process, `ulimit -c 0`; rc 0, 14 s. No build: the gfx1100-only wheel of 290fe125 from the gfx1100 select_features job above (sha256 d654cf7f...e23ff, same file) installed `--no-deps` into a fresh job venv.
+
+### Answers
+1. **No.** Linux GPU tree 0 differs from the laptop's from the **first split on**: Linux picks feature 39 at 0.007499675266444683 where the laptop picks feature 32 at 0.5. Of the six splits only the second (16:0.7956475019454956) is the same feature with a bit-identical border, at the same depth. Leaf values differ from the first leaf on. Per feature appearing in either tree: 16 agrees bit-for-bit; 32, 17, 1, 46, 24 (laptop only) and 39, 47, 23, 15, 33 (Linux only) appear in one tree only, and the json model records borders only for features the model uses (44 of 50 `borders` lists are empty on each side), so this probe cannot say whether the quantization grids for those features agree. Feature 32 is binary in the learn set (values 0 and 1, so 0.5 is its only possible border on any platform): Linux had the laptop's first split available and scored feature 39 higher, so at least the first divergence is in split scoring, not in the border grid of feature 32. scale_and_bias is identical ([1, [0.06050201132893562]]). GPU1 == GPU2 on Linux too (borders, splits, leaf values; the two model jsons differ only in `model_guid` and `train_finish_time`).
+2. **Yes, identical to the 17 digits given.** Linux CPU tree 0 splits are exactly the laptop's six (31:0.13418300449848175, 1:0.15647999942302704, 39:0.005463364999741316, 15:0.7484174966812134, 16:0.564610481262207, 35:0.42358699440956116), and learn/eval RMSE are bit-equal. (Only the laptop's split list and losses were available here, not its CPU leaf values.)
+3. Linux GPU: learn RMSE 0.08381130726473116, eval 0.08554833258514957 (GPU1 and GPU2 equal). Linux CPU: learn 0.08380628604220984, eval 0.08557730021207806.
+
+| Tree 0 | Laptop GPU (Windows gfx1151, cp312) | Linux GPU (gfx1100, cp310) | CPU (laptop and Linux, identical) |
+|---|---|---|---|
+| split 1 | 32:0.5 | 39:0.007499675266444683 | 31:0.13418300449848175 |
+| split 2 | 16:0.7956475019454956 | 16:0.7956475019454956 | 1:0.15647999942302704 |
+| split 3 | 17:0.2791299819946289 | 47:0.5497615337371826 | 39:0.005463364999741316 |
+| split 4 | 1:0.1456109881401062 | 23:0.09722214937210083 | 15:0.7484174966812134 |
+| split 5 | 46:0.4334090054035187 | 15:0.735087513923645 | 16:0.564610481262207 |
+| split 6 | 24:0.952567994594574 | 33:0.44802799820899963 | 35:0.42358699440956116 |
+| leaves 0..3 | -0.0004512139712460339, 0.0008836648776195943, 0, 0 | -0.000732443411834538, 2.421376484562643e-05, 0, -0.0007260240963660181 | (not compared) |
+| scale_and_bias | [1, [0.06050201132893562]] | same | same |
+| learn RMSE | 0.0838391049207708 | 0.08381130726473116 | 0.08380628604220984 |
+| eval RMSE | 0.08555928458169285 | 0.08554833258514957 | 0.08557730021207806 |
+| GPU1 == GPU2 | yes | yes | n/a |
+
+### Reading
+The laptop GPU fit already departs from Linux at the first split of the first tree, while the CPU fits agree bit-for-bit, so the data load and the CPU path are equal across hosts and the difference is inside the GPU training of tree 0. Whether the GPU quantization grids differ cannot be read from the saved model; dumping the GPU quantization borders for all 50 features (for example a GPU fit with `output_borders` / `--output-borders-file`, or `Pool.quantize` plus `save_quantization_borders` with the GPU default `border_count=128`) on both hosts would say whether the grid or the split scoring diverges first. On the binary feature 32 the grid cannot differ, which points at split scoring (score function, histogram sums or the random-strength noise) for at least the first split.
+
+### Setup and commands
+- Venv `$FLEET_VENV/py310`: uv CPython 3.10.22 (`uv python install 3.10`, job-local `UV_PYTHON_INSTALL_DIR`), `python -m venv`, then `pip install --extra-index-url https://stable.repo.amd.com/rocm/whl-next/ rocm==10.2.0 rocm-sdk-core==10.2.0 numpy==2.2.6 pandas==2.3.3 scipy==1.15.3 graphviz plotly matplotlib six`, then `pip install --no-deps catboost-1.2.10+rocm10.2.amd0-cp310-cp310-manylinux_2_38_x86_64.whl`. `catboost.__version__` 1.2.10+rocm10.2.amd0.
+- Data: the gfx1100 select_features job's fork clone (HEAD 290fe125), querywise; sha256 prefixes `train` 545a6876, `test` 66dfcc21, `train.cd` 38ec72ec (same as earlier runs).
+```
+ulimit -c 0; unset PYTHONPATH
+export LD_LIBRARY_PATH=$FLEET_VENV/py310/lib/python3.10/site-packages/_rocm_sdk_core/lib
+$FLEET_VENV/py310/bin/python -B -I cb_border_probe.py --data-dir <fork src>/catboost/pytest/data/querywise --out-dir border
+```
+Output:
+```
+GPU1 borders 6 learn0 0.08381130726473116 eval0 0.08554833258514957
+GPU2 borders 6 learn0 0.08381130726473116 eval0 0.08554833258514957
+CPU borders 6 learn0 0.08380628604220984 eval0 0.08557730021207806
+GPU1_eq_GPU2 {'borders': True, 'splits': True, 'leaf_values': True}
+```
+summary.json, GPU1 entry (one key per line; the `borders` map lists only its non-empty entries):
+```
+"GPU1": {
+ "borders (the 44 empty lists omitted)": {"15": [0.735087513923645], "16": [0.7956475019454956], "23": [0.09722214937210083], "33": [0.44802799820899963], "39": [0.007499675266444683], "47": [0.5497615337371826]},
+ "n_borders_total": 6,
+ "splits": [{"border": 0.007499675266444683, "float_feature_index": 39, "split_index": 4, "split_type": "FloatFeature"}, {"border": 0.7956475019454956, "float_feature_index": 16, "split_index": 1, "split_type": "FloatFeature"}, {"border": 0.5497615337371826, "float_feature_index": 47, "split_index": 5, "split_type": "FloatFeature"}, {"border": 0.09722214937210083, "float_feature_index": 23, "split_index": 2, "split_type": "FloatFeature"}, {"border": 0.735087513923645, "float_feature_index": 15, "split_index": 0, "split_type": "FloatFeature"}, {"border": 0.44802799820899963, "float_feature_index": 33, "split_index": 3, "split_type": "FloatFeature"}],
+ "leaf_values": [-0.000732443411834538, 2.421376484562643e-05, 0, -0.0007260240963660181, 0.0025048512034118176, 0.00204957602545619, 0, 0, -7.611880573676899e-05, 0.0001139758896897547, 0, 0, 0.00048171504749916494, 0.0026869934517890215, 0, 0, -0.0006504568154923618, 0.0011984470766037703, 0.005873030051589012, 0.0014894576743245125, 0.0011871987953782082, 0.0021499458234757185, 0, 0, -0.0010425520595163107, 0.0003093373088631779, -0.0004537650675047189, -0.00035336369182914495, 0.001188415102660656, 0.0014551756903529167, 0, 0.00017623489839024842, -0.0002916298108175397, -0.0005138012929819524, 0, 0, -0.0010371773969382048, 0.0004451184067875147, 0, 0, 0, 0, 0, 0, -0.0005575301474891603, 0.0010628227610141039, 0, 0, 0.00242995610460639, 0.00016282268916256726, 0, 0, -3.098649176536128e-05, 0.0019186969147995114, 0, 0, 0, -0.0003225150576326996, 0, 0, 0, 0.0011924698483198881, 0, 0],
+ "leaf_weights": [469, 247, 0, 2, 19, 24, 0, 0, 11, 2, 0, 0, 14, 19, 0, 0, 358, 89, 10, 7, 17, 30, 0, 0, 19, 5, 1, 3, 10, 19, 0, 1, 16, 17, 0, 0, 4, 26, 0, 0, 0, 0, 0, 0, 3, 4, 0, 0, 8, 4, 0, 0, 13, 25, 0, 0, 0, 1, 0, 0, 0, 3, 0, 0],
+ "scale_and_bias": [1, [0.06050201132893562]],
+ "learn_rmse0": 0.08381130726473116,
+ "eval_rmse0": 0.08554833258514957
+}
+"GPU1_eq_GPU2": {"borders": true, "splits": true, "leaf_values": true}
+```
+Outputs (container-local): `~/fleet/jobs/rx7900-20261222-002642-cb-border-gfx1100/probe/border/` (`summary.json`, `model_{GPU1,GPU2,CPU}.json`).
