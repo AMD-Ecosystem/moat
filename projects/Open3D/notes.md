@@ -3592,3 +3592,18 @@ Largest per-test speedups in the whole run: ICPColored/1 2.13 to 0.44 s, Compute
 Outcome: 2ca752c70 builds and passes every windows-gfx1151 suite with the same counts as a187de7f3, and the GPU portion of the C++ suite runs about twice as fast. Once 2ca752c70 is pushed and head_sha moves, this is the evidence for windows-gfx1151 at that sha (the tree tested is exactly 2ca752c70; the Linux platforms are unaffected by an `if(MSVC)` change).
 
 Note 2026-12-22: the revalidation section above names 2ca752c70. That local commit was re-committed with a corrected Test Plan sentence (scratch use falls to 219 kernels, not zero) and pushed to moat-fix-7509 as 4c844c1f5; the tree is identical, so every result above applies to 4c844c1f5.
+
+## Review 2026-12-22 (reviewer, windows-gfx1151, fix round moat-fix-7509, a187de7f3..4c844c1f5)
+Delta is one commit, 4c844c1f5 "[ROCm] Optimize HIP device code in Windows clang-cl builds" (CMakeLists.txt:533-538). Tree identical to the revalidated 2ca752c70 (`git diff 2ca752c70 4c844c1f5` empty; only the Test Plan sentence differs). Verdict: pass, no blocking finding.
+
+Checked:
+- Flags reach the device compile. agent_space/b7/build.ninja: the HIP compile lines carry `/O2 /Ob2 /DNDEBUG /clang:-Xarch_device /clang:-O3` (56 matches: the compiles plus HIP link lines, where the flag is inert). Dry run with the SDK clang-cl (AMD clang 24.0.0git, aih12w/b311), `MSYS2_ARG_CONV_EXCL="*"` set (without it Git Bash rewrites `/O2` into a path and the dry run is meaningless): `/O2` gives host cc1 `-O3` and the amdgcn cc1 no `-O` (cc1 default -O0); `/O2 /clang:-Xarch_device /clang:-O3` and the RelWithDebInfo set `/Zi /O2 /Ob1 ...` give `-O3` on both. Device -O3 therefore matches what clang-cl already gives the host for /O2, and the Linux HIP Release default.
+- Placement: after `enable_language(HIP)`, so `string(APPEND)` extends the initialized cache defaults into a normal variable (no loss of `/O2 /Ob2 /DNDEBUG`, no accumulation across re-configures).
+- Guard: `if(MSVC)` matches the two neighboring HIP checks (CMakeLists.txt:524, 528) and docs/compilation.rst:461-471, which documents clang-cl for C, C++ and HIP. Linux (MSVC false) and the CUDA `elseif` branch are untouched. Debug (`/Od`) and MinSizeRel (`/O1`, host -Os) are left alone; MinSizeRel device code stays at -O0, which is outside this commit's stated scope and not a documented build type for this path.
+- Style: 4-space indent, two-line comment, matches the surrounding block. Comment is accurate for ROCm 10.2.
+- Commit gate: `[ROCm]` title (58 chars) appropriate (names clang-cl/ROCm behavior), "Authored with Claude.", no Co-Authored-By trailer, Test Plan with literal commands. `python utils/jargon.py --port Open3D`: only the 2 known 'fault-class' hits in published 73a209622, none in 4c844c1f5.
+- Evidence: windows-gfx1151 revalidation at the identical tree (notes, 2026-12-22): same pass/fail counts in every suite, scratch kernels 2677 -> 219 in Open3D.dll and 954 -> 3 in open3d_torch_ops.dll.
+
+Non-blocking (wording only, for the fix review PR body or reply; the pushed fix-round commit is not rewritten): the commit body's "Later ROCm releases forward /O2 themselves" rests on TheRock 10.3.0a20261201 and 10.4.0a20261221 development builds, not on a released ROCm. Upstream text should say "ROCm 10.3 and 10.4 development builds forward /O2 themselves" or name the release once one ships with it.
+
+CHANGELOG.md: no new entry recommended. CHANGELOG.md:20 already carries the PR 7509 line ("Add an AMD GPU (ROCm/HIP) build ... enabled with `-DUSE_HIP=ON` (PR #7509)"); this commit fixes the optimization level of that same unreleased feature's Windows build, so there is no user-visible change against a released Open3D to record.
