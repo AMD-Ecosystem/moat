@@ -8,35 +8,13 @@
   "ext_type": "java-tornadovm",
   "stage": "review-passed",
   "adopted_at": "2026-11-17T19:23:49Z",
-  "updated_at": "2026-12-22T20:34:27Z",
+  "updated_at": "2026-12-22T20:38:16Z",
   "head_sha": "a9ce86767740df1d161f116408b8d26017fe0990",
   "depends_on": [
     "TornadoVM"
   ],
   "waivers": {},
   "platforms": {
-    "linux-gfx1201": {
-      "blocked": true,
-      "blocked_reason": "pinned GPU c3:00 has 910 MB free (15.2 GB held by no KFD process) for the whole job, 2026-12-21; GPU list not run; CPU suites pass at 0ecc2614",
-      "validated_sha": null,
-      "failed_sha": null,
-      "started_at": null,
-      "completed_at": null,
-      "updated_at": "2026-12-21T21:10:22Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      }
-    },
     "windows-gfx1151": {
       "blocked": false,
       "blocked_reason": null,
@@ -59,6 +37,42 @@
         "last_session_at": null
       },
       "last_agent": "intake"
+    },
+    "linux-gfx1100": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "a9ce86767740df1d161f116408b8d26017fe0990",
+      "failed_sha": null,
+      "started_at": "2026-12-17T20:10:16Z",
+      "completed_at": "2026-12-22T20:38:16Z",
+      "updated_at": "2026-12-22T20:38:16Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "state": "completed",
+      "validated_prior": [
+        "0ecc2614059f4c18ab2a725e2f5cddb6935004f1",
+        "0804d27d9360d3c4c5be9809323013f40bb1d511"
+      ],
+      "carry_forward": {
+        "from": "0804d27d9360d3c4c5be9809323013f40bb1d511",
+        "to": "a9ce86767740df1d161f116408b8d26017fe0990",
+        "method": "binary-equiv",
+        "class": "mixed",
+        "detail": "read git diff 0804d27d..a9ce8676: native-image metadata JSON, docs and a script comment string, no Java or kernel source, 1181 class files identical; on W7800 with ROCm 10.2 and HIP the default device",
+        "at": "2026-12-22T20:38:16Z",
+        "host_checked": true
+      }
     },
     "linux-gfx950": {
       "blocked": false,
@@ -83,6 +97,28 @@
       },
       "state": "completed",
       "last_agent": "validator"
+    },
+    "linux-gfx1201": {
+      "blocked": true,
+      "blocked_reason": "pinned GPU c3:00 has 910 MB free (15.2 GB held by no KFD process) for the whole job, 2026-12-21; GPU list not run; CPU suites pass at 0ecc2614",
+      "validated_sha": null,
+      "failed_sha": null,
+      "started_at": null,
+      "completed_at": null,
+      "updated_at": "2026-12-21T21:10:22Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      }
     },
     "linux-gfx942": {
       "blocked": false,
@@ -120,41 +156,6 @@
         "at": "2026-12-22T20:34:27Z",
         "host_checked": true
       }
-    },
-    "linux-gfx1100": {
-      "blocked": false,
-      "blocked_reason": null,
-      "validated_sha": "0804d27d9360d3c4c5be9809323013f40bb1d511",
-      "failed_sha": null,
-      "started_at": "2026-12-17T20:10:16Z",
-      "completed_at": "2026-12-22T00:39:14Z",
-      "updated_at": "2026-12-22T00:39:14Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      },
-      "state": "completed",
-      "validated_prior": [
-        "0ecc2614059f4c18ab2a725e2f5cddb6935004f1"
-      ],
-      "carry_forward": {
-        "from": "0ecc2614059f4c18ab2a725e2f5cddb6935004f1",
-        "to": "0804d27d9360d3c4c5be9809323013f40bb1d511",
-        "method": "binary-equiv",
-        "class": "mixed",
-        "detail": "read 0ecc2614..0804d27d: one test file (TornadoDevicesTest.java), no main code, build file or resource, not in the shipped jar; on this W7800 with -Dtornado.hip.priority=50 TornadoDevicesTest 15/1 at ",
-        "at": "2026-12-22T00:39:14Z",
-        "host_checked": true
-      }
     }
   },
   "license_spdx": "Apache-2.0",
@@ -185,6 +186,5 @@
     "since": "2026-12-22T20:15:55Z",
     "at": "2026-12-22T20:25:24Z"
   },
-  "reviewed_sha": "a9ce86767740df1d161f116408b8d26017fe0990",
-  "porting": null
+  "reviewed_sha": "a9ce86767740df1d161f116408b8d26017fe0990"
 }

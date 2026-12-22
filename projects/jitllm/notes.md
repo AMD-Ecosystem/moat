@@ -4772,6 +4772,35 @@ Clean clones at a9ce8676. The SDK is HIP-only, so `tornado --devices` lists `0:0
 ./jitllm run --gpu --hip -v --temperature 0 --max-new-tokens 64 -m Llama-3.2-1B-Instruct-Q8_0.gguf --prompt "Explain in three sentences why the sky is blue."
 ./target/jitllm -Duse.tornadovm=true -Dtornado.tvm.maxbytecodesize=65536 -Djava.library.path=$TORNADOVM_HOME/lib -Djitllm.verbose=true -Xmx20g \
   -m Llama-3.2-1B-Instruct-Q8_0.gguf --temperature 0 --max-new-tokens 64 -p "Explain in three sentences why the sky is blue." --instruct
+## Validation 2026-12-22 (linux-gfx1100, Radeon Pro W7800; carry-forward 0804d27d -> a9ce8676)
+
+Requested by Jeff Daily: carry this platform's validation from 0804d27d to the round 16 head a9ce8676 (HIP native-image metadata) with `carry-forward ... binary-equiv --host-checked`, after reading the delta, and run the new native image on this GPU. One AMD Radeon Pro W7800 48GB (gfx1100, wave32), `HIP_VISIBLE_DEVICES=2` (the dispatcher's), `ulimit -c 0`, `timeout` around every GPU generation, one generation at a time. No lock taken, nothing pushed to the fork.
+
+**Result: pass; carried forward (binary-equiv, host-checked).** The native image built from the committed metadata runs on gfx1100, and its text is byte-identical to the JVM's for two models. No accelerator class, LFM2 run or bench was rerun, as Jeff specified: no Java or kernel source changed.
+
+### The delta
+
+`git diff 0804d27d a9ce8676`: `docs/native-image.md` (2+ / 2-), `scripts/native-image.sh` (2+ / 2-: a usage comment and the `comment` string that `trace` writes), and `tornadovm/reachability-metadata.json` (55+ / 1-: additions plus the `comment` line). Nothing under `src/main/java`, no build file. `classify`: `class=mixed arch_independent=False inert=False` (".sh" and ".json" are unknown file types).
+
+`diff -rq` of `target/classes`, built at each commit with the same JDK 21 and the default route: only the metadata JSON differs, and the 1181 class files are identical. The JVM does not read that file; the native-image builder does.
+
+### Toolchain (built fresh: no earlier jitllm job directory survives on this host)
+
+- ROCm 10.2.0 (`rocm[libraries,devel]`, `rocm-sdk-device-gfx1100`) is already in the image's Python environment and was only read; `ROCM_PATH` = its `_rocm_sdk_devel`, `hipconfig --version` 7.17.26434. Nothing was installed into the image or the job venv.
+- JDK Temurin 21.0.13.1+2 (Adoptium, checksum OK). GraalVM CE 25.6.5.1+2.1 (JDK 25.0.5.1), sha256 `d792848d...` as published with the release.
+- TornadoVM v8.3.0 `8f699416`, HIP only, built from one fresh clone copied into two trees, each with its own Maven repository: `TORNADO_CK_GPU_TARGETS=gfx1100 make jdk21 BACKEND=hip` (JDK 21) and `... make jdk22plus BACKEND=hip` (GraalVM). `tornado --devices` (jdk21 SDK): one driver, `0:0 (DEFAULT) HIP AMD Radeon Pro W7800 48GB`. So HIP is the default device without `tornado.hip.priority`; earlier gfx1100 rounds used a HIP+OpenCL SDK.
+- Models, sha256 checked: Llama-3.2-1B-Instruct-Q8_0 `3f87a880...` and Qwen3-0.6B-f16 `ab9004da...` (both pinned), Qwen3-0.6B-Q8_0 `9465e63a...` (the substitute of porter round 16).
+- Clean clones at a9ce8676 for each route, and one at 0804d27d. Scripts in the job's `tc/scripts`, logs in `logs/` (container-local).
+
+### Runs
+
+```
+./mvnw -B clean install                                       # default route, TORNADOVM_HOME unset, TornadoVM from Maven Central
+./mvnw -B -Dtornadovm.sdk clean install                       # SDK route, jdk21 HIP SDK
+./mvnw -B -Dtornadovm.sdk test -Dtest=TornadoDevicesTest -Dsurefire.failIfNoSpecifiedTests=false
+./mvnw -B -Dtornadovm.sdk clean package -DskipTests && ./mvnw -B -Dtornadovm.sdk -Pnative -DskipTests package   # GraalVM, jdk22plus HIP SDK
+./jitllm run --gpu --hip --tornadovm-sdk -v -m <model> --temperature 0 --max-new-tokens 64 --prompt "Explain in three sentences why the sky is blue."
+./target/jitllm -Duse.tornadovm=true -Dtornado.tvm.maxbytecodesize=65536 -Djava.library.path=$TORNADOVM_HOME/lib -Djitllm.verbose=true -Xmx20g -m <model> --temperature 0 --max-new-tokens 64 -p "<same prompt>" --instruct
 ```
 
 | run at a9ce8676 | result |
@@ -4804,3 +4833,28 @@ None new. Three from round 16 stay open: the nvcc build waiver for a9ce8676, the
 ## Ruling 2026-12-22 (jeffdaily): no mi355 nvcc build for a9ce8676
 
 Round 16 (a9ce8676) changes only the native-image metadata, its docs and a comment string in `scripts/native-image.sh`; no source nvcc compiles. Review 16 built the CUDA native image from Maven Central's TornadoVM and from a CUDA-only SDK at both commits. The real nvcc compile check is done once on the upstream sync round, whose changes reach the CUDA path.
+| TornadoDevicesTest, HIP the default device | **15 / 0 / 0 / 0** |
+| control: the same command at 0ecc2614 (before round 15's test fix) | 15 / 1 / 0 / 0, `subgroupShuffle32IsNeverGrantedToADeviceThatIsNotMetal`, as expected: the test does see the HIP device |
+| CPU suite, default route | **1234 / 0 / 0 / 4**, BUILD SUCCESS |
+| CPU suite, SDK route | **1234 / 0 / 0 / 4**, BUILD SUCCESS |
+| `python3 -m unittest discover -s scripts/tests` | 177 OK (14 skipped) |
+| HIP native image | BUILD SUCCESS, 90.00 MiB, 63 downcalls registered, 1m 21s, peak RSS 26.93 GiB |
+
+The 4 skips are the ones porter round 16 lists: the `ModelLoaderProviderBackendTest` assumption, and three tests whose fixtures were not fetched (`Qwen35WeightFootprintTest` 2, `ModelDescriptionTest` 1). This platform's earlier runs, with all fixtures, had 1.
+
+Generations, greedy, 64 tokens, stdout sha256. All four exit 0 on `Device : HIP / AMD Radeon Pro W7800 48GB`, with KV cache FP16, hipBLAS and CUDA graphs on, and no `hipError` at `AMD_LOG_LEVEL=1`:
+
+| model | JVM (JDK 21) | native image | decode tok/s, JVM / image (one run each, not a benchmark) |
+|---|---|---|---|
+| Llama-3.2-1B Q8_0 | `624ce16f789ff963` | `624ce16f789ff963` | 227 / 246 |
+| Qwen3-0.6B F16 | `b27b59dc24e3911d` | `b27b59dc24e3911d` | 227 / 240 |
+
+Both hashes are also the ones porter round 16 and its review recorded on MI300X. Not run here: an image built from 0804d27d (the review ran that failing case on MI300X).
+
+### Gates
+
+`jargon.py --port jitllm`: clean. `audit-clean jitllm`: OK. `git status --porcelain` is empty in the fork clone and in every build clone after the runs. CUDA: nothing in the delta reaches nvcc; the round 16 review records the CUDA image builds at this head and why it judged them enough, and its question 1 on that is still open.
+
+### Questions for Jeff
+
+None from this run.
