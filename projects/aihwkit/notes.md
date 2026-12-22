@@ -1816,3 +1816,27 @@ Comparison with this platform's last revalidation (2026-12-21 at 990ed6d, torch 
 CUDA gate: already recorded PASS at 357bee1 ("CUDA compile check 2026-12-21 (nvcc 12.8): aihwkit moat-sync-f420245 357bee1"); not repeated (no toolkit on this host). Jargon: `python3 utils/jargon.py --port aihwkit` -> clean; `moatlib.py audit-commits aihwkit` OK. Docs: README "Running on AMD GPUs (ROCm/HIP)" and developer_install.rst (USE_HIP row, Linux HIP command, Windows reference) present. Fork tree: `git status --porcelain` empty (only ignored build output).
 
 Verdict: PASS at 357bee1. linux-gfx90a -> completed.
+
+## Revalidation 2026-12-22 (validator, windows-gfx1151, sync tip 357bee1)
+
+Head and reviewed_sha `357bee199f0b920bad64cbd1beac1a29da7477ba` (`moat-sync-f420245`), fork clone `projects/aihwkit/src` checked out detached at that sha; `git status --porcelain` empty before and after (build output is ignored). Host: Radeon 8060S (gfx1151, wave32), Windows 11, MSVC 14.44 BuildTools, Python 3.12.10. Verdict: **completed**. Supersedes the plain failure at 990ed6d (missing Windows fixes).
+
+### Build, exactly the Windows commands in docs/source/developer_install.rst at 357bee1 (`utils/timeit.sh aihwkit compile`, 392 s, exit 0)
+
+`cmd //c start "" /belownormal /wait /b cmd /c agent_space/aihw-win-357/build.bat`: a `.bat` with PATH only `%SystemRoot%\system32;%SystemRoot%;%SystemRoot%\System32\Wbem`, `call vcvars64.bat`, `python -m venv` (fresh venv), then the documented commands verbatim (`%i` doubled to `%%i`): `pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ "torch[device-gfx1151]" "rocm[libraries,devel]"` (torch 2.15.0+rocm10.2.0, rocm 10.2.0), `pip install setuptools wheel "scikit-build>=0.18.1,<0.19" pybind11 cmake ninja mypy` (scikit-build 0.18.1, cmake 4.5.1, mypy 2.5.0, pybind11 3.1.0), the two `for /f` lines, and `python setup.py build_ext --inplace -j16 -DUSE_HIP=ON -DUSE_CUDA=OFF -DCMAKE_HIP_ARCHITECTURES=gfx1151` plus the three clang-cl compilers, `-DROCM_PATH`, `-DCMAKE_PREFIX_PATH`, `-DRPU_BLAS=OpenBLAS`, `-DOpenBLAS_INCLUDE_DIR`, `-DOpenBLAS_LIB`. Default options (RPU_USE_TORCH_BUFFERS left ON). 79 ninja steps, stubgen printed `Generated .\src/aihwkit/simulator/__init__.pyi`, `rpu_base.cp312-win_amd64.pyd` 211,704,832 bytes. **No workaround**: no build.ninja edit, no `-DRPU_USE_TORCH_BUFFERS=OFF`, no `-DRPU_TORCH_LIBOMP_DLL`, no extra defines. Host plumbing only: `PIP_CERT=D:\cla-bundle.pem`, `TMP`/`TEMP` under `agent_space/aihw-win-357/tmp`, below-normal priority. This is the point of the run: the 990ed6d build needed workarounds (torch buffers OFF, build.ninja link edit); the fixes at 357bee1 removed them.
+
+### Tests (`utils/timeit.sh aihwkit test`, `ulimit -c 0`, `HIP_VISIBLE_DEVICES=0`, one GPU process at a time, run once, no retries/repeat/xdist, `PYTHONPATH=src python -m pytest -q -p no:cacheprovider -rf`, from the checkout)
+
+Runtime deps installed into the job venv: scikit-learn 1.10.0, scipy 1.18.1, requests, numpy 2.5.5, protobuf 7.37.1, tqdm, pytest 9.2.0, parameterized 0.9.0 (no torchvision needed). Test files were read for repeat loops and large allocations first: none (the `2**30` in test_bindings_tiles are config values).
+
+- test_specific_tiles + test_simulator_tiles + test_bindings_tiles: **577 passed, 60 skipped, 0 failed** (24 s)
+- test_torch_tiles + test_inference_tiles: **406 passed, 55 skipped, 0 failed** (10 s)
+- test_layers_linear + test_layers_convolution: **566 passed, 216 skipped, 0 failed** (39 s)
+- test_analog_ctx: **179 passed, 29 skipped, 127 subtests passed** (4 s)
+- test_inference: **31 passed** (1 s)
+
+Same counts as the Linux runs at 357bee1 (gfx90a, gfx1100, gfx942) and as the 2026-11-04 pass at ea1185e (old ROCm 7.14 toolchain); no flake (`test_set_forward_out_noise_std` passed). First attempt of the test loop failed only on a harness path mistake (`timeit.sh` runs from the repo root, rc=4, no test ran); rerun from the checkout.
+
+### Gates
+
+Integrity: no modified tracked file in the fork clone. Jargon: `python utils/jargon.py --port aihwkit` clean (after fetching master and moat-sync-f420245 into the clone). Documentation: the Windows build is in docs/source/developer_install.rst and reproduced as written. CUDA gate: recorded PASS at 357bee1 by the Linux validator; not repeated (no toolkit use here).
