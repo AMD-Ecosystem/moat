@@ -1040,3 +1040,91 @@ Not rerun: the CUDA 12.8 compile check at 91bd2d0c (linux-gfx950 section above) 
 ## Ruling 2026-12-22 (jeffdaily): CuPy for Radeon validation
 
 The gfx1100 revalidation after porter round 4 installs MOAT's CuPy release in place of `amd-cupy`: `cupy-rocm-10-2` 14.2.0 from https://github.com/ROCm/cupy/releases/tag/v14.2.0-amd0 (installed by URL with `rocm[libraries]` 10.2; uninstall any other `cupy`/`amd-cupy` first). Its wheels carry code for every ROCm 10.2 target, gfx1100 included; `amd-cupy` 14.1.1 (only on `https://pypi.amd.com/rocm-10.0.0/simple/`) carries gfx90a/gfx942/gfx950 only, which caused the 71 CuPy sort errors on gfx1100. Rerun those modules. hipCIM stays excluded on gfx1100: `amd-hipcim` 26.6.0 (rocm-10.0 index only, cp312) has GPU code for gfx942/gfx950 only, and the Radeon coverage comes from MOAT's `cucim` project, whose planner started 2026-12-22. gfx942 keeps `amd-cupy` and `amd-hipcim`. MONAI's `all_amd` extra is upstream's (#9161) and is not changed by this port.
+## Ruling 2026-12-22 (jeffdaily): direct `_C` entry points must raise on a missing ROCm target
+
+Answers round-2 question 1 (porter and reviewer recommended leaving it). On ROCm, a direct call into a `monai._C` GPU kernel must raise a clear error when the extension has no code for the device, instead of silently returning wrong values. ROCm only; CUDA builds stay as upstream. Resample, SpatialResample and Warp keep their `grid_sample` fallback.
+
+## Porter round 4 (2026-12-22, linux-gfx942): direct `_C` calls raise on a missing ROCm target
+
+Base 380cc9e1; one new commit, nothing amended, rebased or force-pushed. New head 5c0c6d9b1ff20ad21a76187a0c02dff6793510d4, `[ROCm] Raise when _C has no code for the GPU a layer runs on`.
+
+### The change
+- New `monai/utils/rocm.py`. Round 2's target table and match rule moved there from `transforms/spatial/functional.py` unchanged (`rocm_target_supported`). `missing_rocm_target(device)` returns the device's target and the compiled targets when none covers it, otherwise None. It returns None at once for a non-GPU device or when `torch.version.hip` is None; the lookup behind it is cached per device index (`functools.cache` on `_missing_target`). `check_rocm_target(tensor)` raises.
+- `_compiled_unsupported()` now uses `missing_rocm_target` on ROCm, so the fallback and the error share one decision. Its CUDA branch is untouched.
+- The error (gfx90a build on this GPU): `monai._C has no code for cuda:0 (gfx942:sramecc+:xnack-), it was compiled for: gfx90a. Rebuild the MONAI extensions from source with this GPU's target in PYTORCH_ROCM_ARCH, for example: PYTORCH_ROCM_ARCH=gfx942 BUILD_MONAI=1 pip install --no-build-isolation -e .`
+- `docs/source/installation.md`: the ROCm note on build targets now also says that these layers raise.
+- No information still means no error: a `_C` with an empty `rocm_arch_list()`, or without that function, behaves as before (accepted in the round-2 review).
+
+### Every Python entry into a `_C` GPU kernel
+The 14 kernel bindings of `ext.cpp`, compared with every `_C.<name>(` call under `monai/`: each binding is called from the places below and nowhere else, and each call has the check in front of it. The other bindings (`compiled_with_cuda`, `max_compute_capability`, `monai_torch_version`, `rocm_arch_list`) launch nothing.
+
+| Python entry | kernels | file |
+|---|---|---|
+| `grid_pull` (`_GridPull`) | `grid_pull`, `grid_pull_backward` | `networks/layers/spatial_transforms.py` |
+| `grid_push` (`_GridPush`) | `grid_push`, `grid_push_backward` | same |
+| `grid_count` (`_GridCount`) | `grid_count`, `grid_count_backward` | same |
+| `grid_grad` (`_GridGrad`) | `grid_grad`, `grid_grad_backward` | same |
+| `BilateralFilter` (approximate and exact) | `bilateral_filter`, forward and backward | `networks/layers/filtering.py` |
+| `PHLFilter` (no backward upstream) | `phl_filter` | same |
+| `CRF` block | `phl_filter` through `PHLFilter` | `networks/blocks/crf.py` (unchanged) |
+| `TrainableBilateralFilter`, `TrainableBilateralFilterFunction` | `tbf_forward`, `tbf_backward` | `networks/layers/filtering.py` |
+| `TrainableJointBilateralFilter`, `TrainableJointBilateralFilterFunction` | `tjbf_forward`, `tjbf_backward` | same |
+| `LLTM`, `LLTMFunction` | `lltm_forward`, `lltm_backward` | `networks/layers/simplelayers.py` |
+| `Resample`, `SpatialResample` and what builds on them, `Warp`, `DVF2DDF` | `grid_pull` | unchanged: `grid_sample` when the target is missing |
+
+`PHLFilter` checks before it scales the caller's `features` in place, so a refused call leaves them unchanged. Not covered: user code that calls `monai._C.<kernel>` itself, and `GaussianMixtureModel`, which is not in `_C` (questions 1 and 2).
+
+### Hardware evidence (MI300X, `gfx942:sramecc+:xnack-`)
+Two `_C` builds of the same C++ sources: gfx942 in the clone, and gfx90a only in a separate worktree (`PYTORCH_ROCM_ARCH=gfx90a python setup.py build_ext --inplace`), one GPU target each (`strings`). The clone's gfx942 build was never replaced, so nothing needed restoring. One process per entry point: fixed inputs, forward, backward where there is one, then one more kernel launch. "Off by" is the maximum absolute difference from the gfx942 result at 380cc9e1.
+
+| entry | gfx90a build at 380cc9e1: forward / backward off by, no error raised | gfx90a build, new | gfx942 build, new: forward / backward off by |
+|---|---|---|---|
+| grid_pull | 0.95 / 4.0 | raises | 0 / 4.8e-7 |
+| grid_push | 2.3 / 1 | raises | 1.2e-7 / 0 |
+| grid_count | 3.6 / 1 | raises | 4.8e-7 / 0 |
+| grid_grad | 0.92 / 7.6 | raises | 0 / 9.5e-7 |
+| BilateralFilter, approximate | 0.72 / 1 | raises | 1.2e-7 / 0 |
+| BilateralFilter, exact | 0.76 / 1 | raises | 0 / 0 |
+| PHLFilter | 0.54 / - | raises | 6e-8 / - |
+| CRF | `CUDA error: invalid argument` from a later operation | raises | 1.2e-7 / - |
+| TrainableBilateralFilter | 0.92 / 2 | raises | 0 / 0 |
+| TrainableJointBilateralFilter | 0.88 / 1.2 | raises | 0 / 0 |
+| LLTM | 1.9 / 3.8 | raises | 0 / 0 |
+
+- At 380cc9e1 on the gfx90a build, the next launch then failed (`device kernel image is invalid`, `invalid kernel file` or `invalid argument`). With the change it works after every raise.
+- The gfx942 differences are run-to-run noise: two runs of 380cc9e1 differ by up to 5.2e-7 in the same entries.
+- The backward functions called on their own with real GPU tensors on the gfx90a build: all 18 call paths of the new test's table raise.
+- Resample, SpatialResample and Warp do not raise. gfx90a build: `grid_sample` 1 call, `grid_pull` 0, max difference from the native path 0 for all three. gfx942 build: `grid_pull` 1, `grid_sample` 0, max 5.7e-7 / 0 / 4.2e-7.
+
+### Tests
+- New `tests/networks/layers/test_rocm_missing_target.py`, 39 cases: 18 call paths (10 forward, 8 backward) that must raise without reaching the kernel; the same 18 reaching the kernel for a covered device, a generic target, a build with no recorded targets, CPU tensors, and `torch.version.hip` None (for the last two the target list is not read); `PHLFilter` features unchanged; one lookup per device; a device without an index. Build, device and kernels are mocked on fake tensors.
+- `test_spatial_gpu_support.py` (24 cases, same assertions): drops the per-device cache around its mocks and imports the match rule from its new place.
+- Both files: **63 passed** on the gfx942 build and on the gfx90a build; **61 passed, 2 skipped** with `HIP_VISIBLE_DEVICES=-1`. With the check disabled in a scratch copy, 20 of the 39 new cases fail.
+- Tests ran from a `git archive` export of the commit's tree (fa43c850, identical to the commit's) with the clone's `_C.so`, so the GMM tests' run-time extension build did not point at a checkout.
+- Plan test list 1 plus the new file: **725 passed, 0 skipped, 0 failed** (686 + 39). Plan test list 2: **98 passed, 8 skipped**, as before. `test_handler_mlflow.py -k "not test_dataset_tracking"`: 22 passed. `^(test_set_determinism|test_vis_gradcam)$` in one runner process: Ran 23, OK.
+- Full unit runner, same pattern and exclusions as the gfx942 validation at 380cc9e1: **17569 tests, failures=2, errors=0, skipped=203**, against 17530 / 2 / 0 / 203 there; the 39 more are the new file. The 2 failures are the same `TestCuCIM.test_read_malformats_2/_3` (hipCIM behavior).
+- **That run was split, not one process:** `tests/runner.py -s <directory>` once per test directory, up to 8 jobs at a time (15 minutes instead of 45). The union was checked: 17569 unique test ids, no selected module left out except `tests/test_utils.py`, which has no tests. State leaking from one directory's tests into another's is therefore not covered here; the validator's single-process run covers it.
+- black, isort and ruff (the repository's settings) are clean on the changed Python files. The repository no longer configures flake8 (`--flake8` is an alias for ruff); flake8 run by hand reports one N812 on an import line that was there before and that the ruff settings ignore. pyrefly: 0 errors. `prose.py` on the message and `jargon.py --port MONAI`: clean.
+
+### Environment (built fresh in the job, nothing copied)
+Python 3.12.3 venv; TheRock ROCm 10.2.0 and torch 2.15.0+rocm10.2.0 (HIP 7.17.26434), torchvision 0.29.2, from `https://stable.repo.amd.com/rocm/whl-next/`; amd-cupy 14.1.1, amd-hipcim 26.6.0, NumPy 2.5.5, pytest 9.2.0; rocPyDecode 8f3f715 built in the job. Test environment as in the 380cc9e1 validation. Two notes for the next job: `print_dependencies.py` is now `monai/config/print_dependencies.py`, and pytest is not in its lists, so install `pytest pytest-timeout`.
+
+### What the review must check
+1. The table of entries above is complete, and every `_C` kernel call has the check in front of it, on the tensor whose device the C++ code dispatches on.
+2. CUDA and CPU behavior is as upstream: `missing_rocm_target` returns before any lookup when `torch.version.hip` is None or the device is not a GPU, and the CUDA branch of `_compiled_unsupported` is unchanged.
+3. The per-device cache: neither the build nor a device changes within a process, and the tests that mock them clear it before and after.
+4. Resample, SpatialResample and Warp cannot raise: they and the check use the same cached decision on the same device.
+5. The error text, and its rebuild command for a feature mismatch (it names the processor without `xnack`/`sramecc`, which matches either setting).
+6. **CUDA nvcc compile check: not owed for this round.** `git diff 380cc9e1..5c0c6d9b -- setup.py monai/csrc monai/_extensions` is empty, so the mi355 check at 91bd2d0c still describes the compiled code. The CUDA GPU run listed there is still owed.
+7. The commit message against the evidence here, and the split unit run.
+
+After review, both platforms need validation again at 5c0c6d9b. The delta is Python only. On gfx1100, a build for another target (gfx1101 was used before) should show the same table.
+
+### PR-body text for the limitation that remains
+> On ROCm, layers that call the compiled `monai._C` kernels directly (`grid_pull` and its siblings, the bilateral and permutohedral filters, `LLTM`) raise an error when the extension was built without code for the GPU in use. CUDA builds are unchanged: there, as before this PR, the kernels do not check for launch errors, so an extension built without the GPU's architecture can return wrong values from these layers without an error.
+
+This replaces the "known limitation" wording proposed in round 2 (porter question 1, reviewer question 1).
+
+### Questions for Jeff (one per item, each with a recommendation; nothing acted on)
+1. `GaussianMixtureModel` has the same silent failure on ROCm, outside `_C`. It compiles its kernels at run time for the targets in `PYTORCH_ROCM_ARCH`. Measured here with `PYTORCH_ROCM_ARCH=gfx90a` set while running on gfx942: `learn` and `apply` return, the output is all zeros (sum 0, against 256 with gfx942), and the next launch raises `invalid device function`. It happens only when that variable is set at run time and leaves out the GPU, or, from reading `loader.py` (not run), when a cached build is reused on a different GPU, because the cache name does not include the target. Recommendation: fix it in a small follow-up round on this port, by having `load_module` build for the current GPU on ROCm and put the target in the cache name.
+2. User code that calls `monai._C.grid_pull(...)` itself, bypassing `monai.networks.layers`, still gets no error. Recommendation: leave it. `_C` is a private module, nothing in MONAI calls it that way, and covering it means a check in the shared C++ sources, with a new nvcc check.
