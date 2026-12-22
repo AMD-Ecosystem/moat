@@ -123,6 +123,13 @@ Scope: the libraries that rocm-sdk-core 10.2.0 (https://stable.repo.amd.com/rocm
   - `hip/LICENSE.md` from `projects/hip/LICENSE.md`, sha256 `b185aaa652b0bf066c37a0d6314ce4bf4521e4a3c9bf46edd2f6a777ac522223`
 - The Linux 10.2.0 devel wheel already carries the identical file as `share/doc/hip/LICENSE.md` (same sha256), so on Linux the SDK's own folder is copied first and this one is not used. The Windows 10.2.0 SDK has no `share/doc/hip` at all (its devel `share/doc` lists amd_comgr, half, hipblas, hipblas-common, hipblaslt, hipcc, hipcub, hipdnn_frontend, hipfft, hiprand, hipsolver, hipsparse, miopen-hip, rocblas, rocdecode, rocfft, rocm-cmake, rocm-core, rocprim, rocrand, rocsolver, rocsparse, rocthrust), while Windows archives bundle `amdhip64_7.dll`, `hiprtc0717.dll` and `hiprtc-builtins0717.dll` (mumax3-3.12 Windows round, 2026-12-08). Added 2026-12-08 under the same ruling.
 
+## NOTICES.txt (ROCm SDK notices file; Windows gap)
+
+- Source: the Linux `rocm-sdk-devel` 10.2.0 wheel, `_rocm_sdk_devel/share/doc/NOTICES.txt` (its `therock_manifest.json` names TheRock `9a27442c51d1857d642a0990bdd5de19a55226aa`), copied 2026-12-17 from three separate installs with the same sha256. The wheel's RECORD lists the file without a hash.
+- Files:
+  - `NOTICES.txt` (top level of this folder, not a component folder), sha256 `52d2c9ea42f14953ba8383c373a41fba2d7d841dd0c2ca2e5a67833dba948b4c`, 40897 bytes. It is ROCgdb's `gdb/NOTICES.txt` (finding 1 below).
+- The Windows 10.2.0 SDK ships no `share/doc/NOTICES.txt`. jeff ruled 2026-12-17 that Windows release archives take this copy, so they carry the same notices file as the Linux archives. On Linux the SDK's own file is copied first; tools that copy only the subfolders of this directory (mumax3's `ROCM_EXTRA_LICENSES`, catboost's Linux `cli`) ignore it.
+
 ## Discrepancies and findings
 
 1. `share/doc/NOTICES.txt` line 788 ("zlib 1.2.11") is not about the sysdeps zlib. (The file is not in the core wheel, whose filter drops `doc` components; it comes with the rocgdb `doc` component, which the devel wheel carries.) That file is ROCgdb's `gdb/NOTICES.txt` (ROCm/rocgdb at the manifest pin `1326d1cb924108c6d8768915bf02c51496e595b4`, 808 lines, sha256 `52d2c9ea42f14953ba8383c373a41fba2d7d841dd0c2ca2e5a67833dba948b4c`), copied to `share/doc/` by TheRock's `debug-tools/rocgdb/CMakeLists.txt` line 362. It describes the zlib copy inside the gdb/binutils tree, whose own `zlib/zlib.h` at that pin says 1.2.12, not 1.2.11. The zlib TheRock builds and ships in `rocm_sysdeps` is 1.3.2. So NOTICES.txt names the wrong version even for ROCgdb's copy, and nothing documents the shipped zlib 1.3.2.

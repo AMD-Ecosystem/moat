@@ -22,7 +22,7 @@ Torch hipifies extension sources at build time. Do not add a compat header and d
 - Building a `CUDAExtension` on a ROCm torch automatically runs `torch.utils.hipify` on the extension's `.cu`/`.cuh` sources and links the HIP runtime (`amdhip64`, `c10_hip`, `torch_hip`). See `torch/utils/cpp_extension.py`.
 - Keep sources in CUDA spelling. In a hipified TU that is correct under both hipify generations (see below), so it needs no guard. Fix only what hipify cannot (warp size above all: faults-wavefront.md) in source, guarded by `USE_ROCM`.
 - Build against a ROCm torch. If the tree was hipified once and is stale after edits, re-run the project's hipify step before rebuilding (a known incremental-build gotcha: edits to `.cu` can recompile the stale hipified mirror unless you re-hipify first).
-- For projects shipping their own `.cu` plus a setup.py, the change is often just: build against a ROCm torch and fix the faults indexed in SKILL.md.
+- For projects shipping their own `.cu` plus a setup.py, the change is often just: build against a ROCm torch and fix the faults listed in `references/index.md`.
 
 ### Never commit the hipified mirror; add it to .gitignore instead
 
