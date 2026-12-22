@@ -4258,3 +4258,64 @@ The delta changes no main source and nothing in the shipped jar; the accelerator
 - **linux-gfx950** (validation-failed at 0ecc2614, plain, not `--gate`): `carry-forward` refuses a failed platform, so it needs a validator. Every GPU result there matched the measurement, so the run only needs the SDK-route CPU suite on its HIP-only SDK (expect 1234 / 0 / 0 / 1) before `completed`; the GPU list need not be rerun if Jeff accepts that.
 - **linux-gfx1201** (blocked, no GPU evidence at 0ecc2614): nothing to carry; its full GPU list still waits on the pinned card. RDNA4 is admitted by the gate, so the fixed test also covers it with a HIP-only SDK.
 - **windows-gfx1151** (no record): nothing to carry; gfx1151 (11.5) is outside the gate, so the assertion still applies there unchanged.
+
+## Review 2026-12-22, round 15 (linux-gfx942, reviewer; fork `moat-port` 0ecc2614..0804d27d)
+
+Requested by Jeff Daily: review porter round 15 with the pr-review skill, run the one test on the SDK route with a HIP-only TornadoVM SDK at 0ecc2614 and 0804d27d, and the CPU suite on both routes at 0804d27d. One AMD Instinct MI300X, `HIP_VISIBLE_DEVICES=3` from the dispatcher, `ulimit -c 0`, `timeout` around every run. Lock taken (`ported -> reviewing`). Nothing pushed to the fork.
+
+**Verdict: no findings; review-passed at 0804d27d.** Nothing goes on the squash list.
+
+### Scope read
+
+- `git diff 0ecc2614 0804d27d`: `src/test/java/org/beehive/jitllm/backend/tornado/device/TornadoDevicesTest.java` only, 5+ / 3-, test code only. One commit, `[ROCm] Exempt HIP default GPUs from the Metal-only shuffle test` (63 chars).
+- Fact-check (a child agent read the code independently; each item valid):
+  1. Same device. `current()` is `Holder.DEVICE` = `describe(getBackend(0).getBackendType(), getBackend(0).getDefaultDevice())` (`TornadoDevices.java:137-138`); `HipArchitecture.read()` uses the same `getBackend(0)`, the same `type.name().equals("HIP")` test and the same `getDeviceInfo()` (`:340-346`). If `getDeviceInfo` throws, both give no HIP version (no grant, no exemption). The one divergence is `getPlatformName()` throwing outside `describe`'s try (`:108`): `current()` falls back to `unavailable` with no capabilities while the exemption may hold, which only exempts a device that has nothing to assert against. No path grants without exempting.
+  2. Same gate. On HIP, the capability comes only from `hipDefaultCapabilities(hipArchitecture(deviceInfo))` with the property unset (`:245-247`), which is non-empty exactly where `hipDefaultsApply` holds (`:312-321`); the test calls `targetHipDefaultsApply()` = `hipDefaultsApply(HipArchitecture.VERSION)` (`:331-332`). No version list in the test.
+  3. Everything else is still asserted. The only other grant of `SUBGROUP_SHUFFLE_32` is `type == METAL` (`:261-262`); the CUDA branch grants none. OpenCL, CUDA and CPU-only give version -1; gfx90a (90) and gfx1151 (115) fail `hipDefaultsApply`.
+  4. `-Djitllm.hip.capabilities`: the exemption ignores the property, so on an admitted GPU any override passes; on a HIP GPU outside the gate an override naming `subgroup-shuffle-32` is added (`:249-253`) and the test fails, as before the commit.
+  5. The javadoc links resolve: `hipDefaultsApply` is package-private in the test's package, and `onlyVerifiedAmdArchitecturesGetTheHipDefaultGrants` (`TornadoDevicesTest.java:122`) asserts the set (with `SUBGROUP_SHUFFLE_32`) for 120, 94, 95, 110 and empty for 90, 115, 103, -1.
+  6. No other test in `src/test` asserts the capability absent on the live device; the other uses are `assumeTrue` gates or the equality check at `TornadoDevicesTest.java:226-231`.
+- Kept test name: accepted. It keeps upstream's test id; the javadoc now states the HIP-defaults exception and points at the test that checks it.
+- Message: every claim checked against the code. "RDNA4, CDNA3, CDNA4 and RDNA3" matches `hipDefaultsApply`; "RDNA4's defaults include the capability on upstream as well" matches `origin/main` `TornadoDevices.java:280-291` (stated as a property of the defaults, not a run). ASCII, no trailer, "Authored with Claude.", Test Plan in fenced blocks.
+- Outside the delta, not a finding: `capabilitiesOf`'s javadoc (`TornadoDevices.java:200`) still says the 32-wide subgroup shuffle is Metal only; upstream main has the same line although its RDNA4 defaults already grant it.
+
+### Gates
+
+- `python3 utils/jargon.py --port jitllm`: clean. `python3 utils/prose.py` on the message: clean. `python3 utils/moatlib.py audit-commits jitllm`: OK.
+- `classify jitllm 0ecc2614 0804d27d`: `class=mixed arch_independent=False inert=False` (".java: unknown file type"), as the porter recorded.
+
+### Toolchain
+
+- One `cp -a` of the fix15 job's `tc/` (JDK Temurin 21.0.13.1+2, private Maven repository `m2`, TornadoVM v8.3.0 `8f699416` HIP+OpenCL `tvm/` and the HIP-only `tvm-hip/` the porter built for gfx942, env files); the fixtures `models` and `models-all` hard-linked with `cp -al` (only read). Nothing moved, nothing run in place.
+- Repointed: 3175 text files naming the fix15 job rewritten with `sed`; the `ocl/libOpenCL.so{,.1}`, `tvm/bin/{bin,sdk}` and `tvm-hip/bin/{bin,sdk}` symlinks; `patchelf --set-rpath` on the six `libtornado-ck.so` copies; copied `var/hip-codecache` and `bin/__pycache__` deleted. What still names fix15 is only composable_kernel `__FILE__` strings and build objects under `*/target/` and codegen `__pycache__`, which nothing loads.
+- `rocm[libraries,devel]==10.2.0`, `rocm-sdk-device-gfx942==10.2.0` and `patchelf` into `$FLEET_VENV`, `rocm-sdk init`; `hipconfig --version` 7.17.26434. With `env-hip.sh`: `tornado.backends=hip-backend`, `tornado --devices` one driver, `0:0 (DEFAULT) HIP AMD Instinct MI300X`, 192 GB. `JAVA_TOOL_OPTIONS` unset unless stated.
+- Fork cloned fresh into `projects/jitllm/src` (`moat-port` 0804d27d), `protect-fork` run; detached worktrees `wt-base` (0ecc2614) and `wt-fix` (0804d27d) in the job directory. `git status --porcelain` clean in all three at the end.
+
+### Runs
+
+```
+./mvnw -B -o -Dtornadovm.sdk test -Dtest=TornadoDevicesTest -Dsurefire.failIfNoSpecifiedTests=false   # HIP-only SDK
+./mvnw -B -o -Dtornadovm.sdk clean install    # SDK route, TORNADOVM_HOME = HIP-only 8.3.0 dist
+./mvnw -B clean install                       # default route, TORNADOVM_HOME unset (tornado 8.3.0-jdk21)
+python3 -m unittest discover -s scripts/tests
+```
+
+| run | tree | result |
+|---|---|---|
+| TornadoDevicesTest, HIP-only SDK | 0ecc2614 | **15 / 1 / 0 / 0**, BUILD FAILURE: `AssertionError: SUBGROUP_SHUFFLE_32 is verified for Metal only` |
+| TornadoDevicesTest, HIP-only SDK | 0804d27d | **15 / 0 / 0 / 0**, BUILD SUCCESS |
+| same, `JAVA_TOOL_OPTIONS=-Djitllm.hip.capabilities=subgroup-shuffle-32` | 0804d27d | 15 / 0 / 0 / 0 (exemption holds with the override) |
+| same, `JAVA_TOOL_OPTIONS=-Djitllm.hip.capabilities=` | 0804d27d | 15 / 0 / 0 / 0 |
+| CPU suite, SDK route (HIP-only) | 0804d27d | **1234 / 0 / 0 / 1**, BUILD SUCCESS |
+| CPU suite, default route | 0804d27d | **1234 / 0 / 0 / 1**, BUILD SUCCESS |
+| scripts | 0804d27d | 177 OK (14 skipped) |
+
+- The one skip on each route is the `ModelLoaderProviderBackendTest` assumption, as before. No `Picked up JAVA_TOOL_OPTIONS` line in either suite log. `JITLLM_TEST_MODELS=models-all`.
+- The default route resolved `tornado` `8.3.0-jdk21` from the copied `m2`, where an earlier online run cached it from Maven Central.
+- The scripts tests need `java` on PATH: a first run from a shell without the env file gave 5 failures/errors in `test_tornadovm_dev` (`java -version` not found); with `env-default.sh` sourced, 177 OK.
+- The outside-the-gate override case (a GPU outside the gate with `subgroup-shuffle-32` named) was read from the code, not run: this host has no such GPU.
+- Scripts `rscripts/one.sh` and logs `logs/` are in the job directory (container-local).
+
+### For the next stage
+
+The porter round's carry-forward notes stand: `classify` calls the delta `mixed`, so `carry-forward ... source-class` is refused; the tool path for gfx942 and gfx1100 is `binary-equiv --host-checked`, and gfx950 (validation-failed at 0ecc2614) needs a validator run of at least the SDK-route CPU suite on its HIP-only SDK.
