@@ -1167,10 +1167,6 @@ for dt in (torch.float16, torch.bfloat16):
 
 `timeout ... torchrun` (or `kill` of the launcher) does not kill the rank processes when they are stuck in a GPU wait; they keep spinning, hold both GPUs, and every later GPU process on those devices stalls or times out (here a trivial `torch.ones(...).sum()` timed out at 60 s until the orphans were killed). Also, `pkill -f <pattern>` run from an agent's shell matches that shell's own command line when the pattern appears in it, killing the shell (exit 144). Wrap torchrun in a script that kills the launcher's children by parent PID on timeout, and check `ps` for leftover ranks before the next GPU run. (physicsnemo)
 
-## Lesson for cuda-to-rocm: torch symmetric memory can rendezvous but never signal on RDNA3 PCIe peers
-
-For faults-memory-streams.md (multi-GPU). On two Radeon PRO W7800 (gfx1100) with peer access, PyTorch's `get_symm_mem_workspace` succeeds, but `barrier()` and `put_signal`/`wait_signal` never complete (torch 2.13 and 2.15 on ROCm 10.2; on 2.15 only a wait that starts after the peer's signal returns). Code that treats a successful rendezvous as proof the transport works (a halo exchange choosing symmetric memory over all-to-all) hangs with both ranks spinning and no error. Probe with a bounded signal round trip before choosing the transport, and keep the collective fallback. (physicsnemo)
-
 ## Porter round 5 (2026-12-22, linux-gfx1100, two Radeon PRO W7800, fleet job rx7900-20261222-015223-port5)
 
 Requested by Jeff Daily: fix the two gfx1100 validation failures at `1e3ac3c3` (notes "Validation 2026-12-22 (linux-gfx1100)", "What the porter must decide" 1 and 2) as new commits on `c099eeda`. Pushed `c099eeda..a8f40291` to the fork's port branch; `advance-head` to `a8f40291`.
@@ -1303,7 +1299,11 @@ for dt in (torch.float16, torch.bfloat16):
 
 ## Lesson for cuda-to-rocm: on RDNA3 PCIe peers a spinning GPU misses the peer's write to its own memory
 
-For faults-memory-streams.md (multi-GPU), refining "torch symmetric memory can rendezvous but never signal on RDNA3 PCIe peers". On two W7800 the peer's `put_signal` store reaches the waiting GPU's memory (the peer reads it back over P2P), but the waiting GPU's spinning compare-and-swap on its own pad keeps seeing the old value; a local store to the same slot releases it immediately. The loss is intermittent and in both directions. A host-bounded probe therefore works without device-side timeouts (which `trap()` and kill the process): run the signals on a side stream, poll events from the host with a deadline, release a stuck wait by writing its own slot and a stuck put by clearing the peer slot it spins on, repeat the handshake a few times because some signals do arrive, and agree on the outcome with a collective so all ranks pick the same transport. (physicsnemo)
+For faults-memory-streams.md (multi-GPU). On two Radeon PRO W7800 (gfx1100, PCIe, peer access True), PyTorch's `get_symm_mem_workspace` rendezvous succeeds, but `barrier()` and `put_signal`/`wait_signal` often hang (torch 2.13 and 2.15 on ROCm 10.2), with both ranks busy and no error. The peer's store reaches the waiting GPU's memory (the peer reads it back over P2P), but the waiting GPU's spinning compare-and-swap keeps seeing the old value; a local store to the same slot releases it at once. The loss is intermittent and happens in both directions.
+
+So neither a successful rendezvous nor a passed handshake proves the transport works: a four-round signal probe passed in 1 of 7 test-shard runs, and a later exchange in that run hung. Choose by topology instead. Use the one-sided transport automatically only when amdsmi reports XGMI between all peers, and the collective transport for PCIe, unknown links, or no amdsmi; have the ranks agree with an all-reduce. The pip ROCm SDK keeps the `amdsmi` module in `_rocm_sdk_core/share/amd_smi`, outside `sys.path`, so a plain import can fail on a correct install.
+
+A bounded probe is still useful as an extra check. Run the signals on a side stream and poll events from the host with a deadline (PyTorch's device-side timeout traps and kills the process). Release a stuck wait by writing its own slot and a stuck put by clearing the peer slot it spins on. Clear the pads only after all ranks have agreed, because a released put can land late. (physicsnemo)
 
 ## Review 2026-12-22, round 5 delta (linux-gfx1100, reviewer, fleet job rx7900-20261222-025320-review4)
 
@@ -1449,3 +1449,162 @@ def pytest_configure(config):
    - (c) Keep the probe with more rounds. This lowers the false-pass rate but never to zero.
 
    Recommendation: (a). It keys on the hardware property that separates the failing host from the working one, and leaves CUDA untouched.
+
+## Porter round 6 (2026-12-22, linux-gfx1100, two Radeon PRO W7800, fleet job rx7900-20261222-114705-port6)
+
+Requested by Jeff Daily: answer "Review 2026-12-22, round 5 delta" (changes-requested at `a8f40291`) with his ruling, option (a): on ROCm, choose symmetric memory automatically only when amdsmi reports every peer link in the group as XGMI, keep the probe as an extra check, and use funcol for any other topology or when amdsmi is missing or fails. One new commit on `a8f40291`: `137e9d2d`.
+
+### Environment
+
+Built in the job directory as the round 5 review records, nothing reused: image base-links `.pth` moved out of site-packages; `torch==2.13.0+rocm10.2.0` with `device-gfx1100`, `torchvision==0.28.0+rocm10.2.0`, `rocm 10.2.0`, `triton 3.9.0+git0a6e13e6.rocm10.2.0` from `https://stable.repo.amd.com/rocm/whl-next/`; Warp `1.17.0+rocm10.2.amd0` from the `v1.17.0-amd0` release assets; physicsnemo editable with `mesh-extras,model-extras` and group `dev` under a constraints file of the ROCm pins. For the dynamic shard's two GNN tests: `rocm-sdk-devel==10.2.0`, `torch_geometric 2.8.1`, `torch_scatter` `f514c10` and `torch_sparse` `ef897d8` (with the recorded local `warp_mask_t` patch), built with `FORCE_CUDA=1 PYTORCH_ROCM_ARCH=gfx1100`. No other optional backend: no test run here needs one. `HIP_VISIBLE_DEVICES=0,1` (dispatcher pin) kept, `ulimit -c 0`, a timeout on every GPU run.
+
+### The fix (`137e9d2d`, `[ROCm] Pick symmetric-memory halos automatically only over XGMI`)
+
+`_check_symm_mem_ipc` sends ROCm to `_check_symm_mem_rocm`; CUDA's body is back to its text before round 5 (rendezvous only). The ROCm steps, each ending in an all-reduce (`_all_ranks`) so every rank takes the same branch:
+1. `_group_is_xgmi`: each rank gathers its GPU's PCI address (from torch's device properties, so it does not depend on visible-device numbering), asks amdsmi for the link type to every peer (`amdsmi_topo_get_link_type`), and needs `AMDSMI_LINK_TYPE_XGMI` for all. Any exception counts as "not XGMI".
+2. The rendezvous. A failure on one rank is now agreed too; before, its peers would have waited in the probe.
+3. The signal probe from round 5.
+
+Errors in the collectives themselves raise instead of being swallowed, as `_group_is_multinode` already does, because ranks that disagree would deadlock.
+
+**amdsmi is not importable after the documented install.** `rocm-sdk-core` ships the module at `_rocm_sdk_core/share/amd_smi/amdsmi`, which is not on `sys.path` (`import amdsmi` gives `ModuleNotFoundError` in this venv). Without handling that, MI300X would also have fallen back to funcol with the README's install. `_import_amdsmi` tries the plain import first, then that directory. Validators' venvs with an amdsmi `.pth` take the first path.
+
+Review findings 2 to 5:
+- Stale signal in the pad (2): each rank clears its channel-0 pad after the agreement, then a barrier. `nowait1` and `slow1`, the two stubs that left a 1 behind, now read `[0, 0]` on both ranks.
+- Warning on a kernel that cannot be released (3): it now says a kernel is still spinning on `cuda:N`, that a later synchronize or process exit can hang, and to restart with `PHYSICSNEMO_HALO_BACKEND=funcol`. The hang itself remains (HIP cannot abort one kernel).
+- Warnings turned into errors (4): the warning is raised after the last collective, so it cannot leave peers waiting.
+- Skip reason (5): names the XGMI and probe conditions for ROCm.
+
+### Evidence (two W7800; working tree identical to `137e9d2d`)
+
+amdsmi here: `{'hops': 2, 'type': 1}` between `0000:43:00.0` and `0000:46:00.0`, type 1 being PCIe. A device paired with itself also reports type 1 on 10.2.
+
+`probe.py` (below), two ranks, `select_halo_backend(None)`, then an NCCL all_reduce and `torch.cuda.synchronize()`:
+
+| case | both ranks chose | time | notes |
+|---|---|---|---|
+| real amdsmi | funcol | 0.10 to 0.13 s | no rendezvous, no probe |
+| real amdsmi, already importable through `PYTHONPATH` | funcol | 0.1 s | |
+| each rank sees one GPU (`HIP_VISIBLE_DEVICES=$LOCAL_RANK`) | funcol | | PCI addresses still distinct |
+| amdsmi link query raises | funcol | 0.1 s | no rendezvous, no probe |
+| amdsmi import fails | funcol | 0.06 to 0.14 s | |
+| rank 0 mocked XGMI, rank 1 real | funcol | 0.10 to 0.19 s | local answers differ, ranks agree |
+| mocked XGMI, real signals (2 runs) | funcol | 10.1 s | rendezvous and probe ran; probe caught the lost signal |
+| mocked XGMI, self-signal stub | symm_mem | 0.10 to 0.13 s | the success path; pads `[0, 0]` |
+| mocked XGMI, `nowait1` | funcol | 10.1 s | pads `[0, 0]` |
+| mocked XGMI, `slow1` | funcol | 22.1 s | pads `[0, 0]` |
+| mocked XGMI, `stuckwait1` | funcol | 20.1 s | new warning on rank 1; rank 0 finished; rank 1 hung in synchronize until killed at 90 s, as expected |
+
+`PHYSICSNEMO_HALO_BACKEND=symm_mem` still returned symm_mem on this host in those runs (selection only; no exchange was run with it).
+
+CUDA path, `torch.version.hip` set to None with a fake workspace module: one rendezvous of 1024 bytes and True; a raising rendezvous gives False; the ROCm function is not called. Not run on NVIDIA.
+
+Suites, each run alone on the two GPUs with `PHYSICSNEMO_HALO_BACKEND` unset and one Inductor cache per rank (deferral `torch-inductor-cache-cross-rank-device`), a pytest plugin logging each rank's link answer and backend choice:
+
+| suite | runs | result |
+|---|---|---|
+| `torchrun --standalone --nproc-per-node 2 -m pytest test/domain_parallel/test_halo_scatter_compile.py --multigpu-static -p no:cacheprovider -p lane_plugin -rs -q --timeout=250` | 10 | 4 passed, 8 skipped (6 cpu, 2 equivalence) in every run, 14 to 15 s |
+| `torchrun --standalone --nproc-per-node 2 -m pytest test/ --multigpu-static -p no:cacheprovider -p lane_plugin -rfE --timeout=900 -q` | 10 | 1071 passed, 235 xfailed, 4 failed in every run, 118 to 141 s, no hang; the failures are `test_knn_1dmesh` x4 (deferral `physicsnemo-sharded-knn-unregistered-op`) |
+| `python -m pytest test/ --multigpu-dynamic -p no:cacheprovider -rfEs --timeout=900 -q` | 1 | 36 passed, 0 failed, 6:30 |
+| `python -m pytest test/distributed/test_halo_scatter_gloo.py -q` (GPUs hidden) | 1 | 18 passed (13 old, 5 new) |
+
+In all 20 static and halo runs both ranks logged `xgmi False`, `usable False` in 0.04 to 0.05 s, and `-> funcol`. The round 5 false pass happened about once in 7 shard runs, so 10 clean runs alone would not prove the fix; the stronger evidence is that the probe no longer runs on this host, so it cannot pass by chance.
+
+The new test `test_xgmi_linked_needs_xgmi_to_every_peer` (CPU, fake amdsmi: all XGMI, one PCIe, one unknown, a query that raises, amdsmi missing) covers the link decision. It does not cover the group agreement, which the `probe.py` cases do.
+
+Not run: gfx942 or any other XGMI host. That the real amdsmi reports XGMI there, and that symm_mem is then chosen, is not shown by this round.
+
+A first attempt ran two static shards and the other suites at the same time on the same two GPUs. It filled the VRAM (48.0 of 48.3 GB per GPU; `HIP failure: 'out of memory'`), which failed tests and left ranks waiting for each other. Those runs are discarded; everything counted above ran alone on the GPUs.
+
+### Lessons
+
+"torch symmetric memory can rendezvous but never signal on RDNA3 PCIe peers" is merged into the round 5 lesson "on RDNA3 PCIe peers a spinning GPU misses the peer's write to its own memory", with the review's correction: a probe cannot prove the transport, so choose by topology.
+
+### Content checks
+
+- `python3 utils/jargon.py --port physicsnemo` clean; `moatlib.py audit-commits physicsnemo` OK; `utils/prose.py` clean on the commit message and on this section. Title 63 characters, `[ROCm]`, `Signed-off-by: Jeff Daily`, "Authored with Claude.", no trailer.
+- `ruff check` and `ruff format --check` clean on the three files. The tested trees and the commit have the same diff against `a8f40291` (compared by sha256).
+- `git -C projects/physicsnemo/src status --porcelain` clean at `137e9d2d`. The `wp.init()` ordering files are untouched (deferral `physicsnemo-warp-launch-before-init`, unruled).
+
+### What the review must check
+
+1. `_check_symm_mem_rocm`: every rank reaches the same collectives on every path (gather, all-reduce, then possibly rendezvous, all-reduce, probe with its all-reduce and barrier).
+2. `_xgmi_linked` swallows every exception and answers False, silently. A host with XGMI but a broken amdsmi loses symmetric memory with no message.
+3. `_import_amdsmi`'s lookup in the pip SDK (the question below).
+4. GPU partitions: torch's device properties have no PCI function number, so two partitions of one MI300X (CPX mode) map to the same amdsmi handle, which reports PCIe or internal, and a group containing them uses funcol. Before this commit the rendezvous and probe decided. Read from the code, not run.
+5. The pad clear after the agreement and the barrier after it, and the warning moved behind both.
+6. CUDA's `_check_symm_mem_ipc` body equals the text at `c099eeda`.
+7. **gfx942 (required before `completed` there):** `test_halo_scatter_symm_mem_equivalence_1d[aot_eager|inductor]` must pass, not skip, in the static shard, in a venv without an amdsmi `.pth` as well. A skip means MI300X lost symmetric memory.
+
+### Reproducer (this round)
+
+`probe.py` (`AMDSMI=real|xgmi|raise|missing [FAKERANK=0] STUB=none|self|slow1|nowait1|stuckwait1 torchrun --standalone --nproc-per-node 2 probe.py`):
+
+```python
+# AMDSMI=real|xgmi|raise|missing  STUB=none|self|slow1|stuckwait1|nowait1
+import os, sys, time, types, warnings, torch, torch.distributed as dist
+rank = int(os.environ["RANK"]); torch.cuda.set_device(rank)
+dist.init_process_group("nccl", device_id=torch.device("cuda", rank))
+import torch.distributed._symmetric_memory as symm_mem
+from physicsnemo.domain_parallel.shard_utils import halo_scatter as hs
+STUB = os.environ.get("STUB", "none"); SMI = os.environ.get("AMDSMI", "real"); FAKE = os.environ.get("FAKERANK")
+t0 = time.time()
+def log(m): print(f"[rank{rank} {time.time()-t0:7.3f}s] {m}", flush=True)
+class Proxy:
+    def __init__(self, h): self._h = h
+    def __getattr__(self, k): return getattr(self._h, k)
+    def put_signal(self, p, channel=0):
+        return self._h.put_signal(self._h.rank if STUB == "self" else p, channel=channel)
+    def wait_signal(self, p, channel=0):
+        if STUB == "self": return self._h.wait_signal(self._h.rank, channel=channel)
+        if STUB == "nowait1" and rank == 1: return
+        if STUB == "slow1" and rank == 1 and not getattr(self, "_slept", False):
+            self._slept = True; time.sleep(12)
+        return self._h.wait_signal(p, channel=3 if STUB == "stuckwait1" and rank == 1 else channel)
+real = symm_mem.get_symm_mem_workspace
+calls = []
+def ws(*a, **k):
+    calls.append("rendezvous"); h = real(*a, **k); return Proxy(h) if STUB != "none" else h
+symm_mem.get_symm_mem_workspace = ws
+if SMI != "real" and (FAKE is None or int(FAKE) == rank):
+    if SMI == "missing":
+        hs._import_amdsmi = lambda: (_ for _ in ()).throw(ImportError("no amdsmi"))
+    else:
+        m = hs._import_amdsmi()
+        def link(a, b):
+            if SMI == "raise": raise m.AmdSmiLibraryException(7)
+            return {"hops": 1, "type": int(m.AmdSmiLinkType.AMDSMI_LINK_TYPE_XGMI)}
+        m.amdsmi_topo_get_link_type = link
+rl = hs._xgmi_linked
+def xl(b, p):
+    r = rl(b, p); log(f"xgmi_linked {b} -> {p}: {r}"); return r
+hs._xgmi_linked = xl
+rp = hs._signal_round_trip_ok
+def pr(h, pg):
+    calls.append("probe"); return rp(h, pg)
+hs._signal_round_trip_ok = pr
+if rank == 0 and SMI == "real":
+    m = hs._import_amdsmi(); m.amdsmi_init(); q = m.amdsmi_topo_get_link_type
+    hd = [m.amdsmi_get_processor_handle_from_bdf("%04x:%02x:%02x.0" % (d.pci_domain_id, d.pci_bus_id, d.pci_device_id)) for d in map(torch.cuda.get_device_properties, range(2))]
+    log(f"amdsmi link {q(*hd)} PCIE={int(m.AmdSmiLinkType.AMDSMI_LINK_TYPE_PCIE)} from {m.__file__.split('site-packages/')[-1]}")
+with warnings.catch_warnings(record=True) as w:
+    warnings.simplefilter("always")
+    ta = time.time(); b = hs.select_halo_backend(None); tb = time.time()
+    b2 = hs.select_halo_backend(None); tc = time.time()
+for x in w: log(f"WARNING {x.message}")
+log(f"select {b.name} in {tb-ta:.3f}s, cached {b2.name} {(tc-tb)*1e3:.3f}ms, calls {calls}")
+names = [None, None]; dist.all_gather_object(names, b.name); log(f"all ranks {names} agree={len(set(names))==1}")
+if "probe" in calls and not (STUB == "stuckwait1" and rank == 1):
+    h = real(dist.group.WORLD.group_name, 1024); log(f"own pad ch0 {h.get_signal_pad(rank, (2,), torch.uint32).tolist()}")
+os.environ["PHYSICSNEMO_HALO_BACKEND"] = "symm_mem"; log(f"forced {hs.select_halo_backend(None).name}")
+x = torch.ones(4, device="cuda"); dist.all_reduce(x); torch.cuda.synchronize(); log(f"all_reduce+synchronize ok {x[0].item()}")
+dist.barrier(); dist.destroy_process_group(); log("done")
+```
+
+### Questions for Jeff
+
+1. **Should the code look for amdsmi inside the pip ROCm SDK when a plain import fails?** Your ruling says funcol when amdsmi is unavailable, and with the README's install it is never importable, so MI300X would never choose symmetric memory. The commit looks in the SDK directory. The alternative is to remove that lookup and accept funcol everywhere unless the user puts amdsmi on the path. Recommendation: keep the lookup; it is what makes your ruling take effect on MI300X.
+
+## Lesson for moat-porting: two-GPU test shards cannot share the GPUs with each other
+
+Running two copies of a multi-GPU pytest shard at once on the same pair of 48 GB GPUs filled their memory, because each process keeps PyTorch's cached memory. One rank fails with `out of memory`, its peer waits in a collective, and the result looks like the hang under investigation. Run GPU shards one at a time and parallelize only CPU work; check `rocm-smi --showmeminfo vram` before calling a stall a transport bug. `torchrun` also starts each rank in its own session, so killing the launcher's session leaves the ranks running: walk the process tree instead. (physicsnemo)
