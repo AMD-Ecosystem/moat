@@ -4800,3 +4800,7 @@ Clean clones at a9ce8676. The SDK is HIP-only, so `tornado --devices` lists `0:0
 ### Questions for Jeff
 
 None new. Three from round 16 stay open: the nvcc build waiver for a9ce8676, the upstream 3.3.0 sync before the PR, and where to report the `scripts/aot-cache.sh` bug.
+
+## Ruling 2026-12-22 (jeffdaily): no mi355 nvcc build for a9ce8676
+
+Round 16 (a9ce8676) changes only the native-image metadata, its docs and a comment string in `scripts/native-image.sh`; no source nvcc compiles. Review 16 built the CUDA native image from Maven Central's TornadoVM and from a CUDA-only SDK at both commits. The real nvcc compile check is done once on the upstream sync round, whose changes reach the CUDA path.
