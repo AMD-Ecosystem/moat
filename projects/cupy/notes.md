@@ -1734,7 +1734,7 @@ Verdict: **changes requested**. One finding must be fixed in the code (1) and on
    | `digamma(x) + wofz(z)`, z complex (old fusion) | matches SciPy | `redefinition of 'to_xsf'` | matches SciPy |
    | `lambertw(z) + wofz(z)` | fails (`no matching function for call to 'lambertw'`) | `redefinition of 'to_xsf'` | matches SciPy |
 
-   The four templates are outside the `__HIPCC__` block, so CUDA compiles the same text and should fail the same way; that is from reading, not from a CUDA run. Fix: put `#ifndef CUPY_XSF_COMPLEX_DEFINED`, `#define CUPY_XSF_COMPLEX_DEFINED` and `#endif` around the block, as `_gamma.py` does with `chbevl_defined`. With that change the three bodies above pass and so do the 17 tests of the commit. Add the first two bodies as tests, and include them in the nvcc run on the mi355 host.
+   The four templates are outside the `__HIPCC__` block, so CUDA compiles the same text and should fail the same way; that is from reading, not from a CUDA run. Fix: put `#ifndef CUPY_XSF_COMPLEX_DEFINED`, `#define CUPY_XSF_COMPLEX_DEFINED` and `#endif` around the block, as `_gamma.py` does with `chbevl_defined`. With that change the three bodies above pass and so do the 17 tests of the commit. Add the first two bodies as tests, and compile them with NVRTC on the mi355 host: the CUDA 12.8 check above compiled each special function in its own kernel, never two in one fused kernel, so its "no regression" does not cover this case.
 
 2. **The staged round conflicts with upstream `main`, and resolving it by taking upstream's side loses the int64 fix (cff6c8d49).** a6e01258f merges cleanly into upstream 684bed93e; 761155aac conflicts in `cupyx/scipy/sparse/_csc.py`, `cupyx/scipy/sparse/_csr.py`, `tests/cupy_tests/core_tests/test_ndarray_scatter.py` and `tests/cupyx_tests/test_cusparse.py`. Upstream moved the sparse times dense dispatch to `_matmul_dense` (`cupyx/scipy/sparse/_compressed.py:598`), which picks the int32-only `csrmv` and `csrmm2` without looking at the index type and excludes `spmv` for CSC on HIP. The resolution must add `self.indices.dtype != cupy.int64` to both legacy branches there and drop the CSC exclusion. With upstream's side alone, int64 products on HIP should raise `ValueError` from the guards this branch adds in `cupyx/cusparse.py`, and `TestInt64DenseProduct` should catch it (read from the merged tree, not run). Publishing the round as it stands would put conflicts on the open PR.
 
@@ -1747,12 +1747,12 @@ Verdict: **changes requested**. One finding must be fixed in the code (1) and on
 - **Sparse int64 against SciPy.** At a6e01258f 2040 of 3120 checks with int64 indices are wrong; at 761155aac all 3120 match, and so do the 3120 with int32 indices (csr and csc, matrix and array, four dtypes, five shapes, empty rows, duplicates, products, transposes, sums).
 - **Random streams.** `default_rng(0)` is unchanged for the first 2048 values and differs from index 2048 on, for XORWOW, MRG32k3a and Philox. The state count is 8 * 256 * `MultiProcessorCount` (`cupy/random/_bit_generator.pyx:78-81`), and that attribute read 1 instead of 304, so 2048 states became 622592. State memory grows from about 0.1 MB to 25 MB (40 MB for Philox). `RandomState` is unchanged. The CUDA enum block has the same sha256 at both commits, so CUDA streams do not change.
 - **3aaa1ad93** has the same diff as 2a1edfad9. `cupy.random.choice(10000, 500, replace=False)` fails to compile without it and works with it, with hiprtc from either ROCm package. The elementwise command in the message worked here even without the commit, in both setups.
-- **CUDA paths.** The CUDA constants are unchanged. By reading, finding 1 is the only change to CUDA behavior that needs correcting; the nvcc run on the mi355 host is still needed.
+- **CUDA paths.** The CUDA constants are unchanged. The CUDA 12.8 compile check above found no build or code-generation regression; it ran no kernel and compiled no fused pair of special functions. By reading, finding 1 is the only change to CUDA behavior that needs correcting.
 - **Not covered.** Tests that need two GPUs (one was pinned), wave32, ROCm 7, Windows, and flake8 (it would not start; `ruff check` on the changed Python files passes). `jargon.py --port cupy` is clean; `prose.py` flags only the three upstream messages.
 
 ### Squash list (messages only, not blocking)
 
-- 761155aac says that the conversion changes nothing on CUDA. Finding 1 contradicts this; correct it with the fix.
+- 761155aac says that the conversion changes nothing on CUDA. That holds for a function in its own kernel (identical SASS in the check above) but not for fused kernels (finding 1); correct it with the fix.
 - f181762b8 leaves `test_maxit_None` out of the conditions that remain.
 - 3aaa1ad93: drop or qualify the elementwise reproducer; `random.choice` is the one that shows the failure.
 - 71e823139 (`lint`) removes an import that 019bb9e75 left unused; squash it into 019bb9e75.
@@ -1765,7 +1765,7 @@ Verdict: **changes requested**. One finding must be fixed in the code (1) and on
 
 ### The porter's eight items
 
-1. nvcc run: still needed, with the two fuse tests from finding 1.
+1. nvcc run: done at 761155aac by the CUDA 12.8 check above, compile only. Repeat it for the new commit, with the two fuse bodies from finding 1. The CUDA tests themselves still need an NVIDIA GPU.
 2. Random streams: accept. The old state count was a bug, and the change is limited to HIP. Say so in the PR text.
 3. Coverage: validate the final commit on gfx90a, a wave32 host and Windows before publishing. The skips were removed on gfx942 evidence only.
 4. 3aaa1ad93: keep it. Without it `random.choice` does not compile with the ROCm Python packages.
