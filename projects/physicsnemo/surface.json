@@ -1,7 +1,7 @@
 {
   "generated_by": "utils/surface.py",
   "source_sha": "07b1e7e065d8",
-  "note": "A FLOOR, not the whole truth. The planner may add entries the scan cannot see (driver API, runtime PTX, non-C++ builds) and may remove a generated one only with a reason recorded in removed_from_floor. physicsnemo: the generated floor is empty (pure Python); every component here was added by the planner on 2026-12-02. covered/scoped_out/owed are left empty until jeff rules Q1/Q2 (plan.md, notes.md).",
+  "note": "A FLOOR, not the whole truth. The planner may add entries the scan cannot see (driver API, runtime PTX, non-C++ builds) and may remove a generated one only with a reason recorded in removed_from_floor. physicsnemo: the generated floor is empty (pure Python); every component here was added by the planner on 2026-12-02. covered/scoped_out filled by porter round 2 (2026-12-22) after the Q1 and Q2 rulings.",
   "cuda": {
     "files": [],
     "markers": {},
@@ -385,8 +385,274 @@
       "note": "ROCm install section on the fork (and the Q3 upstream candidate)."
     }
   ],
-  "covered": [],
-  "scoped_out": [],
+  "covered": [
+    {
+      "id": "library:physicsnemo",
+      "evidence": "installed from the fork over ROCm torch 2.13 and the ROCm Warp 1.17 wheel; README install section validated in a fresh venv (notes.md porter rounds 1 and 2 (gfx942, head d61a9f8a))"
+    },
+    {
+      "id": "warp-kernels:physicsnemo/nn/functional/derivatives",
+      "evidence": "exercised by the full suite on gfx942 (Warp 1.17 HIP backend, ROCm Triton 3.9); port fixes bd439bf0, dc288ce8, 10e89dca, cad6f313 (notes.md porter rounds 1 and 2 (gfx942, head d61a9f8a))"
+    },
+    {
+      "id": "warp-kernels:physicsnemo/nn/functional/geometry",
+      "evidence": "exercised by the full suite on gfx942 (Warp 1.17 HIP backend, ROCm Triton 3.9); port fixes bd439bf0, dc288ce8, 10e89dca, cad6f313 (notes.md porter rounds 1 and 2 (gfx942, head d61a9f8a))"
+    },
+    {
+      "id": "warp-kernels:physicsnemo/nn/functional/interpolation",
+      "evidence": "exercised by the full suite on gfx942 (Warp 1.17 HIP backend, ROCm Triton 3.9); port fixes bd439bf0, dc288ce8, 10e89dca, cad6f313 (notes.md porter rounds 1 and 2 (gfx942, head d61a9f8a))"
+    },
+    {
+      "id": "warp-kernels:physicsnemo/nn/functional/neighbors",
+      "evidence": "exercised by the full suite on gfx942 (Warp 1.17 HIP backend, ROCm Triton 3.9); port fixes bd439bf0, dc288ce8, 10e89dca, cad6f313 (notes.md porter rounds 1 and 2 (gfx942, head d61a9f8a))"
+    },
+    {
+      "id": "warp-kernels:physicsnemo/nn/functional/rendering",
+      "evidence": "exercised by the full suite on gfx942 (Warp 1.17 HIP backend, ROCm Triton 3.9); port fixes bd439bf0, dc288ce8, 10e89dca, cad6f313 (notes.md porter rounds 1 and 2 (gfx942, head d61a9f8a))"
+    },
+    {
+      "id": "warp-kernels:physicsnemo/mesh",
+      "evidence": "exercised by the full suite on gfx942 (Warp 1.17 HIP backend, ROCm Triton 3.9); port fixes bd439bf0, dc288ce8, 10e89dca, cad6f313 (notes.md porter rounds 1 and 2 (gfx942, head d61a9f8a))"
+    },
+    {
+      "id": "warp-kernels:physicsnemo/models/figconvnet",
+      "evidence": "exercised by the full suite on gfx942 (Warp 1.17 HIP backend, ROCm Triton 3.9); port fixes bd439bf0, dc288ce8, 10e89dca, cad6f313 (notes.md porter rounds 1 and 2 (gfx942, head d61a9f8a))"
+    },
+    {
+      "id": "warp-kernels:physicsnemo/domain_parallel/shard_utils",
+      "evidence": "exercised by the full suite on gfx942 (Warp 1.17 HIP backend, ROCm Triton 3.9); port fixes bd439bf0, dc288ce8, 10e89dca, cad6f313 (notes.md porter rounds 1 and 2 (gfx942, head d61a9f8a))"
+    },
+    {
+      "id": "warp-kernels:physicsnemo/datapipes/benchmarks/kernels",
+      "evidence": "exercised by the full suite on gfx942 (Warp 1.17 HIP backend, ROCm Triton 3.9); port fixes bd439bf0, dc288ce8, 10e89dca, cad6f313 (notes.md porter rounds 1 and 2 (gfx942, head d61a9f8a))"
+    },
+    {
+      "id": "warp-kernels:physicsnemo/core/function_spec.py",
+      "evidence": "exercised by the full suite on gfx942 (Warp 1.17 HIP backend, ROCm Triton 3.9); port fixes bd439bf0, dc288ce8, 10e89dca, cad6f313 (notes.md porter rounds 1 and 2 (gfx942, head d61a9f8a))"
+    },
+    {
+      "id": "warp-kernels:physicsnemo/experimental/models/isla",
+      "evidence": "exercised by the full suite on gfx942 (Warp 1.17 HIP backend, ROCm Triton 3.9); port fixes bd439bf0, dc288ce8, 10e89dca, cad6f313 (notes.md porter rounds 1 and 2 (gfx942, head d61a9f8a))"
+    },
+    {
+      "id": "warp-kernels:physicsnemo/experimental/nn/shell_contact",
+      "evidence": "exercised by the full suite on gfx942 (Warp 1.17 HIP backend, ROCm Triton 3.9); port fixes bd439bf0, dc288ce8, 10e89dca, cad6f313 (notes.md porter rounds 1 and 2 (gfx942, head d61a9f8a))"
+    },
+    {
+      "id": "warp-kernels:physicsnemo/experimental/nn/symmetry",
+      "evidence": "exercised by the full suite on gfx942 (Warp 1.17 HIP backend, ROCm Triton 3.9); port fixes bd439bf0, dc288ce8, 10e89dca, cad6f313 (notes.md porter rounds 1 and 2 (gfx942, head d61a9f8a))"
+    },
+    {
+      "id": "triton-kernels:physicsnemo/experimental/models/isla",
+      "evidence": "exercised by the full suite on gfx942 (Warp 1.17 HIP backend, ROCm Triton 3.9); port fixes bd439bf0, dc288ce8, 10e89dca, cad6f313 (notes.md porter rounds 1 and 2 (gfx942, head d61a9f8a))"
+    },
+    {
+      "id": "triton-kernels:physicsnemo/experimental/models/healda/kernels",
+      "evidence": "exercised by the full suite on gfx942 (Warp 1.17 HIP backend, ROCm Triton 3.9); port fixes bd439bf0, dc288ce8, 10e89dca, cad6f313 (notes.md porter rounds 1 and 2 (gfx942, head d61a9f8a))"
+    },
+    {
+      "id": "triton-kernels:physicsnemo/experimental/datapipes/healda/transforms",
+      "evidence": "exercised by the full suite on gfx942 (Warp 1.17 HIP backend, ROCm Triton 3.9); port fixes bd439bf0, dc288ce8, 10e89dca, cad6f313 (notes.md porter rounds 1 and 2 (gfx942, head d61a9f8a))"
+    },
+    {
+      "id": "triton-kernels:physicsnemo/experimental/models/deformer",
+      "evidence": "exercised by the full suite on gfx942 (Warp 1.17 HIP backend, ROCm Triton 3.9); port fixes bd439bf0, dc288ce8, 10e89dca, cad6f313 (notes.md porter rounds 1 and 2 (gfx942, head d61a9f8a))"
+    },
+    {
+      "id": "runtime:torch-cuda-graphs",
+      "evidence": "StaticCapture and capture tests pass with rocBLAS (91 passed); the hipBLASLt capture hang is torch 2.13 (fixed in 2.15), deferral therock-torch-213-graph-capture-backward-hang (notes.md porter rounds 1 and 2 (gfx942, head d61a9f8a))"
+    },
+    {
+      "id": "runtime:distributed-nccl",
+      "evidence": "RCCL: multigpu dynamic 36/36, static 1073 passed (4 upstream knn failures), symmetric-memory halo equivalence passes on two MI300X (notes.md porter rounds 1 and 2 (gfx942, head d61a9f8a))"
+    },
+    {
+      "id": "optional-backend:transformer_engine",
+      "evidence": "ROCm/TransformerEngine v2.19_rocm built and tested; 4 tests fail on the hipBLASLt BGRADB gap, deferral hipblaslt-bgradb-no-algorithm-small-dims (notes.md porter rounds 1 and 2 (gfx942, head d61a9f8a))"
+    },
+    {
+      "id": "optional-backend:apex",
+      "evidence": "ROCm/apex built; FusedLayerNorm and FusedAdam tested; no apex.contrib.group_norm in ROCm/apex, those tests skip (notes.md porter rounds 1 and 2 (gfx942, head d61a9f8a))"
+    },
+    {
+      "id": "optional-backend:rapids-cuml-pylibraft-rmm",
+      "evidence": "hipMM (rmm) and hipRAFT (pylibraft) from AMD PyPI work on ROCm 10.2; cuML a ruled gap (2026-12-21 ruling) (notes.md porter rounds 1 and 2 (gfx942, head d61a9f8a))"
+    },
+    {
+      "id": "optional-backend:cupy",
+      "evidence": "ROCm/cupy 14.2 source build installed and used by the suite (notes.md porter rounds 1 and 2 (gfx942, head d61a9f8a))"
+    },
+    {
+      "id": "optional-backend:pyg-torch-scatter-cluster-sparse",
+      "evidence": "torch_geometric, torch_scatter, torch_cluster, torch_sparse built for gfx942 and exercised by the GNN tests (notes.md porter rounds 1 and 2 (gfx942, head d61a9f8a))"
+    },
+    {
+      "id": "optional-backend:earth2grid",
+      "evidence": "upstream earth2grid 8fdff5a installed; earth2grid-marked tests 176 passed, 3 skipped by design (notes.md porter rounds 1 and 2 (gfx942, head d61a9f8a))"
+    },
+    {
+      "id": "test:test/active_learning",
+      "evidence": "run on the GPU in the full suite at d61a9f8a; every failure classified, none the port's own (notes.md porter rounds 1 and 2 (gfx942, head d61a9f8a))"
+    },
+    {
+      "id": "test:test/core",
+      "evidence": "run on the GPU in the full suite at d61a9f8a; every failure classified, none the port's own (notes.md porter rounds 1 and 2 (gfx942, head d61a9f8a))"
+    },
+    {
+      "id": "test:test/datapipes",
+      "evidence": "run on the GPU in the full suite at d61a9f8a; every failure classified, none the port's own (notes.md porter rounds 1 and 2 (gfx942, head d61a9f8a))"
+    },
+    {
+      "id": "test:test/diffusion",
+      "evidence": "run on the GPU in the full suite at d61a9f8a; every failure classified, none the port's own (notes.md porter rounds 1 and 2 (gfx942, head d61a9f8a))"
+    },
+    {
+      "id": "test:test/distributed",
+      "evidence": "run on the GPU in the full suite at d61a9f8a; every failure classified, none the port's own (notes.md porter rounds 1 and 2 (gfx942, head d61a9f8a))"
+    },
+    {
+      "id": "test:test/domain_parallel",
+      "evidence": "run on the GPU in the full suite at d61a9f8a; every failure classified, none the port's own (notes.md porter rounds 1 and 2 (gfx942, head d61a9f8a))"
+    },
+    {
+      "id": "test:test/experimental",
+      "evidence": "run on the GPU in the full suite at d61a9f8a; every failure classified, none the port's own (notes.md porter rounds 1 and 2 (gfx942, head d61a9f8a))"
+    },
+    {
+      "id": "test:test/mesh",
+      "evidence": "run on the GPU in the full suite at d61a9f8a; every failure classified, none the port's own (notes.md porter rounds 1 and 2 (gfx942, head d61a9f8a))"
+    },
+    {
+      "id": "test:test/metrics",
+      "evidence": "run on the GPU in the full suite at d61a9f8a; every failure classified, none the port's own (notes.md porter rounds 1 and 2 (gfx942, head d61a9f8a))"
+    },
+    {
+      "id": "test:test/models",
+      "evidence": "run on the GPU in the full suite at d61a9f8a; every failure classified, none the port's own (notes.md porter rounds 1 and 2 (gfx942, head d61a9f8a))"
+    },
+    {
+      "id": "test:test/nn",
+      "evidence": "run on the GPU in the full suite at d61a9f8a; every failure classified, none the port's own (notes.md porter rounds 1 and 2 (gfx942, head d61a9f8a))"
+    },
+    {
+      "id": "test:test/optim",
+      "evidence": "run on the GPU in the full suite at d61a9f8a; every failure classified, none the port's own (notes.md porter rounds 1 and 2 (gfx942, head d61a9f8a))"
+    },
+    {
+      "id": "test:test/sym",
+      "evidence": "run on the GPU in the full suite at d61a9f8a; every failure classified, none the port's own (notes.md porter rounds 1 and 2 (gfx942, head d61a9f8a))"
+    },
+    {
+      "id": "test:test/utils",
+      "evidence": "run on the GPU in the full suite at d61a9f8a; every failure classified, none the port's own (notes.md porter rounds 1 and 2 (gfx942, head d61a9f8a))"
+    },
+    {
+      "id": "test:multigpu-static",
+      "evidence": "torchrun 2 ranks: 1073 passed, 235 xfailed, 4 failed (upstream knn sharding regression) (notes.md porter rounds 1 and 2 (gfx942, head d61a9f8a))"
+    },
+    {
+      "id": "test:multigpu-dynamic",
+      "evidence": "36 passed, 0 failed on two MI300X (notes.md porter rounds 1 and 2 (gfx942, head d61a9f8a))"
+    },
+    {
+      "id": "test:doctest",
+      "evidence": "make doctest: 432 passed, 32 skipped, 0 failed (notes.md porter rounds 1 and 2 (gfx942, head d61a9f8a))"
+    },
+    {
+      "id": "example:examples/minimal",
+      "evidence": "26 of 27 pass, two-GPU sharded and uq distributed examples included; guardrails needs the DrivAerML dataset (notes.md porter rounds 1 and 2 (gfx942, head d61a9f8a))"
+    },
+    {
+      "id": "docs:rocm-install",
+      "evidence": "README \"AMD GPUs (ROCm)\" subsection (65819526), its commands validated in a fresh venv (notes.md porter rounds 1 and 2 (gfx942, head d61a9f8a))"
+    }
+  ],
+  "scoped_out": [
+    {
+      "id": "optional-backend:natten",
+      "reason": "ruled gap (jeffdaily 2026-12-21): NATTEN has no ROCm build (MOAT cant-port); tests skip through requires_module"
+    },
+    {
+      "id": "optional-backend:nvidia-dali",
+      "reason": "ruled a gap this round (jeffdaily 2026-12-21); rocAL sizing and the follow-up question for jeff are in notes.md"
+    },
+    {
+      "id": "optional-backend:nvfuser",
+      "reason": "ruled gap (jeffdaily 2026-12-21): no ROCm nvFuser; the code falls back to PyTorch"
+    },
+    {
+      "id": "optional-backend:dgl",
+      "reason": "no DGL ROCm build for torch 2.13 found; its tests skip through requires_module (2026-12-21 ruling: DGL only if a ROCm build exists)"
+    },
+    {
+      "id": "optional-backend:onnxruntime-tensorrt",
+      "reason": "ruled gap (jeffdaily 2026-12-21): TensorRT has no ROCm build, MIGraphX not pursued; ONNX-runtime tests skip"
+    },
+    {
+      "id": "test:test/examples",
+      "reason": "upstream's own runner excludes it (make pytest --ignore-glob=*examples*); the training recipes are scoped out by the 2026-12-21 ruling"
+    },
+    {
+      "id": "example:examples/active_learning",
+      "reason": "full training recipe under examples/<domain>: scoped out by the 2026-12-21 ruling (external datasets, multi-hour runs)"
+    },
+    {
+      "id": "example:examples/additive_manufacturing",
+      "reason": "full training recipe under examples/<domain>: scoped out by the 2026-12-21 ruling (external datasets, multi-hour runs)"
+    },
+    {
+      "id": "example:examples/cfd",
+      "reason": "full training recipe under examples/<domain>: scoped out by the 2026-12-21 ruling (external datasets, multi-hour runs)"
+    },
+    {
+      "id": "example:examples/generative",
+      "reason": "full training recipe under examples/<domain>: scoped out by the 2026-12-21 ruling (external datasets, multi-hour runs)"
+    },
+    {
+      "id": "example:examples/geophysics",
+      "reason": "full training recipe under examples/<domain>: scoped out by the 2026-12-21 ruling (external datasets, multi-hour runs)"
+    },
+    {
+      "id": "example:examples/healthcare",
+      "reason": "full training recipe under examples/<domain>: scoped out by the 2026-12-21 ruling (external datasets, multi-hour runs)"
+    },
+    {
+      "id": "example:examples/kinetic_monte_carlo",
+      "reason": "full training recipe under examples/<domain>: scoped out by the 2026-12-21 ruling (external datasets, multi-hour runs)"
+    },
+    {
+      "id": "example:examples/molecular_dynamics",
+      "reason": "full training recipe under examples/<domain>: scoped out by the 2026-12-21 ruling (external datasets, multi-hour runs)"
+    },
+    {
+      "id": "example:examples/multi_storage_client",
+      "reason": "full training recipe under examples/<domain>: scoped out by the 2026-12-21 ruling (external datasets, multi-hour runs)"
+    },
+    {
+      "id": "example:examples/nuclear_engineering",
+      "reason": "full training recipe under examples/<domain>: scoped out by the 2026-12-21 ruling (external datasets, multi-hour runs)"
+    },
+    {
+      "id": "example:examples/reservoir_simulation",
+      "reason": "full training recipe under examples/<domain>: scoped out by the 2026-12-21 ruling (external datasets, multi-hour runs)"
+    },
+    {
+      "id": "example:examples/structural_mechanics",
+      "reason": "full training recipe under examples/<domain>: scoped out by the 2026-12-21 ruling (external datasets, multi-hour runs)"
+    },
+    {
+      "id": "example:examples/tcad",
+      "reason": "full training recipe under examples/<domain>: scoped out by the 2026-12-21 ruling (external datasets, multi-hour runs)"
+    },
+    {
+      "id": "example:examples/weather",
+      "reason": "full training recipe under examples/<domain>: scoped out by the 2026-12-21 ruling (external datasets, multi-hour runs)"
+    },
+    {
+      "id": "benchmark:benchmarks",
+      "reason": "scoped out by the 2026-12-21 ruling (asv benchmark suite)"
+    }
+  ],
   "owed": [],
   "removed_from_floor": []
 }
