@@ -203,3 +203,7 @@
 {"kind":"phase","ts":"2026-12-22T03:48:28Z","phase":"test","seconds":72.829,"exit":0,"cmd":"bash D:/Develop/moat/agent_space/aihw-win-990/runtests.sh"}
 {"kind":"phase","ts":"2026-12-22T04:09:28Z","phase":"compile","seconds":187.588,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi200-20261221-195258-fix-aihwkit-win102/scr/build.sh"}
 {"kind":"phase","ts":"2026-12-22T04:10:57Z","phase":"test","seconds":82.343,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi200-20261221-195258-fix-aihwkit-win102/scr/test.sh"}
+{"kind":"session","ts":"2026-12-22T04:16:11Z","epoch":1797912971.344213,"event":"start","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-12-22T04:27:03Z","phase":"compile","seconds":194.845,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300b-20261221-201426-rv-aihwkit-357bee1/moat/agent_space/build.sh"}
+{"kind":"phase","ts":"2026-12-22T04:31:54Z","phase":"test","seconds":277.401,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300b-20261221-201426-rv-aihwkit-357bee1/moat/agent_space/test.sh"}
+{"kind":"session","ts":"2026-12-22T04:35:57Z","epoch":1797914157.370389,"event":"end","platform":"linux-gfx942"}
