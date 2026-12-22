@@ -742,3 +742,6 @@
 {"kind":"phase","ts":"2026-12-22T02:22:43Z","phase":"test","seconds":29.775,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi355-20261221-163156-val15-jitllm-gfx950-prompt/work/scripts/val/bench.sh Llama-3.2-1B-Instruct-Q8_0.gguf --depth 4096"}
 {"kind":"phase","ts":"2026-12-22T02:23:53Z","phase":"test","seconds":69.828,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi355-20261221-163156-val15-jitllm-gfx950-prompt/work/scripts/val/bench.sh Llama-3.2-1B-Instruct-Q8_0.gguf --depth 4096"}
 {"kind":"session","ts":"2026-12-22T02:25:06Z","epoch":1797906306.241326,"event":"end","platform":"linux-gfx950"}
+{"kind":"session","ts":"2026-12-22T19:59:37Z","epoch":1797969577.821816,"event":"start","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-12-22T20:02:29Z","phase":"compile","seconds":75.453,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300b-20261222-115750-port16-jitllm-prompt/tc/buildtvm.sh 25"}
+{"kind":"session","ts":"2026-12-22T20:09:57Z","epoch":1797970197.432771,"event":"end","platform":"linux-gfx942"}

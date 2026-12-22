@@ -246,6 +246,10 @@
     {
       "id": "option:nccl",
       "how": "validated at 0804d27d on two MI300X (linux-gfx942, ROCm 10.2 RCCL 2.32.3 via TornadoVM 8.3.0 tornado-nccl): -Pnccl -Dtornadovm.sdk builds; layer split --devices 0:0,0:1 --split-transport nccl greedy text identical to one GPU single-token (and to host transport); TensorParallelLlamaAccelTest 2/0 on 0:0,0:1 (FP32 vs one device 1.82e-4, 32/32); TensorSplitAgainstLayerSplitAccelTest Llama-3.2-3B Q8_0 1/0 (0.0154, 64/64); notes 'Validation 2026-12-22 (linux-gfx942, two MI300X ...)'"
+    },
+    {
+      "id": "packaging:native-image",
+      "how": "HIP trace committed to tornadovm/reachability-metadata.json (a9ce8676, Jeff Daily's ruling (a) of 2026-12-22); image built from the committed tree with a HIP-only TornadoVM 8.3.0 SDK runs on MI300X, text byte-identical to the JVM for Llama-3.2-1B Q8_0 and Qwen3-0.6B F16; Leyden AOT cache works on HIP with a scratch fix to upstream's aot-cache.sh (validation 2026-12-22); the CUDA image no-regression build on the mi355 nvcc host is owed to the review; notes 'Porter round 16'"
     }
   ],
   "scoped_out": [
@@ -267,10 +271,6 @@
     }
   ],
   "owed": [
-    {
-      "id": "packaging:native-image",
-      "reason": "Non-blocking item N1, tried once on Linux HIP at 0804d27d (notes 'Validation 2026-12-22 (linux-gfx942, two MI300X ...)'): the image builds, but as shipped fails at run time with 'no accelerator device is available' because the shipped tornadovm/reachability-metadata.json has no HIP driver entries (jitllm, not TornadoVM); after scripts/native-image.sh trace on HIP the image generates on MI300X with text identical to the JVM. Closing it needs a port change (commit the HIP trace) or a scope-out; question for jeff in those notes. Never moved to scoped_out without his ruling."
-    },
     {
       "id": "platform:windows",
       "reason": "Windows gate: windows-gfx1151 validation runs last (after both Linux gates)."

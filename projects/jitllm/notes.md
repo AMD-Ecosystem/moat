@@ -4582,3 +4582,95 @@ Not rerun: it is recorded at 90728d53 ("CUDA no-regression check at 90728d53"), 
 ### Questions for Jeff
 
 None.
+
+## Porter round 16 (HIP native-image metadata) (2026-12-22, linux-gfx942, MI300X)
+
+Requested by Jeff Daily, who ruled option (a) on question 1 of "Validation 2026-12-22 (linux-gfx942, two MI300X ...)": commit the HIP native-image trace to the port. Fork `moat-port` 0804d27d -> **a9ce8676** (one commit on top, no merge, no amend, no force), `pr-state` none. Stage `review-passed -> porting` (lock taken by linux-gfx942) -> `ported`, lock released. One AMD Instinct MI300X, `HIP_VISIBLE_DEVICES=2` from the dispatcher (kept), `ulimit -c 0`, `timeout` around every GPU run, one GPU job at a time.
+
+**Result.** The native image built from the committed metadata runs on the MI300X, and its text is byte-identical to the JVM's for two models. The JVM path and the CPU suites are unchanged. The CUDA image still builds here (Maven Central's TornadoVM), but was not run.
+
+### Toolchain (rebuilt: no earlier jitllm job directory survives on this host)
+
+- ROCm 10.2.0 was already in the image's Python environment, and `$FLEET_VENV` links to it read-only (`rocm[libraries,devel]==10.2.0`, `rocm-sdk-device-gfx942==10.2.0`); only `patchelf` was installed, into the venv. `ROCM_PATH` = the `_rocm_sdk_devel` root; `hipconfig --version` 7.17.26434.
+- JDK 21: Temurin 21.0.13.1+2 (Adoptium, checksum checked). GraalVM CE 25.6.5.1+2.1 (JDK 25.0.5.1), sha256 `d792848d...` checked against the release's `.sha256`.
+- TornadoVM v8.3.0 `8f699416`, HIP only, built twice from one fresh clone in two trees, each with its own Maven repository: `TORNADO_CK_GPU_TARGETS=gfx942 make jdk22plus BACKEND=hip` and `... make jdk21 BACKEND=hip`, both BUILD SUCCESS. `tornado --devices`: `0:0 (DEFAULT) HIP AMD Instinct MI300X`, 192 GB.
+- Fixtures: Llama-3.2-1B-Instruct-Q8_0 `3f87a880...` (pinned), Qwen3-0.6B-f16 `ab9004da...` (pinned), Qwen3-0.6B-Q8_0 `9465e63a...` (the Qwen repository's file, a substitute as in round 1; used only for the CPU trace run). The other fixtures were not fetched.
+- The trace ran in a scratch clone. Validation used clean clones holding a scratch commit whose tree is `61e02594...`, the same tree as a9ce8676.
+
+### The commit (0804d27d..a9ce8676)
+
+**a9ce8676** `[ROCm] Record the HIP backend in the native-image metadata` (58), 3 files, 59+ / 5-:
+
+- `tornadovm/reachability-metadata.json`, 55+ / 1-: the trace merge and the `comment` string.
+- `docs/native-image.md`, 2+ / 2-: HIP beside CUDA, OpenCL and Metal in the metadata table row and in the "run it once on each backend" sentence.
+- `scripts/native-image.sh`, 2+ / 2-: HIP in the usage comment and in the `comment` string the script writes. **This file was not named in the request.** The script regenerates the JSON's `comment` on every `trace`, so changing only the JSON would lose HIP at the next trace.
+
+Compare: https://github.com/AMD-Ecosystem/jitllm/compare/0804d27d...a9ce8676
+
+### The trace against the validator's 54 lines
+
+`scripts/native-image.sh trace $JITLLM_TEST_MODELS` (gpu, gpu-plain, gpu-q8, gpu-native, cpu; all generated, 1m 33s) wrote 54 reflection types, 10 resources and 98 downcalls. **No difference from the validator's record**: 54 added lines, plus the one changed `comment` line.
+
+An entry-by-entry comparison of the parsed old and new files: no reflection type, resource, downcall or upcall removed; no existing type's fields changed; the CUDA, OpenCL and Metal entries all stay. Added:
+
+| entry | origin |
+|---|---|
+| `uk.ac.manchester.tornado.drivers.hip.HIPTornadoDriverProvider` | the HIP backend's service provider; its absence is why the image found no accelerator |
+| `uk.ac.manchester.tornado.api.types.vectors.Half4` | TornadoVM vector type that several jitllm kernel classes use (`Fp16WideGemvKernels` and others) |
+| `java.lang.Long` with JNI `<init>(long)` | recorded by the agent in the HIP runs' merged trace; the caller was not traced |
+| `...tornado.portable.PortableCudfProvider`, `...portable.parquet.GpuParquetProvider`, `...portable.parquet.HostParquetProvider` | library providers in the SDK's `tornado-portable` jars; not in the set Maven Central stages |
+| downcalls `(jlong,jlong,void*,void*)jint`, `(void*,jlong,jint)jint`, `(void*,void*,jlong,jlong,jint)jint` | signatures the HIP runs needed that no recorded backend had |
+
+So "only HIP-related entries" holds in the sense that all came from the HIP trace; the `portable` providers, `Half4` and `java.lang.Long` are not HIP-specific by name. They were kept because they are what `trace` writes and what the ruling named.
+
+### Runs
+
+Clean clones of the committed tree, commands as in the commit's Test Plan:
+
+| run | result |
+|---|---|
+| HIP image, `./mvnw -B -Dtornadovm.sdk -Pnative -DskipTests package` | BUILD SUCCESS, 90.00 MiB, 1m 19s, peak RSS 27.57 GiB |
+| CUDA image from Maven Central's TornadoVM 8.3.0 (`JITLLM_BACKEND=cuda ./mvnw -B -Pnative -DskipTests package`, `TORNADOVM_HOME` unset) | BUILD SUCCESS, 84.50 MiB, 53.6 s, peak RSS 26.88 GiB. Not run: no NVIDIA GPU. No image was built from 0804d27d for comparison |
+| CPU suite, SDK route (HIP-only SDK), a9ce8676 tree | **1234 / 0 / 0 / 4**, BUILD SUCCESS |
+| CPU suite, SDK route, 0804d27d | 1234 / 0 / 0 / 4; every case has the same outcome as above |
+| CPU suite, default route, a9ce8676 tree | **1234 / 0 / 0 / 4**, BUILD SUCCESS |
+| CPU suite, default route, 0804d27d | 1234 / 0 / 0 / 4, the same three classes skipping |
+| spotless; scripts tests | BUILD SUCCESS; 177 OK (14 skipped) |
+
+- Skips: earlier rounds record 1. The three extra are fixture-gated (`ModelDescriptionTest#qwen2MoEIsDescribedAsItLoads` and two in `Qwen35WeightFootprintTest`), because this job fetched only three models. The fourth is the usual `ModelLoaderProviderBackendTest` assumption.
+- `diff -rq` of `target/classes`, 0804d27d against the new tree: only `tornadovm/reachability-metadata.json` differs. The JVM path loads the same classes.
+
+On the GPU, greedy, 64 tokens, prompt "Explain in three sentences why the sky is blue.", stdout sha256. All six runs exit 0, `Device : HIP / AMD Instinct MI300X`, no `hipError` at `AMD_LOG_LEVEL=1`:
+
+| model | image (a9ce8676 tree) | JVM jdk21, a9ce8676 tree | JVM jdk21, 0804d27d |
+|---|---|---|---|
+| Llama-3.2-1B Q8_0 | `624ce16f789ff963` | `624ce16f789ff963` | `624ce16f789ff963` |
+| Qwen3-0.6B F16 | `b27b59dc24e3911d` | `b27b59dc24e3911d` | `b27b59dc24e3911d` |
+
+Llama image: hipBLAS, FP16 tensor-core prefill, CUDA graphs on; ready in 12.8 s; prefill 2108 tok/s on 21 tokens, decode 456 tok/s (one run each, not a benchmark). The failure without the new metadata was not rerun here; it is the validator's measurement at 0804d27d.
+
+### Gates
+
+- `jargon.py --port jitllm`: clean. `prose.py` on the message and on this section: clean. `audit-commits jitllm`: OK. `audit-clean`: OK. `git -C projects/jitllm/src status --porcelain`: clean.
+- Sign-off: upstream uses none (no `Signed-off-by` in the history of `main`; it asks for a CLA), so the commit has no trailer.
+- Pushed 0804d27d..a9ce8676 to `moat-port` (`ls-remote` verified); `advance-head` recorded.
+- `surface.json`: `packaging:native-image` moved from owed to covered.
+
+### What the review must check
+
+1. **CUDA native-image no-regression build, owed on the mi355 nvcc host.** Build the native image with a CUDA-only jdk22plus TornadoVM 8.3.0 SDK at a9ce8676 and at 0804d27d. The metadata names HIP and `portable` types that such an SDK may lack. The Maven Central CUDA image built here covers the case where they are absent, not the SDK route or a comparison with 0804d27d. Running a CUDA image needs an NVIDIA GPU.
+2. The JSON change is additions only plus the `comment` line; rerun an entry-by-entry comparison.
+3. Whether to keep the entries not specific to HIP by name (`portable` providers, `Half4`, `java.lang.Long`).
+4. The `scripts/native-image.sh` edit, which goes beyond the files the request named.
+5. The script's `OPENS` loop lists the cuda, opencl and metal driver modules for `--add-opens java.base/java.lang`, not hip. Left unchanged: the trace, the image build and both image runs work without it.
+6. `native-image.properties` line 7 still says "its backends (CUDA, OpenCL, Metal)" in a comment about the FFM API. Left unchanged, not in the request.
+7. The commit body claims only runs in the tables above; the "no accelerator device" failure is the validator's measurement.
+
+### For the validators after the review
+
+`classify jitllm 0804d27d a9ce8676`: `class=mixed arch_independent=False inert=False` (".sh" and ".json" are unknown file types). Every platform therefore reads `revalidate`, and `source-class` would be refused. No class file changes, so the JVM evidence of linux-gfx942, linux-gfx950 and linux-gfx1100 at 0804d27d still describes this head in substance; the tool path is `carry-forward ... binary-equiv --host-checked` after each reads the delta. The native image itself has run on gfx942 only.
+
+### Questions for Jeff
+
+1. **Sync with upstream 3.3.0 before the PR?** Upstream `main` is at 7b1d8e0a, 66 commits past our base 69bdf068; it released 3.3.0 and moved TornadoVM 8.3.0 -> 8.3.1. A test merge with this round's tree has no conflicts, and upstream does not touch the native-image files. Recommendation: finish this round's review and the mi355 CUDA build first, then do one sync round before the PR opens, with the HIP trace rerun on 8.3.1.
+2. **`scripts/aot-cache.sh` exits silently on every `-Dtornadovm.sdk` route** (question 2 of "Validation 2026-12-22 (linux-gfx942, two MI300X ...)", still unruled; any backend, not in the port). Recommendation: report it to the jitllm maintainers separately and keep it out of this PR, since it is not a ROCm change.
