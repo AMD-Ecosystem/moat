@@ -1708,3 +1708,14 @@ bootNo ['32:0.5', '2:0.9376715421676636', '23:0.8333334922790527', '39:0.0072560
 rs0_bootNo ['47:0.7370344996452332', '1:0.1456109881401062', '17:0.2763864994049072', '16:0.7956475019454956', '38:0.6610869765281677', '48:0.4503614902496338'] learn0 0.0837581588794411
 ```
 Outputs (container-local): `~/fleet/jobs/rx7900-20261222-011012-cb-rand-gfx1100/probe/rand/` (`variants.json`, `model_{default,rs0,bootNo,rs0_bootNo}.json`).
+
+## Narrowing summary, windows-gfx1151 vs Linux (2026-12-22)
+Evidence only, no state change. Combines the one-tree, full-border and randomness-off probes above (laptop runs in `D:/Develop/moat/agent_space/cb_border_laptop`, `cb_borders_laptop`, `cb_rand_laptop`; Linux gfx1100 sections above).
+
+- Linux gfx942 and Linux gfx1100 agree bit for bit on every probe, so wave32 vs wave64 plays no part.
+- Quantization is identical: full GPU and CPU `output_borders` grids are byte-identical laptop vs Linux.
+- With `random_strength=0, bootstrap_type='No'` the laptop's first GPU tree equals Linux's (splits, learn RMSE 0.0837581588794411, leaves 0..7). Histograms and split scores therefore agree.
+- With either random source on, the trees differ from the first split. Both the random_strength noise and the Bayesian bootstrap weights come out different on the laptop for the same seed.
+- Source read (no build): device RNG is `catboost/cuda/cuda_util/kernel/random_gen.cuh` (integer xorshift-style `AdvanceSeed`, then `logf`/`sqrtf`/`cosf` in `NextNormal`, `logf`/`powf` in the bootstrap); per-element seeds are filled on the host by `TGpuAwareRandom::FillSeeds` (`NextUniformL`, 256*256 per device). All types are fixed-width (`ui32`/`ui64`), so no LLP64 `long` issue is visible. Candidates left: device transcendental results differing between the Windows (clang-cl driver) and Linux HIP builds (fp-contract or math-library defaults), or the host seed fill. The Windows HIP flags for `random.cu` are `/O2 /Ob2 /DNDEBUG -std=c++20` with no explicit fast-math or `-ffp-contract`.
+- This cross-host difference does not by itself explain the laptop-only same-seed failures, which compare two runs on the same host: the one-tree probe shows GPU1 == GPU2 on the laptop, while `select_features` shows the first call in a process differing from later ones. That first-call effect is still unexplained.
+- Next experiment (needs a small HIP compile on the laptop): run `NextNormal`/`NextUniform` and the bootstrap weight formula on fixed seeds on both hosts and compare bits; then the same with `-ffp-contract=fast` on Windows.
