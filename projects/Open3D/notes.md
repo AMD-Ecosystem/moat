@@ -3415,3 +3415,32 @@ The 2026-12-17 note that GitHub offers "Allow edits from maintainers" only for u
 - PR 1 opened by jeff as https://github.com/isl-org/Open3D/pull/7651 (head fec963340, maintainer edits on). The update-docs bot asked for a CHANGELOG.md entry; with jeff's approval 37799925f ("Add a CHANGELOG entry for the LUCUDA status buffer fix", one line under `## Main`, PR number included) was pushed on top. Head now 37799925f, files CHANGELOG.md and LUCUDA.cpp.
 - CHANGELOG commits were added on top of the other two fix branches before their PRs open, made with git plumbing (no checkout, LF preserved): fix-voxelize-null-arithmetic 97ffa5d45 -> 8f4347b5c, fix-svd3x3-double b3de90886 -> 1e9651e0b.
 - PR 2 opened by jeff as https://github.com/isl-org/Open3D/pull/7652 (head 8f4347b5c, CHANGELOG.md + Voxelize.cuh, maintainer edits on); PR 3 as https://github.com/isl-org/Open3D/pull/7653 (head 1e9651e0b, CHANGELOG.md, SVD3x3.h, Linalg.cpp, PointCloud.cpp, maintainer edits on). Bodies match the approved drafts. The PR 2 and PR 3 CHANGELOG lines carry no PR number (written before the PRs existed); upstream has entries both with and without one.
+
+## Validation 2026-12-22 (linux-gfx90a at a187de7f3, full GPU run): completed
+
+Host: AMD Instinct MI250X / MI250 (gfx90a, wave64), one GCD pinned by the dispatcher (HIP_VISIBLE_DEVICES=0). Fresh fork clone of `moat-fix-7509` checked out at `a187de7f3a394513b82ee482dea244bcaec8ee35` (local `main` = upstream/main d40a92d1f for jargon.py; origin pushurl disabled, nothing pushed). Round under test 5b6b36615..a187de7f3: 4154b95fb + 6f962aab0 (LUCUDA getrf status/workspace in Blobs), ba834de79 (voxelize temp-size pass null arithmetic), a3cd7fed7 (64-bit masks in double svd3x3), c286533c1 (Float64 KernelOps check, EstimateColorGradients test), a187de7f3 (lint). Every run serial, `ulimit -c 0`, `timeout -s KILL`, wrapped in `utils/timeit.sh Open3D test|compile`, `env -u PYTHONPATH`, HOME at a job-local dir holding a copy of open3d_data.
+
+Toolchain, same as the 5b6b36615 entry: job venv (Python 3.11.17), `env -u PYTHONPATH $FLEET_VENV/bin/pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple 'rocm[libraries,devel]==10.2.0' 'rocm-sdk-device-gfx90a==10.2.0' 'torch[device-gfx90a]==2.15.0+rocm10.2.0'` (the venv came with the image's 10.1.0; pip upgraded it in the venv, the base-env 10.1 device packages for other archs only print resolver warnings), python/requirements_build.txt, requirements.txt, requirements_test.txt, scipy, yapf, `typing_extensions>=4.15`, the `<R>/share/amd_smi` `00amdsmi.pth`. hipconfig 7.17.26434, AMD clang 24.0.0git (bdc35841c97f), CMake 3.31.6, Ninja 1.13.0. torch 2.15.0+rocm10.2.0 sees "AMD Instinct MI250X / MI250".
+
+Builds (agent_space/build.sh = the 5b6b36615 recipe: `-DUSE_HIP=ON -DCMAKE_HIP_ARCHITECTURES=gfx90a -DCMAKE_HIP_COMPILER=$R/lib/llvm/bin/clang++ -DCMAKE_PREFIX_PATH=$R -DROCM_PATH=$R -DBUILD_GUI=OFF -DBUILD_WEBRTC=OFF -DBUILD_EXAMPLES=OFF -DBUILD_BENCHMARKS=OFF -DBUILD_UNIT_TESTS=ON -DBUILD_ISPC_MODULE=OFF -DWITH_IPP=OFF -DCMAKE_BUILD_TYPE=Release -DDEVELOPER_BUILD=ON -DWITH_STUBGEN=OFF -DPython3_ROOT=$FLEET_VENV -DPython3_EXECUTABLE=$FLEET_VENV/bin/python -DBUILD_PYTHON_MODULE=ON -DBUILD_PYTORCH_OPS=ON -DBUILD_TENSORFLOW_OPS=OFF`, then `cmake --build <dir> -j $MAX_JOBS --target <targets> -- -k 0`):
+- `agent_space/b`: as above, cached CUDA memory manager at its Linux default (ON), `--target tests python-package`: [991/991] rc 0, 0 FAILED, 398 s. Configure: "Building PyTorch for GPU arch: gfx90a". `lib/python_package` pip-installed: `open3d.__version__` 0.20.0+a187de7f3, `o3d.core.cuda.device_count()` 1, `open3d.ml.torch` imports.
+- `agent_space/bnc`: same plus `-DENABLE_CACHED_CUDA_MANAGER=OFF -DBUILD_PYTHON_MODULE=OFF -DBUILD_PYTORCH_OPS=OFF`, `--target tests` (the review's cache-off build, the Windows default): [838/838] rc 0, 0 FAILED, 387 s; CMakeCache `ENABLE_CACHED_CUDA_MANAGER:BOOL=OFF`.
+
+| build | run | result | rc |
+|---|---|---|---|
+| b (cache ON) | whole `bin/tests --gtest_filter='-CUDAUtils.*MultiThreaded*'` (Dataset included) | 1879 ran: 1850 pass, 28 skip, 1 fail = the known `NNSParityTest.KnnSearchHighDimParityCPU/1` (valid_ratio 0.836, upstream CUDA 0.834 on H100); no leak report, no terminate; 236 s | 1 (known failure only) |
+| bnc (cache OFF) | same | 1879 ran: 1850 pass, 28 skip, 1 fail (same known one, 0.836); no "not a CUDA pointer", no leak report; 233 s | 1 (known failure only) |
+| b and bnc | `--gtest_filter='Linalg/*:*EstimateColorGradients*:Registration/*'` | 44/44 pass in each | **0** |
+| b | `python/test` without ml_ops (`pytest --rootdir $T $T -p no:randomly -p no:cacheprovider -n 0 -q --ignore=$T/ml_ops`) | 976 pass, 14 skip, 0 fail, 59 s | 0 |
+| b | `python/test/ml_ops` (`pytest --rootdir $T $T/ml_ops -p no:randomly -p no:cacheprovider -n 0 -q -rs`) | **7358 pass, 114 skip, 0 fail**, 84 s. Skips as before: TF ops not built / no tensorflow, `test_knn_search.py:55` and `:289` GPU metric limits, allow_tf32 needs a GPU ml backend | 0 |
+| b | `ml_ops/test_voxelize.py` alone | 2688 passed | 0 |
+
+Round-specific tests, in both full runs: `Linalg/*` 24/24, including `LU/0`, `LU/1`, `LUIpiv/0`, `LUIpiv/1` (cache ON and OFF) and `KernelOps/0`, `KernelOps/1` (the new Float64 `solve_svd3x3` check); `PointCloud/PointCloudPermuteDevices.EstimateColorGradients/0` and `/1` OK; Registration all OK; HashMap 22/22; Dataset 33/33. Counts equal the review's gfx942 runs at this head (1879/1850/28/1, 7358/114). `CUDAUtils.ScopedStream{Manually,Automatically}MultiThreaded` left out as in the 5b6b36615 entry. No repeat or stress loops this round (not requested; the round touched none of the Slab/KNN code they covered).
+
+### Other gates
+- CUDA compile check (nvcc) at a187de7f3: not run here; this host has no CUDA toolkit (no nvcc, no /opt/conda). Still owed on an nvcc host, as the review says.
+- `python3 utils/jargon.py --port Open3D`: only the 2 known 'fault-class' hits in published 73a209622.
+- Docs: docs/compilation.rst carries "AMD GPU support (ROCm/HIP)" (line 432); docs unchanged by 5b6b36615..a187de7f3.
+- `git -C projects/Open3D/src status --porcelain`: only the configure-generated untracked docs/dev_wheels.rst and docs/sycl.rst.
+
+Verdict: completed at a187de7f3 on linux-gfx90a. No new findings.
