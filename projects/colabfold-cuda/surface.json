@@ -502,6 +502,18 @@
     {
       "id": "feature:matrix-core-f16-wmma",
       "evidence": "WMMA forms of the fragment layer (mfma.cuh) under mma16816/mma16816h/mma1688h: gfx11 (LF_WMMA, run on gfx1100, Radeon Pro W7800: fold time 1.14x to 3.10x, probe 8.2e-7, commit 4af8e04) and gfx12 (LF_WMMA12, run on gfx1201, Radeon RX 9070 XT: fold time 1.14x to 2.42x (cf-af2 6mrr-x12-monomer 70.1 -> 29.0 s, 5caj-msa 13.5 -> 6.1 s), every layer consumer faster in the kernel traces, probe against a double-precision reference 6e-7, af2/af3 gates and stand-ins at the head, commit dceaeb5); gfx90a/gfx942/gfx950/gfx1100 device code byte-identical before and after the gfx12 commit; notes.md \"Porter speed round, wave32 WMMA 2026-12-17 (linux-gfx1100\" and \"Porter speed round, gfx12 WMMA 2026-12-17 (linux-gfx1201\""
+    },
+    {
+      "id": "feature:fp8-ocp-gfx950-gfx12",
+      "evidence": "gfx950: MI355X, e1ce0beb, cf-af2 5caj-msa (the af2 gate's deep-MSA case): default path 320 hipBLASLt matmuls with --a_type f8_r (OCP e4m3, HIP_R_8F_E4M3; FNUZ would log f8_fnuz_r) and 420 Cijk_..._F8HS GEMM plus 420 opmToF8K dispatches in the kernel trace; --no-fp8 0 f8_r, 0 F8 kernels, a different PDB (CA RMSD 1.808 A against the default's 1.809 A); every gfx950 validation since 6368a69 ran the gates FP8-on by default (e.g. the dceaeb5 MI355X validation: --no-fp8 moves only 5caj-msa's digit). gfx12: RX 9070 XT silicon at dceaeb5 (\"Porter speed round, gfx12 WMMA\": 320 f8_r matmuls on cf-af2 5caj-msa, --no-fp8 PDB md5 differs, af2 gate 12 of 12 on the card's file); fp8Tensor(), lfE4m3Fnuz() and the e4m3 type mapping are unchanged from dceaeb5 to e1ce0beb except that --f32 now also turns FP8 off; the gfx1201 platform's own rerun at the head (blocked: card wedged) repeats the f8_r count; notes.md \"Porter round 2026-12-22 (linux-gfx950, MI355X; no fork change): the four owed surface items\" (head e1ce0beb)"
+    },
+    {
+      "id": "feature:fp8-off-clean",
+      "evidence": "default == --no-fp8 on cards with no FP8 (fp8Tensor() false): W7800 (gfx1100) at ca199dfc, every --no-fp8 fold of the af2, af3 and ef2 gate cases has the same ATOM records as its default fold (notes \"Validation 2026-12-21 (linux-gfx1100 ... ca199dfc\", \"Which paths ran on this card\"); MI250X (gfx90a) at ca199dfc, 35 of 35 PDBs' ATOM/HETATM records identical (\"Validation 2026-12-21 (linux-gfx90a ... ca199dfc\", Arms); both cards' e1ce0beb builds codeobj_diff-identical to their ca199dfc builds (\"Validation 2026-12-21 ... e1ce0beb\" for each); earlier W7800 d5c966e: 25 of 25 whole PDBs byte-identical; notes.md \"Porter round 2026-12-22 (linux-gfx950, MI355X; no fork change): the four owed surface items\" (head e1ce0beb)"
+    },
+    {
+      "id": "feature:multigpu",
+      "evidence": "cf-af3 --gpus=2 and cf-ef2 --gpus=2 fold on MI355X (gfx950, 160 KB LDS) at e1ce0beb, two XGMI-linked cards: dev/tools/check-multigpu.py's correctness cases (5CAJ chain A and the 1TIM dimer, self-templated, 100 steps) with --model=boltz2 and openbind0 0.004 to 0.010 A from the one-GPU fold, pLDDT within 0.03 and pTM within 0.0005; its 1TIM scaling sizes 988/2964/5928 tokens fold (boltz2, 25 steps); cf-ef2's eight gate fold cases (seven shard, rna-hairpin's 14 tokens fit one GPU by upstream's 16-row rule) 0.013 to 0.033 A from one GPU, and ef2/check_inference.py's export arm passes with --gpus=2. Limits, by upstream's own dispatch rules: on 64 KB-LDS cards (gfx942 run at 6368a69 and 00370c8; gfx90a by the same shared-memory rule, not run) the 128-channel pair has no fitting bf16 fused forms, so a sharded fold stops (\"a sharded pair is bf16\"); on every AMD card a pair width other than 128 (intellifold2's 512, opendde) needs bf16Tensor(), false on HIP's Volta-class dispatch, so those models do not shard (upstream's T4 behaves the same); two GPUs are slower than one on gfx950 by default (the sharded pair updates take the generic kernels, not the gfx950 native ones); notes.md \"Porter round 2026-12-22 (linux-gfx950, MI355X; no fork change): the four owed surface items\" (head e1ce0beb)"
     }
   ],
   "scoped_out": [
@@ -557,19 +569,7 @@
   "owed": [
     {
       "id": "feature:fp8-fnuz-gfx942",
-      "reason": "the hipBLASLt e4m3 FNUZ forms are done and gated (one form reachable on this dispatch, no saturation at 240); the hand e4m3 mma kernels (fp8kern, flash8, transition8K) need an e4m3 fragment layer (m16n8k32 on v_mfma_f32_16x16x32_fp8_fp8) plus FNUZ conversions and a per-format P scale, and must beat --no-fp8 to be kept; not started in the P4 round, assessment in notes.md \"Porter speed round P4\" step 3"
-    },
-    {
-      "id": "feature:fp8-ocp-gfx950-gfx12",
-      "reason": "OCP encoding and HIP_R_8F_E4M3 selected per target and compiled for gfx950 and gfx1201 (fat binary); not run: no gfx950/gfx1201 GPU reachable from this job; owed to the validator on those platforms"
-    },
-    {
-      "id": "feature:fp8-off-clean",
-      "reason": "fp8Tensor() returns false on gfx90a/gfx11/gfx1151 by gcnArchName and --no-fp8 turns it off everywhere (code); the default == --no-fp8 assertion on such a card is owed to the gfx1100 (and gfx90a) validation"
-    },
-    {
-      "id": "feature:multigpu",
-      "reason": "--gpus device count fixed (6368a69); the fold stops at the trunk rule that a sharded pair is bf16, whose fused forms do not fit 64 KB LDS on gfx942 (pairBf16Ok: triFusedFits/wideTriFitsSmem, gridFusedFits, the transition stage); the P4 kernels change no LDS footprint, so unchanged at 00370c8 (re-checked, notes.md \"Porter speed round P4\" step 4); needs forms that fit 64 KB or a larger-LDS card (gfx950)"
+      "reason": "the hipBLASLt e4m3 FNUZ forms are done and gated (one form reachable on this dispatch, no saturation at 240); the hand e4m3 mma kernels (fp8kern, flash8, transition8K) need an e4m3 fragment layer (m16n8k32 on v_mfma_f32_16x16x32_fp8_fp8), FNUZ conversions, a per-format P scale and host dispatch that reaches them (fp8Mma() is false on HIP), and must beat --no-fp8 to be kept; not started; assessment and the scope-out question for jeff in notes.md \"Porter round 2026-12-22 (linux-gfx950, MI355X; no fork change): the four owed surface items\" (head e1ce0beb)"
     }
   ],
   "removed_from_floor": []

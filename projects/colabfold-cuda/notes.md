@@ -9663,3 +9663,135 @@ Opened `af2/gate-baseline.mi250x-mi250.json` only, no notice. 12 of 12 folds ok,
 ## Ruling 2026-12-21 (jeff): the `perf-spike/*` fork branches stay until PR preparation
 
 All 30 `perf-spike/*` branches on AMD-Ecosystem/colabfold-cuda are kept as they are. Reasons: the notes cite the harness branches by commit as each native kernel's evidence, enabling the native kernels on gfx942/gfx90a needs the harnesses run on real cards, and `perf-spike/ef2-trimul-a` and `perf-spike/ef2-transition-a` hold two finished, unintegrated cf-ef2 kernels. At PR preparation, after the squash, bring jeff a deletion list that keeps only what a Test Plan still cites. Do not delete or move any of them before that, and do not move the harnesses into `moat-port`.
+
+## Porter round 2026-12-22 (linux-gfx950, MI355X; no fork change): the four owed surface items
+
+Porter (Claude Opus), fleet job on a MI355X host, GPUs 4 and 5 pinned by the dispatcher (`HIP_VISIBLE_DEVICES=4,5`; `amd-smi process` empty on both before use; single-GPU runs on GPU 4), every GPU command under `ulimit -c 0` and `timeout -s TERM` with a long `-k`. TheRock ROCm 10.1.0 wheels, hipcc HIP 7.16.26385 / AMD clang 24 `d6f6cb69`, the same toolchain as this card's earlier validations. jeff's brief: settle what can be settled about the four `owed` items in `surface.json` that keep `pr-ready` refusing, and change fork source only if item 4 truly needs it. Weights: boltz2, intellifold2, opendde, the cached AF2 five, ef2-fast-600m (ESMFold2 / ESM-C 600M), and openbind0 (fetched by this run, cleared in the 2026-12-21 ruling); every cf-af3 call names a non-af3 `--model=`, no `--accept-model-terms`, no AlphaFold 3 weights.
+
+**The fork did not move.** `moat-port` stays at `e1ce0bebe2404b465cd79b72bbb13eca2643566c`; no fork commit, no push, no `advance-head`, so no card goes back to validation. Only `surface.json` and this file changed. The work lock was not taken: `set-state ... porting` from `review-passed` can only leave through `ported`/`delta-ported`, which would send an unchanged head to a reviewer, and this round wrote nothing to the fork.
+
+Build: fresh recursive clone of `moat-port` at `projects/colabfold-cuda/src` (`cpp` @ `e81cee2d`), `bash build.sh af2 af3 ef2 --archs=gfx950` (wrapped in `timeit.sh`): `built ./cf-af2 ./cf-af3 ./cf-ef2`, 0 error lines; md5 cf-af2 `0d2606d9`, cf-af3 `f8cfef25`, cf-ef2 `65cfbea7`. `git status --porcelain` in the clone empty after every run. Drivers under `agent_space/` (not committed): `fp8/fp8check.sh`, `mg/mgcheck.py`, `mg/ef2_arrays.py`, `mg/ef2_folds.py`.
+
+### Item 1: `feature:fp8-ocp-gfx950-gfx12` -> covered
+
+Evidence already in this file: every MI355X validation since `6368a69` ran the gates with FP8 on by default. The dceaeb5 MI355X validation ("Validation 2026-12-17 (linux-gfx950 ... dceaeb5"), for example, has `--no-fp8` equal to the default on every af2 case except 5caj-msa (1.808 against 1.809 A), the one input whose outer product mean reaches the e4m3 GEMM. No MI355X record had a trace of the e4m3 kernels, so this round ran one, at the head:
+
+```
+bash agent_space/fp8/fp8check.sh <src> <out>    # cf-af2, the af2 gate's 5caj-msa inputs (--sequence=<5CAJ A> --a3m=fixtures/5caj-a.a3m)
+# per arm (default, --no-fp8): HIPBLASLT_LOG_MASK=32 HIPBLASLT_LOG_FILE=<log> ./cf-af2 ...; rocprofv3 --kernel-trace --output-format csv -- ./cf-af2 ...
+```
+
+| arm | fold | hipBLASLt matmuls (`--a_type`) | e4m3 kernels in the trace | PDB md5 |
+|---|---|---|---|---|
+| default | 1.809 A / 96.01 / 0.9135, 1026 ms | 2608: 1968 `f16_r`, 320 `bf16_r`, **320 `f8_r`** | 420 `opmToF8K` + 420 `Cijk_Alik_Bljk_F8HS_BH_Bias_...` (MT96x160x256, MT176x256x128, MT224x256x128) | `e017f239` |
+| `--no-fp8` | 1.808 A / 96.01 / 0.9135, 1041 ms | 2608: 2288 `f16_r`, 320 `bf16_r`, 0 `f8_r` | 0 | `32ef3403` |
+
+- `f8_r` is hipBLASLt's OCP e4m3 (`HIP_R_8F_E4M3`); the FNUZ type logs as `f8_fnuz_r`. So gfx950 takes the OCP encoding, as `hip/cuda_to_hip.h` selects (`CUDA_R_8F_E4M3` -> `lfE4m3Fnuz() ? HIP_R_8F_E4M3_FNUZ : HIP_R_8F_E4M3`). The f8 GEMMs are the outer product mean's (`-m 8352 -n 8032 -k 1024`, `-m 8352 -n 320 -k 1024`), the same shape the gfx1201 record names.
+- The traced fold's PDB equals the untraced fold's in each arm.
+- gfx12 half: the RX 9070 XT silicon evidence is "Porter speed round, gfx12 WMMA 2026-12-17 (linux-gfx1201 ...)" at `dceaeb5`: cf-af2 5caj-msa default logged 320 `--a_type f8_r` of 2608 matmuls, `--no-fp8` gave a different PDB (md5 `a011c6fe9c07` against `20dca710d6a5`), every other case byte-identical, and the af2 gate passed 12 of 12 on that card's file. Between `dceaeb5` and `e1ce0beb` the FP8 selection did not change: `git diff dceaeb5f e1ce0beb` shows `fp8Tensor()` and `af2/src/fp8msa.cuh` `on()` gaining only `|| proc().f32` (upstream's "--f32: no FP8 on any path"), and no change to `lfE4m3Fnuz()`, `LF_E4M3` or `CUDA_R_8F_E4M3`. I judge that enough to cover the feature. The linux-gfx1201 platform is still `blocked` at `ca199dfc` (wedged card) and owes its own full rerun at the head. That rerun should also run this check, one fold per arm: `HIPBLASLT_LOG_MASK=32 HIPBLASLT_LOG_FILE=<log> ./cf-af2 --out=<pdb> --sequence=<5CAJ A> --a3m=fixtures/5caj-a.a3m`, with and without `--no-fp8`. Pass: 320 `f8_r` with the default, 0 with `--no-fp8`, and different PDBs.
+
+### Item 2: `feature:fp8-off-clean` -> covered
+
+Today's records, cited:
+- W7800 (gfx1100), "Validation 2026-12-21 (linux-gfx1100 ... ca199dfc", "Which paths ran on this card": FP8 is not enabled on gfx11, and "every all-off and `--no-fp8` fold below has the same ATOM records as its default fold", across the af2, af3 and ef2 gate cases.
+- MI250X (gfx90a), "Validation 2026-12-21 (linux-gfx90a ... ca199dfc", "Which paths ran on this card" and "Arms": "FP8: none on this card"; "`--no-fp8` = default ... every PDB's ATOM/HETATM records identical (35 of 35 each)".
+- Both cards' `e1ce0beb` builds are `codeobj_diff.py`-identical to their `ca199dfc` builds ("Validation 2026-12-21 (... e1ce0beb ...)" for each card), so those comparisons describe the head's program.
+- Earlier, the W7800 at `d5c966e`: 25 of 25 whole PDB files byte-identical (`nofp8_equal.py`).
+
+### Item 3: `feature:fp8-fnuz-gfx942` (stays owed; assessment for jeff, his decision)
+
+**What exists.** On gfx942 the default path takes hipBLASLt's e4m3 FNUZ GEMMs where upstream's host dispatch reaches them. On this port's dispatch that is one form, cf-af2's outer product mean. It is gated, with no saturation at FNUZ's 240, and jeff ruled on its one oracle miss (data-test59 under FP8, 2026-12-17). The hand-written e4m3 kernels (`fp8kern.cuh`, flash8 / `LF_FP8_ATTN`, `fp8msa.cuh`'s `transition8K`) compile on HIP with empty bodies (`LF_CUDA_ARCH` 700), and their host gates are false on HIP: `fp8Mma()` returns false, and the bf16-pair families they sit under need `ccMajor() >= 8`, while HIP reports the Volta class (`ccOf()` 70).
+
+**What is missing.** Four pieces:
+- an e4m3 fragment layer (upstream's m16n8k32 e4m3 mma onto `v_mfma_f32_16x16x32_fp8_fp8`, with the same operand mapping as the f16 layer in `mfma.cuh`);
+- FNUZ conversions for gfx942 and OCP for gfx950, in place of the sm_89 PTX conversions;
+- a per-format scale for flash8's P (2^8.5 = 362 exceeds FNUZ's 240);
+- the ldmatrix paths, and host dispatch that reaches the kernels without also selecting the bf16 MMA families whose bodies are compiled out on HIP.
+
+Upstream's own rule then keeps a hand kernel only where it beats `--no-fp8` on that card.
+
+**Estimate.** About 3 to 5 porter-days. That covers the layer and its probe, the conversions, the flash8 scale and the dispatch, and then review and revalidation on gfx942 and on gfx950, whose OCP path would change too, before the gates pass on both.
+
+**Likely gain: small.** The P4 round measured the mma at about a tenth of the fragment layer's cost per call; the gathers, DPP and selects are the rest. Halving the mma moves the hot kernels by a few percent, and FNUZ's smaller range adds accuracy risk on a card that already has the ruled FP8 oracle miss. Today's MI300X numbers ("Validation 2026-12-21 (linux-gfx942 ... ca199dfc", wall time) show where its time actually goes:
+- cf-af3 openbind0 at 1208 tokens takes 247.9 s on MI300X, against 8.7 s on MI355X by default and 32.4 s on MI355X with all native switches off;
+- cf-af2 6mrr-x12 takes 67.5 s against 3.7 s (6.6 s all off);
+- cf-ef2 at 1208 tokens takes 138.4 s against 4.6 to 5.1 s.
+
+The two 1208-token inputs are not identical, so compare them only roughly. Either way the gap is the generic Volta-class kernels against the gfx950 native-MFMA ones, and FP8 does not explain it.
+
+**Recommendation.** Scope out the hand e4m3 kernels on gfx942 (a `scoped_out` entry with that reason, which only a person may rule). If MI300X speed matters, spend the effort on enabling the native-MFMA kernels on gfx942 instead: they compile and pass small cases in the emulator, the harnesses are on the `perf-spike/*` branches, and on MI355X they are worth 3.7x at 1208 tokens. `pr-ready` refuses until this item is ruled one way or the other.
+
+### Item 4: `feature:multigpu` -> covered on gfx950, with per-card limits
+
+The cases come from upstream's `dev/tools/check-multigpu.py` (the multi-GPU check `dev/af3.md` names). That tool cannot run as written here: it always passes `--accept-model-terms=alphafold3` and counts GPUs with `nvidia-smi`. `agent_space/mg/mgcheck.py` imports its sequences and runs its cases with an explicit `--model=` and no model-terms flag. The two GPUs are XGMI peers one hop apart (`amd-smi topology`).
+
+```
+python3 agent_space/mg/mgcheck.py <src> <out> --models=boltz2 --gpus=2 --sizes=
+python3 agent_space/mg/mgcheck.py <src> <out> --models=intellifold2,openbind0 --gpus=2 --sizes=
+python3 agent_space/mg/mgcheck.py <src> <out> --skip-correctness --gpus=2 --sizes=4,12,24 --scale-model=boltz2
+python3 agent_space/mg/ef2_folds.py <src> <dir>      # ef2/gate.py fold_cases() through its run_fold(), then with --gpus=2 appended
+python3 agent_space/mg/ef2_arrays.py <src> 1|2       # ef2/check_inference.py's arrays() arm with --gpus=1 and 2
+```
+
+Correctness (check-multigpu's cases: self-templated, `--seed=1 --steps=100`; CA RMSD in A; pLDDT / pTM):
+
+| model, case | 1 GPU vs crystal | 2 GPUs vs crystal | 2 vs 1 | pLDDT / pTM, 1 -> 2 GPUs | total ms, 1 -> 2 |
+|---|---:|---:|---:|---|---|
+| boltz2, 5CAJ chain A | 0.320 | 0.321 | 0.004 | 97.68 / 0.9755 -> same | 1977 -> 1534 |
+| boltz2, 1TIM dimer | 1.027 | 1.029 | 0.007 | 94.83 / 0.9549 -> 94.82 / 0.9550 | 2483 -> 2500 |
+| openbind0, 5CAJ chain A | 0.370 | 0.372 | 0.010 | 94.16 / 0.9541 -> 94.19 / 0.9545 | 1884 -> 1333 |
+| openbind0, 1TIM dimer | 1.104 | 1.108 | 0.010 | 91.52 / 0.9277 -> 91.52 / 0.9282 | 2218 -> 2134 |
+| intellifold2, both cases | 0.290 / 1.049 | stops | - | - | - |
+
+The two-GPU log reads "trunk: the pair sharded over 2 GPUs, 256 rows here" and "trunk: the pair in bf16". The 2-vs-1 distances are what `dev/af3.md` reports for the sharded trunk on CUDA (0.003 to 0.009 A on 5CAJ, 0.014 to 0.015 A on the 1TIM dimer).
+
+Scaling (check-multigpu's sizes, boltz2, `--steps=25 --recycles=0`; ms from the fold line; same scores on 1 and 2 GPUs to 0.11 pLDDT / 0.0001 pTM):
+
+| tokens | 1 GPU trunk / total | 2 GPUs trunk / total |
+|---:|---|---|
+| 988 | 1653 / 1883 | 1959 / 2422 |
+| 2964 | 7841 / 9292 | 16466 / 19144 |
+| 5928 | 50630 / 57966 | 84389 / 96948 |
+| 2964, all nine `--no-mfma-*` off | 71094 / 80233 | 41775 / 47423 |
+
+So sharding scales on like-for-like kernels (1.7x with the native kernels off), but by default two GPUs are slower than one on this card. One kernel trace each (`rocprofv3 --kernel-trace`, 2964 tokens) shows why. On one GPU the pair updates run the gfx950 native kernels: `mfmaa::gridK` 5105 ms / 1824 dispatches, `mfmatri::gridInStagedK`, `triOutK`, `triInK`, `mfmat::transitionK`; 8.3 s of kernel time. On rank 0 of two GPUs (14.1 s of kernel time):
+- the grid attention keeps its native kernel at half the dispatches (`mfmaa::gridK` 3156 ms / 912);
+- the sharded triangle and grid projections take the generic kernels (`gridInK<128,512,...,bf16>` 2103 ms, `gridOutK` 752 ms, `rectLayerNormK` 782 ms, `rectCenterNormK`, `rectGateK`, `rectGatedAddK`);
+- the all-to-all transposes cost 3994 ms (`sh::pushTransposeK` 2783 ms, `sh::pushTransposeChunkK` 1211 ms).
+
+So this is a speed gap: the sharded forms never got the gfx950 kernels. It is not a correctness problem.
+
+cf-ef2 (`ef2/gate.py`'s eight fold cases, one GPU then two; RMSD / pLDDT / pTM):
+- 6mrr: 1.752 / 77.76 / 0.7320 -> 1.748 / 77.78 / 0.7330, 0.033 A apart.
+- 1qys: 0.998 / 85.07 / 0.9010 -> 0.997 / 85.15 / 0.9015, 0.023 A apart.
+- 5caj: 1.771 / 91.68 / 0.9457 -> 1.767 / 91.73 / 0.9461, 0.015 A apart.
+- 1brs-complex: 0.538 / 94.46 / 0.9661 -> 0.536 / 94.51 / 0.9662.
+- 6mrr-gol-sep3: 1.570 / 77.69 / 0.7417 -> 1.571 / 77.66 / 0.7419, 0.013 A apart, ligand 0.041 on both.
+- dna-duplex: 57.31 / 0.1602 -> 57.42 / 0.1607, nucleic 0.035 on both.
+- kras-sotorasib: 86.96 / 0.9350 -> 87.01 / 0.9354, covalent bond 1.73 A on both.
+- rna-hairpin (14 tokens) refuses two GPUs by upstream's rule: "14 tokens fold on at most 1 GPUs (a GPU takes rows 16 at a time)".
+
+Each sharded fold's sampler time was 1.2x to 1.5x its one-GPU time at these small sizes.
+
+`ef2/check_inference.py --gpus=1` and `--gpus=2` both stop before their `--gpus` arm, at upstream's own check that `--lm-dropout=0` on the default model is refused with "released model". Neither upstream `main` (`a5678072`) nor `moat-port` has that refusal, so the check is stale upstream. It is not a port defect. Its `arrays()` arm, called directly (`ef2_arrays.py`), passes with `--gpus=1` and with `--gpus=2` (exports, confidences, distogram logits and contacts across ranks).
+
+What stops, and why (all by upstream's own dispatch rules; the port changed none of them):
+- **64 KB-LDS cards.** The 128-channel pair has no fitting bf16 fused forms there (`pairBf16Ok`: `triFusedFits`/`wideTriFitsSmem`, `gridFusedFits`, the transition stage). So a sharded fold stops at "a sharded pair is bf16: fold with --fast". This was run on gfx942 at `6368a69` and `00370c8`; gfx90a follows from the same shared-memory rule but was not run. The 160 KB of gfx950 fits, which is why the same binary shards here.
+- **Every AMD card, for pair widths other than 128.** `pairBf16Ok` returns `C % 64 == 0 && bf16Tensor()`, and `bf16Tensor()` reads `ccMajor() >= 8`, which is false under HIP's Volta-class dispatch. So intellifold2 (pair 512) stops at the same message on gfx950. opendde also stops there ("no `--gpus`" in `af3/README.md` anyway). On CUDA a T4 (7.5) behaves the same; Ampere and later shard these models.
+- **Refused by design on every platform.** `--exact`/`--f32` with `--gpus=2` stop at the same message, since a sharded pair is bf16.
+- **Speed.** On gfx950 two GPUs are slower than one by default (above).
+
+**Why no source change.** The 64 KB limit needs new fused forms that fit 64 KB, which is speed-round work and was never a small fix. The wide-pair limit would need `bf16Tensor()` true on HIP, or a sharding-only exception for wide models. That changes which forms the wide models' default single-GPU path takes on every AMD card (their pair would go bf16 where it is f32 today), so every card would be sent back to validation, and the bf16 wide forms have never run on HIP. That is neither small nor clearly correct, so the code is left alone.
+
+### Questions for jeff (nobody to ask tonight; recommendations)
+
+1. **`feature:fp8-fnuz-gfx942`.** Scope out the hand e4m3 kernels on gfx942, or keep them owed? The assessment is under Item 3. **Recommendation: scope them out**, and treat MI300X speed as the native-MFMA enablement question. This item alone keeps `pr-ready` refusing.
+2. **Multi-GPU limits.** Accept them as the port ships: 64 KB-LDS cards, pair widths other than 128 on every AMD card, and two GPUs slower than one on gfx950 by default. **Recommendation: accept**, and in the next fork round that touches documentation, add one sentence to the README's AMD bullet. Suggested wording: "`--gpus=N` folds on MI350 (gfx950) GPUs with the 128-channel models (boltz2, openbind0) and with `cf-ef2`; on 64 KB-LDS GPUs and for wider models it stops". Today an MI300X user gets "fold with --fast", which names a retired flag (that message is upstream's). It is a docs-only delta, not worth moving the head for tonight. If jeff instead wants wide-model sharding on AMD, it becomes a new owed item.
+3. **Upstream's `dev/tools/check-multigpu.py`.** It is CUDA-only as written (`nvidia-smi`), and the surface floor does not list it. **Recommendation: leave it;** the multi-GPU evidence above uses its cases.
+
+### Checks
+
+- `python3 utils/surface.py check colabfold-cuda`: "1 project(s) fully accounted for"; `owed` is now `feature:fp8-fnuz-gfx942` alone.
+- Integrity: `git -C projects/colabfold-cuda/src status --porcelain` empty; fork head unchanged (`e1ce0beb`).
+- Telemetry: `timeit.sh` compile x1, test x7. `session.sh` was not started at the beginning of this session, so no session record was written.
+- Not run: an NVIDIA comparison of the multi-GPU cases, gfx942 multi-GPU (no gfx942 card on this host), `check_inference.py --full` (the 6B ESM-C weights are not cached here).
