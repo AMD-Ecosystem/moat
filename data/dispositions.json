@@ -2133,14 +2133,6 @@
     "reason": "already-supported",
     "repo_id": 840265857
   },
-  "rapidsai/cucim": {
-    "decided": "2026-08-06T04:28:48Z",
-    "disposition": "skip",
-    "full_name": "rapidsai/cucim",
-    "note": "RAPIDS: the ROCm-DS team owns this domain",
-    "reason": "ported-elsewhere",
-    "repo_id": 356356336
-  },
   "rapidsai/cudf": {
     "decided": "2026-08-06T04:28:48Z",
     "disposition": "skip",
