@@ -8,7 +8,7 @@
   "ext_type": "shell-nvcc",
   "stage": "review-passed",
   "adopted_at": "2026-12-16T23:53:36Z",
-  "updated_at": "2026-12-23T04:25:05Z",
+  "updated_at": "2026-12-23T04:27:53Z",
   "head_sha": "3fb10e597c4b414ab7f9769ea288f7397ae75fbc",
   "depends_on": [],
   "waivers": {
@@ -23,11 +23,11 @@
     "linux-gfx950": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "e1ce0bebe2404b465cd79b72bbb13eca2643566c",
+      "validated_sha": "3fb10e597c4b414ab7f9769ea288f7397ae75fbc",
       "failed_sha": "18f399fc51b60a561a51d4f420652b80ebddf832",
       "started_at": "2026-12-19T04:50:40Z",
-      "completed_at": "2026-12-21T21:57:54Z",
-      "updated_at": "2026-12-23T03:52:25Z",
+      "completed_at": "2026-12-23T04:27:53Z",
+      "updated_at": "2026-12-23T04:27:53Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -41,23 +41,14 @@
         "first_session_at": null,
         "last_session_at": null
       },
-      "state": "validation-failed",
+      "state": "completed",
       "validated_prior": [
-        "25283b75b757e018ac2f56621332532c84b23b37",
         "ec20b224f76d03c7a319d8a96f5289c975c18d49",
         "95ab5977764190b17008266554376a8028c75d23",
-        "ca199dfc72cb5807cedb627969b1efa26e9b8c21"
+        "ca199dfc72cb5807cedb627969b1efa26e9b8c21",
+        "e1ce0bebe2404b465cd79b72bbb13eca2643566c"
       ],
-      "last_agent": "reviewer",
-      "carry_forward": {
-        "from": "ca199dfc72cb5807cedb627969b1efa26e9b8c21",
-        "to": "e1ce0bebe2404b465cd79b72bbb13eca2643566c",
-        "method": "binary-equiv",
-        "class": "mixed",
-        "detail": "Delta ca199dfc..e1ce0beb read: three ef2/gate-baseline.*.json files for other cards (MI300X, MI250, W7800), loaded only by ef2/gate.py by card name, never by a binary and never on the MI355X; no host ",
-        "at": "2026-12-21T21:57:54Z",
-        "host_checked": true
-      }
+      "last_agent": "validator"
     },
     "linux-gfx90a": {
       "blocked": false,

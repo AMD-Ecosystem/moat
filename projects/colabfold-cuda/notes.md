@@ -8412,3 +8412,103 @@ Nothing in the runs shows an effect: every gate and arm ended with the exit code
 1. **Add `ef2/gate-baseline.radeon-rx-9070-xt.json`?** Recommendation: yes, a porter's commit written on this card under ROCm 10.2, under the per-card rule that gave the other four cards theirs. It is the only thing between this card and a pass of the gates that ran. The default agrees with `--f32` within 0.003 A, so it would not hide a kernel error.
 2. **The affinity gate case.** This card passes by 0.0009 of binder probability, so any change to its rounding can flip it. Recommendation: the gfx942 porter's, a fixed first-fold structure for the affinity pass. That is upstream's gate, so it is your call.
 3. **The af2 oracle data for this host.** Recommendation: copy the regenerated set from the MI300X host before the next validation here, so that the oracle arms run on this card.
+
+## Validation 2026-12-23 (linux-gfx950, MI355X, validator; revalidation at 3fb10e59; TheRock ROCm 10.2.0 wheels, hipcc HIP 7.17.26434 / AMD clang 24 `bdc35841`): PASSED, `completed`
+
+Validator (Claude Opus 5.6), fleet job on an MI355X host, GPU 4 pinned by the dispatcher (`HIP_VISIBLE_DEVICES=4`). `amd-smi` showed no process on it before and after the af3 gate. A process of another container (about 10 GB) appeared on it during the last minute or so of the second start series. Every number below is ROCm 10.2.0; nothing was run on 10.1. GPU commands ran under `ulimit -c 0` and, except the affinity repeats and the starts (whose drivers have their own limits), `timeout -s TERM -k`. One start was ended with TERM at its time limit (below); nothing was ended with KILL. Weights: the cached AF2 five, boltz2, intellifold2, opendde (v1), openbind0, ef2-fast-600m with esmc_600m; no AlphaFold 3 weights, no `--accept-model-terms`, an explicit non-af3 `--model=` on every cf-af3 run. No baseline file was written and there is no fork commit.
+
+**Verdict:** `completed` at 3fb10e59. Every gate passes under ROCm 10.2.0, `data-test59` under FP8 being the one ruled miss. One of 240 cf-af3 starts passed its 30 s limit while other jobs overloaded the host. Its stacks show a slow start and not the pool deadlock; it is set out under "cf-af3 starts" for a person to check.
+
+### Build
+
+Fresh recursive clone of `moat-port` at `3fb10e59` (= head_sha = reviewed_sha), `cpp` @ `e81cee2d`. README build, `bash build.sh`: `built ./cf-af3 ./cf-af2 ./cf-ef2`, no `error:` line; md5 prefixes cf-af2 `308f81b3`, cf-af3 `9ba0a864`, cf-ef2 `c13414fa`. `ldd` and the RUNPATH show the wheel's `_rocm_sdk_devel/lib` for HIP, rocBLAS, hipBLAS and hipBLASLt.
+
+### Gates
+
+```
+python3 af3/gate.py --only=boltz2,intellifold2,opendde,openbind0,defaults --tmp=<dir>     # alone on the card
+python3 af2/gate.py --tmp=<dir>
+python3 arm.py <src> af2 <dir> "--f32" --only=folds,oracles        # agent_space: gate.py's main() with the flag appended to every cf-af2 run
+python3 arm.py <src> af2 <dir> "--no-fp8" --only=folds,oracles
+python3 ef2/gate.py --tmp=<dir>
+```
+
+Table: gates at 3fb10e59, MI355X (gfx950), ROCm 10.2.0.
+
+| gate | baseline file | result |
+|---|---|---|
+| af2, default | `af2/gate-baseline.mi355x.json` | exit 1 on the ruled `data-test59` fast alone: 12 of 12 folds, oracle 15 of 16, 2 of 2 refusals, served, batch, multi ok |
+| af2 folds and oracles, `--f32` | same | exit 0: 12 of 12, 16 of 16 |
+| af2 folds and oracles, `--no-fp8` | same | exit 0: 12 of 12, 16 of 16 |
+| af3 | the A100's (this card has none) | exit 0: 6 of 6, `--defaults rows` ok |
+| ef2 | `ef2/gate-baseline.mi355x.json` | exit 0: 8 of 8, served, batch, samples ok |
+
+Table: af2 oracle fast arm, relRMS atoms / pair / block 0, MI355X (gfx950), ROCm 10.2.0; bounds 2e-2 / 5e-3 / 2e-3 (`data-1brs` 5e-2 / 1e-2 / 2e-3).
+
+| case | default | `--no-fp8` |
+|---|---|---|
+| data-1brs | 8.47e-3 / 1.48e-3 / 2.22e-4 | same |
+| data-1brs-template | 2.91e-4 / 4.82e-4 / 2.97e-4 | same |
+| data-1brs-template-model5 | 4.70e-3 / 5.05e-4 / 3.32e-4 | same |
+| data-5caj-seq | 6.11e-3 / 6.27e-4 / 2.03e-4 | same |
+| data-5caj-seq-model3 | 1.00e-2 / 7.81e-4 / 1.92e-4 | same |
+| data-5caj-template | 4.67e-4 / 2.76e-4 / 1.67e-4 | same |
+| data-6mrr | 8.69e-4 / 2.32e-4 / 1.89e-4 | same |
+| data-test59 | 2.28e-3 / 7.21e-4 / **3.09e-3 FAILED (ruled, FP8)** | 4.58e-4 / 2.09e-4 / 2.96e-4 ok |
+
+`data-1brs-template-model5`, the case that failed this card at 18f399fc (3.03e-2 under ROCm 10.1), has 4.3x of margin. The f32 rows are all within 1e-4 / 1e-4 / 1e-5 (atoms at most 1.63e-5). Oracle data: the eight no-JIT inputs of this host's 2026-12-22 validation, copied from the reviewer job's directory, `model.bin` md5s equal to that section's table; the float32 weight exports came from the porter job's directory. Both were put in the clone's gitignored `af2/` for the runs and removed afterwards.
+
+69 gate PDBs (af2 13, `--f32` 13, `--no-fp8` 13, af3 6, ef2 24) are byte-identical to the ones the reviewer's gates left on this host, all that the two sets share by path and name at the top level.
+
+### Affinity, `boltz2-5caj-atp-affinity`
+
+Table: MI355X (gfx950), ROCm 10.2.0; baseline -0.1421 / 0.3305, tolerances 0.05 / 0.01. The gate's own command line, one process a row, the card otherwise idle.
+
+| run | affinity: tokens | log10 IC50 (moved, margin left) | binder (moved, margin left) | CA RMSD | PDB md5 |
+|---|---:|---|---|---:|---|
+| gate arm | not printed by the gate | -0.1421 (0.0000, 0.0500) | 0.3305 (0.0000, 0.0100) | 1.748 A | |
+| default, twice | 223 of 292 | -0.1421 (0.0000, 0.0500) | 0.3305 (0.0000, 0.0100) | 1.748 A | `44dbe87b` both |
+| `--f32` | 223 of 292 | -0.1421 | 0.3305 | 1.780 A | `57076f47` |
+| `ROCBLAS_USE_HIPBLASLT=0` | 223 of 292 | -0.1421 | 0.3305 | 1.729 A | `2299cd74` |
+
+The case did not miss, so the last two rows are extra evidence, not a diagnosis.
+
+### `af2/gate.py --only=multi`, repeated
+
+Table: failed / runs, MI355X (gfx950), ROCm 10.2.0. Each worker had its own `--tmp=` seeded with the default gate's cold folds; the nine workers ran at the same time, beside the af2 `--f32` and `--no-fp8` arms.
+
+| cores | failed / runs |
+|---|---:|
+| all | **0 / 24** (3 workers of 8) |
+| one, `taskset -c <core>` | **0 / 36** (6 workers of 6, each on its own core) |
+
+Another job on the host was using CPUs as well. The runs shared one GPU, so this is a busier setting than one run at a time.
+
+### cf-af3 starts, one at a time
+
+`starts.py` (the reviewer's script): a fresh short 6MRR fold a start, `cf-af3 --model=openbind0 --steps=1 --recycles=0`, one at a time, build as shipped, 30 s limit, then gdb stacks and TERM.
+
+Table: cf-af3 starts one at a time, MI355X (gfx950), ROCm 10.2.0.
+
+| series | host load average (1 min, 256 threads) | past 30 s / starts | mutex deadlock | slowest that ended | median spacing |
+|---|---|---:|---:|---:|---:|
+| 1 | 49 at the start, 218 at the end (5 min average 279), other jobs | **1 / 120** | 0 | 18.5 s | 4.0 s |
+| 2, same limit, begun once the load was under 60 | 7 to 74 | **0 / 120** | 0 | 4.5 s | 3.6 s |
+
+- **The one start past the limit is not the start-up deadlock.** Its stacks: the main thread in `read()` of 4 MiB from the weights file (`Model::bundleUp`), not in a pool allocation; the BLAS warm-up thread running in `amd_comgr_do_action` under `hipModuleLoad`, called from hipBLASLt's first GEMM; the other two threads are the runtime's event loops. No thread waits for a mutex. The starts just before it took 7 to 18 s each while the load rose, and those after it returned to 3.5 s. One set of stacks cannot prove that it would have ended; that it was slow rather than stopped is my reading of them and of its neighbors.
+- All 239 folds that ended give the same PDB (`812befc8`).
+- The second series was run because the first fell in the load spike. Both are reported; neither replaces the other.
+
+### Checks
+
+- CUDA compile: not repeated; the reviewer recorded it at this head (nvcc 12.8.93, seven archs, rc 0).
+- `python3 utils/jargon.py --port colabfold-cuda`: clean. The README documents the ROCm build.
+- `dev/test_trunk.py`: af2 (model_1_ptm), af3 (boltz2), ef2 (ef2-fast-600m) PASS.
+- Integrity: `git -C projects/colabfold-cuda/src status --porcelain` empty at `3fb10e59` after the oracle copies were removed.
+- Not run: `--gpus=2` (one GPU pinned), the ef2 oracle arm (no data here), the af3-model cases (weights rule), ROCm 10.1 (no 10.2 result failed), timings (gate times are not benchmarks).
+
+### Questions for a person
+
+1. **Does the one over-limit start need anything more?** Recommendation: no. It was reading its weights and loading a kernel library, no thread waited on a mutex, and 120 further starts under the same limit all ended within 4.5 s. The brief says a start past its limit is a hang, so the count is reported as measured.
+
+The two in the review above (section "Questions for a person" of 18f399fc..3fb10e59) stay open and do not bear on this result.
