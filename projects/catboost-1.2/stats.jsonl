@@ -284,3 +284,5 @@
 {"kind":"phase","ts":"2026-12-23T01:04:31Z","phase":"test","seconds":360.74,"exit":0,"cmd":"bash /d/Develop/winbuild/cb/p/v/runw.sh r13_s_TestPairwiseHistPlusDiagDer2WithOneHot catboost/cuda/methods/ut catboost-cuda-methods-ut.exe TPairwiseHistogramTest::TestPairwiseHistPlusDiagDer2WithOneHot"}
 {"kind":"session","ts":"2026-12-23T01:10:04Z","epoch":1797988204.576569,"event":"start","platform":"windows-gfx1151"}
 {"kind":"session","ts":"2026-12-23T01:14:06Z","epoch":1797988446.551636,"event":"end","platform":"windows-gfx1151"}
+{"kind":"session","ts":"2026-12-23T01:16:44Z","epoch":1797988604.695054,"event":"start","platform":"windows-gfx1151"}
+{"kind":"session","ts":"2026-12-23T01:19:34Z","epoch":1797988774.139184,"event":"end","platform":"windows-gfx1151"}

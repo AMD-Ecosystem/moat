@@ -1988,7 +1988,7 @@ d2a07203 `Copy pointwise weights on the caller's stream in GradientAt`: `weighte
 - d2a07203, 5e8b7046 and ddec40a3 fix shared upstream code; candidates for separate upstream catboost PRs.
 
 ## Lesson for cuda-to-rocm: AMD_SERIALIZE_COPY also exposes a copy on the wrong stream
-Belongs in `references/faults-memory-streams.md`, next to the `AMD_SERIALIZE_COPY=3` triage and the cross-stream ordering hazard. When `AMD_SERIALIZE_COPY=3` makes a failure pass and `AMD_SERIALIZE_KERNEL=3` does not, the copy-lifetime bug described there is one cause; another is a device copy issued on a different stream from the kernels that read its result, typically a wrapper chain that threads a stream argument through every call but one (catboost: `weightedDer2.Copy(GetTarget().GetWeights())` without `stream`, read on the caller's stream by the next kernel). CUDA hides it because the small copy is enqueued first and finishes first. To find it, log each copy's stream and call site and compare with the stream of the kernels around it; bisect by call site or copy size rather than by copy index, because a sync that repairs one iteration changes the later control flow (tree depths, early stops) and shifts every later index. A result off by an exact power of ten can point at the consumer: here `x / (w + 1e-15)` on not-yet-copied zero weights made every value exactly 1e15 too large. (catboost)
+Belongs in `references/faults-memory-streams.md`, next to the `AMD_SERIALIZE_COPY=3` triage and the cross-stream ordering hazard. When `AMD_SERIALIZE_COPY=3` makes a failure pass and `AMD_SERIALIZE_KERNEL=3` does not, the copy-lifetime bug described there is one cause; another is a device copy issued on a different stream from the kernels that read its result, typically a wrapper chain that threads a stream argument through every call but one (catboost: `weightedDer2.Copy(GetTarget().GetWeights())` without `stream`, read on the caller's stream by the next kernel). On CUDA and on a Linux ROCm build the same code passed, likely because the small copy, enqueued first, finished first; here the race was lost only on one Windows APU, and the CUDA behavior was inferred, not observed. To find it, log each copy's stream and call site and compare with the stream of the kernels around it; bisect by call site or copy size rather than by copy index, because a sync that repairs one iteration changes the later control flow (tree depths, early stops) and shifts every later index. A result off by an exact power of ten can point at the consumer: here `x / (w + 1e-15)` on not-yet-copied zero weights made every value exactly 1e15 too large. (catboost)
 
 ## Review 2026-12-22, round 12 (reviewer, windows-gfx1151): delta 20501163...ddec40a3, plus local d2a07203
 
@@ -2016,3 +2016,31 @@ Checked, no finding:
 ## Porting 2026-12-22, round 14 (push of the round 13 fix)
 
 The round 13 fix d2a07203 was re-committed with the Test Plan path corrected to catboost/python-package/ut/medium (review round 12, finding 2); the tree is identical (`git rev-parse HEAD^{tree}` checked), so every round 13 result applies. Pushed as 25592f72 to release/1.2.10.amd0, head advanced, stage ported. Not done in this round: the Langevin stream race the review recommended (finding 3), which needs a reproducer on the GPU first; the finding 4 and 5 wording in the round 13 notes stands as the review wrote it.
+
+## Review 2026-12-22, round 13 (reviewer, windows-gfx1151): delta 290fe125...25592f72
+
+Scope: the whole delta since the last pass (20501163, fd7bb726, 5e8b7046, ddec40a3, 25592f72; 4 files, +9/-2), read with the call sites, and the round 14 push. No build and no GPU run. Verdict: **review-passed** at 25592f72.
+
+Checked, no finding:
+- 25592f72 is the reviewed d2a07203 with only the message changed: same parent (ddec40a3), same tree (`014ea716`), and the message diff is the single Test Plan line. The path is now right: `catboost/python-package/ut/medium/test.py` defines `test_cv_fold_count_alias` (:6218) and `test_training_and_prediction_equal_on_pandas_dense_and_sparse_input` (:9140); the methods-ut suite and test names in the second block exist (`catboost/cuda/methods/ut/`, `test_multistat_histograms.cpp:634,646`). Round 12 finding 2 is addressed.
+- Same fault class, rest of the targets: every other `GradientAt` already threads its stream (`querywise_targets_impl.h:143`, `combination_targets_impl.h:186-189`); the stream-less `weightsView.Copy` in `StochasticDer` (`pointwise_target_impl.h:212`) runs with every neighbor on stream 0, so it is ordered.
+- ddec40a3: the `featureWeights.Write` before the depth loop is ordered by `AllReduceThroughMaster`'s sync and now also by the added `WaitComplete()`; nothing else in the loop feeds the score streams from stream 0 unordered.
+- 5e8b7046 (`cpu_random.h:23`): `ui64` comes in through `util/random/mersenne.h`, already used by the constructor; unchanged type on LP64.
+- 20501163/fd7bb726: re-read; unchanged from the round 11 and 12 checks.
+- All five titles 52 to 65 characters; `[ROCm]` on the two clang-cl build-flag commits only; prose attribution, no trailer, no noreply address; `jargon.py --port catboost-1.2`: clean.
+
+Round 13's verification (26/26 same-seed ids, 14/14 `select_features` GPU ids, the Ordered set 12 passed + 2 xfailed, probes bit-equal to Linux, methods-ut) ran on ddec40a3 plus exactly this one line, which is the code at 25592f72. Still owed, by the validators and before the port is presented, not a review blocker: windows-gfx1151 revalidation at 25592f72 (including the CLI e2e and module smoke), Linux revalidation or carry-forward, and an nvcc compile at 25592f72 (5e8b7046, ddec40a3 and 25592f72 touch shared host C++; the last nvcc compile recorded is at 20501163).
+
+### Lesson corrected in place
+- `## Lesson for cuda-to-rocm: AMD_SERIALIZE_COPY also exposes a copy on the wrong stream`: round 12 finding 4 was left unaddressed in round 14. The reviewer replaced "CUDA hides it because the small copy is enqueued first and finishes first" with a sentence that says the CUDA and Linux ROCm behavior is the likely reason, inferred, not observed. The rest of the lesson stands; it is ready to promote.
+- `## Lesson for cuda-to-rocm: clang-cl /O2 leaves HIP device code unoptimized on ROCm 10.2`: "ROCm 7.14's clang-cl was not affected" has no dry-run evidence line in these notes (the round 12 porting note only says the lesson now states it). The promoting session should rerun or cite the 7.14 dry run before keeping that clause; the rest is supported.
+
+### Open, not blocking
+- Round 12 finding 3 (the stream-less `AddLangevinNoise` calls at `oblivious_tree_structure_searcher.cpp:427,433`) remains a recommended, separate, unprefixed fix; round 14 deferred it pending a GPU reproducer.
+- Round 12 finding 5 (notes wording, "RMSE in all these tests") stands as recorded there.
+
+### Squash list (pushed messages; unchanged from round 12)
+- ddec40a3 Test Plan names `catboost/pytest/test.py`; the tests are in `catboost/python-package/ut/medium/test.py`.
+- 5e8b7046 and ddec40a3 Test Plans run `python first_fit_probe.py`, which exists in no repository; inline it or point at the pytest ids.
+- 5e8b7046 body: add that Windows CPU `randomized_search` sampling also changes (to Linux's sequence).
+- The three 20501163 message items from round 11.
