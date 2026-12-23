@@ -1942,3 +1942,79 @@ def pytest_runtest_protocol(item, nextitem):
     cur[:] = ["between tests", time.time()]
 def pytest_sessionfinish(session): w("finish")
 ```
+
+## Validation 2026-12-23 (linux-gfx942, validator, fleet job mi300b-20261222-182305)
+
+Requested by Jeff Daily: validate `a5efc2d5` (review-passed; porter rounds 4 to 7 since this platform last ran) on gfx942 with the recipe of "Validation 2026-12-22 (linux-gfx942)". Two MI300X (dispatcher pin `HIP_VISIBLE_DEVICES=3,4`, kept), `ulimit -c 0`, a timeout around every GPU run, one GPU suite at a time. The fork tree is a fresh clone, clean at the end, and nothing was pushed to it.
+
+**Verdict: `completed` at `a5efc2d547cc4345c8b0bcf6fd9347a0be28c889`.** The link query reports XGMI (type 4) in both directions, symmetric memory is chosen automatically every time, and both GPU cases of `test_halo_scatter_symm_mem_equivalence_1d` PASSED in all 5 runs that contain them. The union-find failure of the last validation is gone. Every remaining failure is in a class recorded before, and none is the port's.
+
+**`GPU_PINNED_MIN_XFER_SIZE=100000` was exported for every GPU process, at Jeff's request.** This host's driver has the KFD SVM copy race (claude-shared plan `rocm-mi300x-host-copy-partial-write.md`): a GPU-to-host copy over 64 KiB can lose part of its data. The variable makes the runtime use its staging buffer. The earlier validation did not set it. No result here differs in a way that points to that race.
+
+### Environment
+
+- Real copy (`cp -a`, no hard links) of the round 7 job's venv into `$FLEET_VENV`. Its `__pycache__` were deleted, the text files naming that job rewritten, and its `torch_scatter` and `torch_sparse` (binaries with the old path in them) removed and rebuilt. Afterwards no file or symlink in the venv names another job.
+- torch `2.13.0+rocm10.2.0`, torchvision `0.28.0+rocm10.2.0`, triton `3.9.0+git0a6e13e6.rocm10.2.0`, Warp `1.17.0+rocm10.2.amd0` (wheel sha256 checked), ROCm 10.2.0, numpy 2.4.6, pytest 9.2.0; editable install with `mesh-extras,model-extras,datapipes-extras,uq-extras,sym` and group `dev`.
+- Optional backends built here from the sources and flags of the 2026-12-22 validation, all at once: TransformerEngine 731 s, CuPy 231 s, apex 125 s, torch_scatter 500 s, torch_sparse 642 s (with the `warp_mask_t` patch), torch_cluster 1040 s, earth2grid 66 s. hipMM and hipRAFT from AMD's index.
+- `$FLEET_VENV/cpuref`: PyPI `torch 2.13.0+cpu` (MKL), `warp-lang 1.17.0`.
+- Settings: `OPENBLAS_NUM_THREADS=8`, `NVTE_FUSED_ATTN_CK=0 NVTE_FUSED_ATTN_AOTRITON=0`, `PHYSICSNEMO_HALO_BACKEND` unset, one Inductor cache per rank for the torchrun suites. **New against the earlier recipe:** `OMP_NUM_THREADS=24` for the full run and everything after it (8 workers on 192 cores). It was not set for the dynamic shard, the halo file and the first static run.
+- **`pylibraft` breaks TransformerEngine in the same process.** With hipRAFT's `pylibraft` imported, every `te.Linear` backward fails with `HIPBLASLT Error: 3`; with any of the other backends imported it works, and so does TransformerEngine alone (12 of 12 dtype, size and layer cases). hipRAFT's wheel is built for ROCm 10.0. physicsnemo never imports `pylibraft`, and it cannot load in the suites, which do not set the `LD_LIBRARY_PATH` it needs. Cause not investigated.
+
+### Halo transport
+
+`probe.py` (porter round 7), 3 runs: `link 0->1 type 4`, `link 1->0 type 4`, both ranks `symm_mem` in 0.11 to 0.53 s after the rendezvous and the probe, no warning; the environment override gives `symm_mem` and `funcol` as asked. In the 3 halo-file and 2 static runs all 68 automatic choices per run were `symm_mem`.
+
+### Results against the earlier gfx942 validation
+
+| suite | `1e3ac3c3` (2026-12-22) | `a5efc2d5` | difference |
+|---|---|---|---|
+| full `test/`, five capture files left out | 27736 passed, 41 failed, 3862 skipped, 47 xfailed | 27738 passed, 44 failed, 3862 skipped, 47 xfailed | 5 new tests (4 gloo, 1 fresh process), all pass; union-find fixed; 4 more tests that fail only under xdist (below) |
+| those failures, serially | 37 failed, 4 passed | 35 failed, 9 passed | union-find fixed; `second_stream ...not_marked` passes this time |
+| capture files, `TORCH_BLAS_PREFER_HIPBLASLT=0` | 91 passed, 14 skipped | 91 passed, 14 skipped | none |
+| `test_fno.py` with hipBLASLt, `--timeout=120 --timeout-method=thread` | hangs in backward under capture | the same | none (deferral `therock-torch-213-graph-capture-backward-hang`) |
+| static shard | 1073 passed, 235 xfailed, 4 failed | the same, 2 runs (3:08, 2:30) | none; `test_knn_1dmesh` x4 (deferral `physicsnemo-sharded-knn-unregistered-op`) |
+| dynamic shard | 36 passed, 0 failed | 36 passed, 0 failed (17:21) | none in counts; slower because of my own CPU run (below) |
+| halo file, 3 runs | 6 passed (round 2) | 6 passed, 6 skipped (all "Skip tests on cpu") | none |
+| gloo file, GPUs hidden | 13 passed (round 5) | 17 passed | the 4 tests of round 7 |
+| `test/mesh`, shuffled, seeds 1 and 2 | 8203 passed, 52 skipped (round 4, one GPU) | 8206 passed, 50 skipped, 0 failed, both | the fresh-process test, and 2 fewer skips; the 2026-12-22 full run on two GPUs also had 50 |
+| `test/experimental/models/isla`, shuffled, seed 1 | 1583 to 1585 passed, 17 to 19 failed, 497 skipped, 1 xfailed (round 4) | 1583 passed, 19 failed, 497 skipped, 1 xfailed | none; 13 goldens, 2 softmax, `smooth_direction[fp32]`, 3 stream-timing |
+| `test_isla_second_stream.py test_isla_query_shared.py` serially, 3 runs | 56 passed, 1 skipped (round 4) | the same, each run | none |
+| earth2grid-marked tests | 176 passed, 3 skipped | the same | none |
+| `make doctest` | 432 passed, 32 skipped | the same | none |
+| `examples/minimal` | 29 of 30 | 29 of 30 | none; `geometry_validation.py` needs the DrivAerML dataset. `generate_regular_data.py` ran with `-n 8`, not the README's 100 |
+
+New since the last validation:
+- `test/mesh/spatial/test_cluster_tree.py -k fresh_process`: 1 passed. `test/core/test_function_spec.py`: 24 passed.
+- Union-find: the contended input, 20 calls in one process with no early `wp.init()`: 20 of 20 right. `test_contended_pairs_on_cuda_match_the_torch_loop` alone in 3 fresh processes: passed each time.
+- The fp16 and bf16 GELU tests (`test_fused_basis_gelu_tables_are_pytorchs_gelu_on_every_input`, `test_fused_basis_kernels_read_pytorchs_gelu_on_every_input`): 4 passed.
+- No test ran over 40 s without progress in either static run (stall logger of the round 7 review).
+
+Full run by directory (pass / fail / skip / xfail): active_learning 102/0/0/0, core 175/0/5/0, datapipes 1024/0/124/0, diffusion 7283/0/232/38, distributed 181/4/66/0, domain_parallel 51/0/2424/0, experimental 5607/29/536/1, mesh 8206/0/50/0, metrics 299/1/5/0, models 1540/9/131/8, nn 2015/0/144/0, optim 153/0/32/0, sym 15/0/0/0, utils 1087/1/107/0, other 0/0/6/0.
+
+The 44 failures:
+- **35 fail serially too, all recorded before:** TheRock torch 2.13 CPU BLAS, 23 (`test_isla_goldens` 13, `test_wigner` float64 10); port 12345 held on this host, 5 (`test_manager` x4, `test_means_var`); PyTorch float64 softmax, 2 (`test_tree_read_cuda_matches_cpu_float64`, pytorch#208337); hipBLASLt `BGRADB`, 4 (flare, geotransolver, transolver, GraphCast TransformerEngine tests); `test_isla_smooth_direction[fp32]`, 1 (open, needs an NVIDIA comparison).
+- **9 pass serially:** 5 `checkpoint` tests that write `checkpoint.mdlus` in the shared cwd, 3 ISLA stream-timing tests, `test_device_time_times_the_stream_between_calls`. The earlier run had 5 failures of these kinds.
+- CPU BLAS control, goldens and Wigner files with GPUs hidden: ROCm wheel 10 failed, 505 passed; MKL wheel 515 passed. Same as before.
+
+### CUDA no-regression and CPU
+
+`cuda-not-validated: no compiled code, so there is no nvcc build; no NVIDIA host used`. CPU A/B of the port's changed test files plus `test/models/diffusion` and `test/datapipes/healda` under the MKL wheel, GPUs hidden: base `c3410844` 855 passed, 7 failed; head 860 passed, 6 failed. I ran both trees at once, so their gloo tests collided on fixed ports (`EADDRINUSE`, 5 failures in each tree) and `test_unet_checkpoint[cpu]` hit the shared-cwd class in each. Rerun one tree at a time, all of those pass (gloo: base 13, head 17). The base's one other failure is `test_mesh_datapipe` without DALI, which the port turns into a skip. No CPU regression.
+
+### Content checks
+
+- `jargon.py --port physicsnemo` clean; `audit-commits` and `audit-clean` OK.
+- README "AMD GPUs (ROCm)": its three commands, taken from the file, installed in a fresh venv, and `pip install .` from a checkout kept torch, torchvision, triton and Warp at the ROCm builds. Install only; no GPU run in that venv this time.
+
+### Mistakes in this run, and what they affected
+
+- The first dynamic run gave 17 passed because `torch_scatter` and `torch_sparse` were not rebuilt yet, so tests skipped. It was discarded and the whole shard rerun: 36 passed.
+- The first CPU A/B had no OpenMP cap and put about 7300 threads on this shared host for up to 25 minutes (load average over 3000). Other jobs on the host may have been slowed between about 02:35 and 02:57 UTC. It was stopped and rerun with 4 threads per worker.
+- A full run started while the dynamic shard was still running, for 26 s. It was stopped and started again after the shard ended.
+
+### Questions for Jeff
+
+1. **Run the NVIDIA comparison for `test_isla_smooth_direction[fp32]` now?** It failed again in all three runs here (2.825e-6, the value round 2 measured, against bounds of 2.67e-6 to 2.71e-6), and it is the one failure with no settled cause: the fused kernel's `frame_assign` gradient exceeds a bound that depends on the reference kernel's run-to-run error. Round 2 and its review asked for the comparison, and the review wants it settled before `pr-ready`. Recommendation: yes, one short H100 job on the Slurm cluster running that test six times. If CUDA is also near or over the bound, it is upstream's tolerance; if CUDA is well under it, we look at ROCm's float32 `exp` and `log` in that kernel.
+
+## Lesson for moat-porting: cap OpenMP threads when pytest runs under xdist
+
+Each xdist worker that imports torch starts one OpenMP thread per core, so `-n 8` on a 192-core host can run over 1500 threads, and two 16-worker CPU runs reached 7300 threads and a load average above 3000. `OPENBLAS_NUM_THREADS` does not limit this: PyPI's CPU torch uses MKL and OpenMP. Set `OMP_NUM_THREADS` to cores divided by workers. Under that cap a CPU comparison that had not finished in 9 minutes took 5:35 (with half the workers), and physicsnemo's full GPU run took 15:42, against 53:39 a day earlier without the cap; host load differed between those two days, so the cap is not the only cause. Also run two checkouts of one project in turn when its tests use fixed ports. (physicsnemo)
