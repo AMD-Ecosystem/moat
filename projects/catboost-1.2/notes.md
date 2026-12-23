@@ -2012,3 +2012,7 @@ Checked, no finding:
 - 5e8b7046 and ddec40a3 Test Plans run `python first_fit_probe.py ...`, a script that exists in no repository (the porter's copy is `first_probe.py` in a scratch directory). Either inline the probe (a short Python block) or point at the pytest ids that cover it.
 - 5e8b7046 body: add that on Windows the CPU `randomized_search` sampling also changes (to Linux's sequence), since the body only describes GPU effects.
 - Carried from round 11: the three 20501163 message items.
+
+## Porting 2026-12-22, round 14 (push of the round 13 fix)
+
+The round 13 fix d2a07203 was re-committed with the Test Plan path corrected to catboost/python-package/ut/medium (review round 12, finding 2); the tree is identical (`git rev-parse HEAD^{tree}` checked), so every round 13 result applies. Pushed as 25592f72 to release/1.2.10.amd0, head advanced, stage ported. Not done in this round: the Langevin stream race the review recommended (finding 3), which needs a reproducer on the GPU first; the finding 4 and 5 wording in the round 13 notes stands as the review wrote it.
