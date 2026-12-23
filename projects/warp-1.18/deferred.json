@@ -89,6 +89,19 @@
       "upstream_issue": null,
       "created_at": "2026-12-23T13:03:44Z",
       "decided": null
+    },
+    {
+      "id": "rocm-gfx1201-vmem-handle-create-false-oom",
+      "kind": "rocm-bug-report",
+      "component": "hip",
+      "summary": "ROCm 10.2.0, RX 9070 XT (gfx1201), amdgpu 6.12.12: hipMallocAsync intermittently returns hipErrorOutOfMemory on a nearly empty card. hsa_amd_vmem_handle_create fails with status 4104 for a 128 MiB block while HIP reports 15.6 GB of 17.1 GB free. Seen in 4 of 15 starts of the Warp suite with two worker processes, at be309f82 and e52e8c16. Differs from rocm-systems#17242, which needs a full card. No reproducer without Warp yet; not tried on newer ROCm.",
+      "refs": [
+        "notes.md: Validation 2026-12-23 (linux-gfx1201, validator), e52e8c16"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-23T18:32:07Z",
+      "decided": null
     }
   ]
 }

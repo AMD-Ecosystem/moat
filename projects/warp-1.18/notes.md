@@ -4716,3 +4716,53 @@ Nothing from these three stopped runs is counted. `test_disable_hashing_cpu` pas
 
 ### Question for jeff (not blocking)
 Should the radix-sort failures be chased before the release, for example with repeated full suites on both cards of this host, 1.17.0 against 1.18, as was done on gfx942 for the copies? They are wrong results from a plain sort under load, now on gfx1100 too. I recorded the platform by the plan's rerun rule. No deferral was registered.
+## Validation 2026-12-23 (linux-gfx1201, validator), e52e8c16
+
+Requested by jeff Daily (away until 2027-01-04): revalidate `e52e8c16fc25dbf1348823e1792c98b4789a32ca` (`release/1.18.0.amd0`) on gfx1201 after the test-only delta `be309f82..e52e8c16`; full run, no carry-forward. Fleet job `gfx1201-20261223-091625-warp118-reval-gfx1201-prompt`, dispatcher pin `HIP_VISIBLE_DEVICES=0` kept (one card), no lock. Runs went through `agent_space/run.sh` as in "Validation 2026-12-23 (linux-gfx1201, validator), be309f82" (installed wheel, `ulimit -c 0`, `timeout -k 60`, fresh `WARP_CACHE_PATH`, cwd outside the tree).
+
+**Verdict: pass, with an intermittent ROCm allocation failure that also occurs at `be309f82`.** One full default suite at `--maxjobs 2` is clean (**Ran 9461, OK (skipped=149)**) and every test has the same status as at `be309f82`. It was the third attempt: the first two hit a false out-of-memory from `hipMallocAsync` about 75 s in and were stopped. The failure is below Warp (see "The intermittent failure").
+
+### Host, environment and build
+- AMD Radeon RX 9070 XT (gfx1201, wave32, 16 GiB), HIP 0 = `e3:00.0` = amd-smi GPU 1; ROCm 10.2.0 / HIP runtime 7.17, amdgpu 6.12.12, kernel 6.11.0-21. The host was rebooted at 16:23 UTC, after the `be309f82` validation; both cards read 519 MB `USED_VRAM` at the start and this one again at the end.
+- Startup check: 30 of 30 fresh `hipGetDeviceCount` processes exit 0. Job venv built with the same commands as the `be309f82` section; `pip list` and `libamdhip64.so.7` are identical to that job's.
+- Fresh clone at `e52e8c16`, push URL `DISABLED`, `git lfs fsck` OK, `protect-fork`. Build and wheel commands as in the `be309f82` section: "Warp build succeeded", 40 warnings. Wheel sha256 `515349f8e17864d36535b0c4f33006cc20f90fa9c92a2e8b8610d9217b4ac108` (gfx1201 only, a test wheel).
+- Against the `be309f82` wheel, only `test_hip_alloc_cache.py`, `RECORD` and `warp.so` differ. In `warp.so` only the build id, the compressed `.hip_fatbin`, `.eh_frame_hdr` and `.note.stapsdt` differ; the other sections, host `.text` included, are byte-identical. The device code was not compared (`codeobj_diff.py`: indeterminate).
+
+### Results (installed wheel, HIP 0, `python -m warp.tests -s autodetect ...`)
+| run | result |
+|---|---|
+| `-p "test_tile*.py" --maxjobs 2` (beside the next two rows) | Ran 1021 in 258.5 s, **OK (skipped=17)**, 0 error lines |
+| `--warp-debug --maxjobs 2`, the 32 tile files other than `test_tile_struct.py` | Ran 992 in 337.7 s, **OK (skipped=17)**, 0 error lines |
+| `test_tile_struct.py` in debug mode without `test_tile_struct_constructor_assign_stack_cpu` | **Ran 28, OK**, 0 error lines |
+| full suite `--maxjobs 2`, attempts 1 and 2 | **stopped by me** after the false out-of-memory, below |
+| full suite `--maxjobs 2`, attempt 3, `AMD_LOG_LEVEL=1` | Ran 9461 in 2597.5 s, **OK (skipped=149)**, the 13 expected error lines (7 x 906, 3 x 719, 2 x 1, 1 x 2 `alloc_cache_alloc`) |
+
+- Per test (junit compared): the tile runs and the full suite have the same ids and the same status for every test as at `be309f82`. `USED_VRAM` peaked at 16270 of 16304 MB, late in the run.
+- The delta: `test_peer_access` skips in the parent here (one card), so this run does not exercise its new child process.
+- `test_texture_sample_rejects_32bit_int_cuda_0`: passed in the suite and 3 of 3 alone.
+- The 4 "Insufficient free memory" skips: `test_copy_large_stride_{cpu_cuda0,cuda0_cpu,cuda0_cuda0}` and `test_fill_large_cuda_0` are each OK alone.
+- `segsort_many.py`, int and float, the same five sizes: 0 wrong elements in all 10 rows.
+
+### The intermittent failure: `hipMallocAsync` reports out of memory on a nearly empty card
+- Attempts 1 and 2 both failed at `TestDeterministicCounter.test_counter_phase0_suppresses_strided_gap_view_cuda_0`: `error 2: out of memory (wp_alloc_device_async, warp.cu:1197)`. `test_counter_reproducibility_cuda_0` then logged `2: out of memory (check_kernel_launch)`, its kernel faulted (`HSA_STATUS_ERROR_MEMORY_FAULT`, error 700), and the GPU tests after it in that worker failed as a consequence. `USED_VRAM` was at most 4.5 GB.
+- **Not caused by the delta.** Starts of the full suite that got past this point or failed: `e52e8c16` 3 failures in 10, `be309f82` 1 in 5 (this morning's clean suite included). The `be309f82` failure, in `test_async`, was the same allocation error without the fault. These counts are too small to say the rates differ or are equal.
+- **What HIP says** (`AMD_LOG_LEVEL=1`, one failing start at `e52e8c16`): `Failed hsa_amd_vmem_handle_create! Failed with hsa status: 4104`, `vmheap.cpp: Failed to allocate physical memory 134217728`, then `Allocation failed : Device memory : required : 4000000 | free :15607005184 | total :17095983104`. Eight such failures in 56 ms, with `USED_VRAM` at 1.6 GB (sampled ten times a second). Failures hit both workers' kinds of test: `test_async` and the deterministic counter.
+- **Not the ruling's case.** ROCm/rocm-systems#17242 and the 2026-12-22 ruling describe a card that is really full. Here the driver refuses a 128 MiB block with 15.6 GB free; only what follows a failed `hipMallocAsync` is alike. ROCm/rocm-systems#11693 is open on the same pool path and card but reports wrong data, not a refusal. The cause below HIP is not known.
+- **Earlier evidence to re-read:** full suite 1 of "Phase 3 check (linux-gfx1201), 67342f9f" failed at the same two tests with the same lines and was put down to a full card. VRAM was not sampled in that run, so it may have been this.
+- Alone it does not reproduce: the two counter tests 3 of 3 OK, the file 3 of 3, the deterministic files once, those with `test_async` once, and those with all `tests/cuda` files once per wheel.
+- Not tried: `DEBUG_HIP_MEM_POOL_VMHEAP=0` (the workaround #11693 names), another ROCm version, or a reproducer without Warp. Registered as deferral `rocm-gfx1201-vmem-handle-create-false-oom`.
+
+### Not run
+Two-GPU session and two-GPU full suite (the job is pinned to one card), so `test_peer_access`'s fix has no gfx1201 evidence; gfx942 and gfx1100 have it. GL interop under GLX.
+
+### Gates and content
+- CUDA gate: no file nvcc compiles changed since `be309f82`, where it is recorded (session 10); not repeated.
+- `jargon.py --port warp-1.18` clean; `surface.py check` fully accounted for; the ROCm build is documented in `docs/user_guide/installation.rst`. Fork clone clean at `e52e8c16`, nothing pushed to the fork.
+
+### For validators (added)
+- linux-gfx1201: `out of memory (wp_alloc_device_async, warp.cu:1197)` early in the suite with little VRAM in use is the failure above. It spoils its worker, so stop and rerun the suite; run with `AMD_LOG_LEVEL=1` and sample VRAM to tell it from a full card.
+
+### For jeff
+1. I recorded this platform `completed` on one clean full suite out of three attempts, because the failure also occurs at `be309f82` and comes from below HIP. Do you accept that, or should the release wait for the ROCm cause?
+2. Should the false out-of-memory become a ROCm bug report? It first needs a reproducer without Warp and a run on newer ROCm.
+3. A user on this card could meet the same failure. Is a release-note caveat wanted?

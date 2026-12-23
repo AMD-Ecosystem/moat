@@ -8,21 +8,21 @@
   "ext_type": "python-build-nvrtc",
   "stage": "review-passed",
   "adopted_at": "2026-12-17T18:58:32Z",
-  "updated_at": "2026-12-23T18:09:53Z",
+  "updated_at": "2026-12-23T18:32:08Z",
   "head_sha": "e52e8c16fc25dbf1348823e1792c98b4789a32ca",
   "depends_on": [
     "warp-1.17"
   ],
   "waivers": {},
   "platforms": {
-    "linux-gfx942": {
+    "windows-gfx1151": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "e52e8c16fc25dbf1348823e1792c98b4789a32ca",
+      "validated_sha": null,
       "failed_sha": null,
-      "started_at": "2026-12-17T19:13:07Z",
-      "completed_at": "2026-12-23T17:50:33Z",
-      "updated_at": "2026-12-23T17:50:33Z",
+      "started_at": "2026-12-23T10:31:39Z",
+      "completed_at": null,
+      "updated_at": "2026-12-23T12:24:51Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -36,8 +36,31 @@
         "first_session_at": null,
         "last_session_at": null
       },
-      "last_agent": "reviewer",
+      "last_agent": "planner"
+    },
+    "linux-gfx1201": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "e52e8c16fc25dbf1348823e1792c98b4789a32ca",
+      "failed_sha": null,
+      "started_at": null,
+      "completed_at": "2026-12-23T18:32:08Z",
+      "updated_at": "2026-12-23T18:32:08Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
       "state": "completed",
+      "last_agent": "validator",
       "validated_prior": [
         "be309f82c72ee5ee18ff7337397c6ff4f03783bc"
       ]
@@ -69,14 +92,14 @@
         "be309f82c72ee5ee18ff7337397c6ff4f03783bc"
       ]
     },
-    "windows-gfx1151": {
+    "linux-gfx942": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": null,
+      "validated_sha": "e52e8c16fc25dbf1348823e1792c98b4789a32ca",
       "failed_sha": null,
-      "started_at": "2026-12-23T10:31:39Z",
-      "completed_at": null,
-      "updated_at": "2026-12-23T12:24:51Z",
+      "started_at": "2026-12-17T19:13:07Z",
+      "completed_at": "2026-12-23T17:50:33Z",
+      "updated_at": "2026-12-23T17:50:33Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -90,7 +113,11 @@
         "first_session_at": null,
         "last_session_at": null
       },
-      "last_agent": "planner"
+      "last_agent": "reviewer",
+      "state": "completed",
+      "validated_prior": [
+        "be309f82c72ee5ee18ff7337397c6ff4f03783bc"
+      ]
     },
     "linux-gfx1100": {
       "blocked": false,
@@ -118,29 +145,6 @@
       "validated_prior": [
         "be309f82c72ee5ee18ff7337397c6ff4f03783bc"
       ]
-    },
-    "linux-gfx1201": {
-      "blocked": false,
-      "blocked_reason": null,
-      "validated_sha": "be309f82c72ee5ee18ff7337397c6ff4f03783bc",
-      "failed_sha": null,
-      "started_at": null,
-      "completed_at": "2026-12-23T14:04:33Z",
-      "updated_at": "2026-12-23T14:04:33Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      },
-      "state": "completed"
     }
   },
   "delivery": {
