@@ -3802,3 +3802,66 @@ with wp.ScopedDevice("cuda:0"):
     wp.launch(check, n, [keys, values, wrong])
     print(f"segments={s} mode={mode} wrong={int(wrong.numpy()[0])} of {n} sort+check {time.time()-t:.2f}s offsets_last={o[s:].numpy()}", flush=True)
 ```
+
+## Validation 2026-12-23 (linux-gfx950, validator), be309f82
+
+Requested by jeff Daily (away until 2027-01-04). Fleet job `mi355-20261223-050540-warp118-val-gfx950-prompt`, one AMD Instinct MI355X (288 GiB, `gfx950:sramecc+:xnack-`), dispatcher pin `HIP_VISIBLE_DEVICES=0` kept; no KFD process on the host before the runs. No lock (validation). Every GPU run under `ulimit -c 0`, `timeout -k 30`, a fresh `WARP_CACHE_PATH` and a working directory outside the tree (`agent_space/run.sh`, under `utils/timeit.sh warp-1.18 test`).
+
+**Verdict: completed at `be309f82c72ee5ee18ff7337397c6ff4f03783bc`.** The full default suite, the tile tests in debug mode, the allocation-cache-off set, the CPU-only suite and the segmented-sort grid-limit probe all pass on the first run, with nothing rerun. The known intermittent `test_texture_sample_rejects_32bit_int_cuda_0` passed. No question for jeff from this run (the review's question on `rocprim-segmented-radix-sort-capture-grid-limit` stays open).
+
+### Environment and build
+- Job venv (Python 3.11.18). It already saw ROCm 10.2.0 through the links to the image's interpreter, so `pip install --extra-index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[devel,device-gfx950]==10.2.0" usd-core==26.11 nlopt==2.11.0` added only the last two; then `numpy==1.26.4`. `python -m rocm_sdk version` 10.2.0. `python -m rocm_sdk test` in the venv: 27 run, 15 failures, 14 of them console scripts (`amd-smi`, `hipcc`, ...) and 1 `hipconfig` script that a linked SDK does not put in the venv's `bin`; the same command with the image's own interpreter: 27, OK. No bearing on the build, which uses the SDK root.
+- Fresh clone `GIT_LFS_SKIP_SMUDGE=1 git clone --branch release/1.18.0.amd0 https://github.com/AMD-Ecosystem/warp projects/warp-1.18/src` at `be309f82`, `git lfs pull`, LFS `pre-push` moved to `pre-push.lfs-original`, `protect-fork warp-1.18`, push URL `DISABLED`.
+- Build (`utils/timeit.sh warp-1.18 compile`): `python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx950 -j 112 --no-rocm-rpath`, then `python -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64`; 50 s together, 40 `warning:` lines, all the known `hipError_t` `nodiscard` ones. `warp.so` sha256 `0a93def366dc86a293fce8c4bf12483df24d4e546b5552438f0a758b6d783083`.
+- Wheel `warp_lang-1.18.0+rocm10.2.amd0-py3-none-manylinux_2_28_x86_64.whl`, 37,210,227 bytes, 732 members, sha256 `63d94c0885520df20bdc7bd3dd6a5afafdc5545cab1eba826867a0caf6eca953` (a one-target gfx950 development wheel, **not a release file**; the 26-target release wheel still owes its own suite run). METADATA `Version: 1.18.0+rocm10.2.amd0`, `Requires-Dist: rocm<10.3,>=10.2`; `warp.so` RUNPATH `$ORIGIN` only; `warp.so.rocm` 10.2.0; no CUDA library member; no build path in any member.
+- **Every test below ran from that wheel**, installed with `pip install --no-deps` in the job venv or with `pip install --no-deps --target` into private copies, so that parts could run at the same time; `warp.so` is byte-identical in all of them. Banner: `Warp 1.18.0+rocm10.2.amd0`, `ROCm 10.2, HIP runtime 7.17`, mempool enabled.
+
+### Full default suite
+`python -m warp.tests -s autodetect --maxjobs <n> -p <pattern>`, run as seven parts at the same time on the one GPU, together with the CPU-only suite, instead of one command. The patterns were checked first by discovery: 9459 tests in the parts, 9459 in the whole suite.
+
+| part | maxjobs | result | error lines |
+|---|---|---|---|
+| `test_[a-c]*.py` | 6 | Ran 4050 in 181.8 s, OK (skipped=57) | 0 |
+| `test_[d-f]*.py` | 4 | Ran 621 in 370.2 s, OK (skipped=8) | 0 |
+| `test_[g-m]*.py` | 6 | Ran 1401 in 359.5 s, OK (skipped=40) | 5 |
+| `test_[n-s]*.py` | 4 | Ran 1107 in 95.5 s, OK (skipped=9) | 7 |
+| `test_ti*.py` (all tile files) | 8 | Ran 1021 in 216.3 s, OK (skipped=13) | 0 |
+| `test_t[!i]*.py` (textures included) | 4 | Ran 363 in 37.5 s, OK (skipped=9) | 1 |
+| `test_[u-z]*.py` | 6 | Ran 896 in 81.6 s, OK (skipped=13) | 0 |
+| **sum** | 38 | **9459, OK (skipped=149)** | **13** |
+| CPU-only suite (`HIP_VISIBLE_DEVICES=`) | 24 | Ran 4396 in 63.5 s, OK (skipped=653) | 0 |
+
+- "Phase 3 check (linux-gfx950), 5daf7903" had the same 9459 tests, 149 skips and 13 error lines on one GPU, with 6 failures; those segmented-sort cases pass now.
+- Error lines, the recorded set: 7 x 906, 3 x 719, 2 x `1: invalid argument`, 1 x `2: out of memory`.
+- Skips hold only recorded kinds of reason: "No suitable devices" 36, conditional graph nodes and pause/resume, JAX 10, MathDx 12, NVRTC, Matplotlib, torch, rmm, the one-GPU and peer/mempool gates, and the HIP capability gates. No skip names a shared-memory budget.
+
+### Tiles in debug mode
+Same runner with `--warp-debug`, in parallel parts; `test_tile_struct.py` through `run_except.py` without `test_tile_struct_constructor_assign_stack_cpu` (upstream CPU assertion, "For validators").
+
+| part | result |
+|---|---|
+| `test_tile.py` | 157 OK |
+| `test_tile_[a-m]*.py` | 460 OK (skipped=11) |
+| `test_tile_[n-r]*.py` | 91 OK (skipped=1) |
+| `test_tile_s[!t]*.py` | 130 OK (skipped=1) |
+| `test_tile_st[!r]*.py` | 58 OK |
+| `test_tile_struct.py`, one case left out | 28 OK |
+| `test_tile_[t-z]*.py` | 96 OK |
+| **sum** | **1020 run: 1007 pass, 13 skip**, 0 error lines; equal to the check at `5daf7903` |
+
+### Allocation cache off (`WARP_ENABLE_HIP_ALLOC_CACHE=0`)
+`test_utils` 115 OK (skipped=3); `test_hash_grid` 46 OK; `test_sparse` 66 OK; `test_deterministic*` 116 OK (skipped=2); `test_hip_alloc_cache` 13 OK (skipped=11); `test_graph` 46 OK (skipped=7); `test_linear_solvers` 53 OK (skipped=2); `test_core_library_binary` 4 OK (skipped=1). 0 error lines. The cache-on side is in the full suite.
+
+### Segmented sort above the grid limit (`03b2533f`)
+Session 10's `segsort_many.py` from the wheel: int keys at 1,048,576, 67,108,860, 67,108,861, 67,109,864 and 100,000,000 segments, float keys at 1,048,576, 67,108,861 and 100,000,000: 0 wrong elements in all 8, no error line.
+
+### Gates
+- Integrity: `git -C projects/warp-1.18/src status --porcelain` empty after the runs. `jargon.py --port warp-1.18`: clean. `surface.py check warp-1.18`: fully accounted for. The ROCm build is documented in `docs/user_guide/installation.rst` beside the CUDA build.
+- CUDA gate: already done at this head ("Porting session 10", section 3), so not repeated.
+
+### Not run
+- The two-GPU session: one GPU was pinned. The last gfx950 two-GPU evidence is "Forced p2p check (gfx950), 67342f9f"; `plan.md` asks for the two-GPU session on gfx942 and the wave32 hosts.
+- The release wheel, wave32, Windows and NVIDIA.
+
+### Surface
+No entry moved.
