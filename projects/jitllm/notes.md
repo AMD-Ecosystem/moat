@@ -5730,3 +5730,104 @@ The prompt and command of the earlier sections. Completes with coherent text: de
 
 1. **Do we stop using the LFM2 weights?** Their license does not cover a company of AMD's size, and earlier rounds used them on this and other hosts. Recommendation: yes, on all hosts, unless AMD obtains a license from Liquid AI. For this head, accept the LFM2 kernel tests as the coverage; do not hold the port for the whole-model runs.
 2. **Should the port update the launcher options that TornadoVM 8.3.1 ignores or deprecates?** Recommendation: no, leave them to upstream. They are upstream's lines, they affect every backend, and the generated text is unchanged.
+
+## TornadoVM 8.3.1 RCCL slowdown bisect (2026-12-22, linux-gfx942)
+
+Requested by Jeff Daily; answers question 2 of the option:nccl addendum above. Two MI300X, `HIP_VISIBLE_DEVICES=2,3` from the dispatcher (kept), `ulimit -c 0`, a timeout around every GPU run. No project state changed, nothing pushed to the fork, no upstream report drafted. Run 2026-12-23.
+
+**Result.** The slowdown is not in RCCL, a synchronization, a copy or a launch path. It is two costs on the Java side of TornadoVM 8.3.1:
+
+1. **A single JVM garbage collection, about 72 ms, once per process.** 8.3.1 loads more classes, and with the RCCL classes on top the JVM crosses its default metaspace threshold just as generation starts. One GPU stays just below the threshold, so only the RCCL split shows it.
+2. **About 0.17 ms per token, on one GPU and on the split alike**, from TornadoVM #1314 (merge a4cd6e9248): the check "is the profiler on?" became expensive, and it runs for every operation.
+
+**This corrects the addendum.** The loss is mostly not per token. The benchmark counts 85 tokens, 21 of them the prompt, in about 0.2 s, so 72 ms once looks like 0.85 ms per token. Generated tokens do not use RCCL at all: `NcclTransport.executeToken` hands them over through host memory, in all three jitllm revisions used here.
+
+### Where the time goes
+
+The addendum's command: Llama-3.2-1B Q8_0, 64 new tokens, `--no-batch-prefill` for one GPU, `--split-transport nccl` for the split. Median [range] of 5, one run at a time, configurations interleaved.
+
+| jitllm | TornadoVM | one GPU, tok/s | RCCL split, tok/s | RCCL split, ms in total |
+|---|---|---|---|---|
+| a9ce8676 | 8.3.0 | 449.5 [446-452] | 446.0 [445-448] | 190.6 |
+| a9ce8676 + 1f60963f | 8.3.1 | 419.8 [417-425] | 317.1 [298-422] | 268.1 |
+| 75feda8c | 8.3.1 | 415.6 [415-421] | 306.6 [305-313] | 277.3 |
+| 75feda8c, no GC (`-XX:MetaspaceSize=256m`) | 8.3.1 | | 413.6 [411-419] | 205.5 |
+| 75feda8c, profiler option read once | 8.3.1 | 454.1 [425-457] | | |
+| 75feda8c, both | 8.3.1 | | 444.1 [414-449] | 191.4 |
+
+- With both causes removed, 8.3.1 is back at 8.3.0's speed. Nothing is left to explain.
+- **The remaining 0.4 ms is not jitllm.** a9ce8676 does not compile against 8.3.1, so it was built with upstream's 1f60963f cherry-picked (local only). On the same TornadoVM the two sources differ by 2 ms in total on one GPU, and by less than 1 ms on the split without the GC.
+- The addendum's 0.55 ms and 0.4 ms were not two causes. How much of the GC falls inside the timer varies between runs, and the 1f60963f pair caught less of it.
+- **The one-GPU slowdown (450 to 416) is cause 2 only.** No one-GPU run had a GC.
+
+### Bisect
+
+12 HIP SDK builds, first-parent merges between the tags. Every point ran the same jitllm source (a9ce8676 + 1f60963f), 5 repeats, 64 tokens. All texts are identical (`93c4d251`). "Committed" is the peak metaspace of the RCCL run; the JVM collects at 21504K.
+
+| TornadoVM | one GPU, tok/s | RCCL split, tok/s | committed | runs with a GC |
+|---|---|---|---|---|
+| ed4c19d57a | 451.9 [449-454] | 443.9 [437-446] | 20992K | 0 |
+| b740ed9480 (#1433) | 446.9 [443-455] | 446.9 [432-452] | 20992K | 0 |
+| c039b2d5e8 | 450.1 [443-451] | 436.3 [432-453] | 20992K | 0 |
+| 04664b20ff (#1427) | 447.8 [446-457] | 445.2 [438-450] | 21056K | 0 |
+| a79cd0b7ff, **last good** | 452.9 [447-454] | 446.0 [429-451] | 20992K | 0 |
+| a4cd6e9248 (#1314), **first bad, both modes** | 421.5 [418-426] | 414.3 [413-421] | 21376K | 0 |
+| c75eee9e38 | 421.4 [418-428] | 416.1 [413-418] | 21504K | 1 |
+| 7c36599e68 (#1452) | 419.2 [417-430] | 415.0 [331-419] | 21568K | 5 |
+| 943fd36d79 | 420.1 [416-425] | 414.4 [312-418] | 21568K | 5 |
+| e4de93cb19 (#1465) | 417.5 [411-427] | 414.9 [318-420] | 21568K | 5 |
+| 7da74d7843 | 422.4 [411-424] | 413.5 [308-421] | 21568K | 5 |
+| 8ca7d0f2ef (#1474) | 420.6 [403-422] | 417.8 [319-419] | 21568K | 5 |
+
+- **The per-token cost has one clean step, #1314.**
+- **The GC has no single guilty commit.** It is a threshold that growth in loaded classes crosses. #1314 adds the largest step (about 380K). Which merge tips it over depends on the application: with upstream's 1f60963f, which loads slightly more, c75eee9e38 already collects in 3 of 3 runs at 126 to 128 tok/s. Between it and #1314 only #1446 (MathDx Tile) changes code this run could load.
+- From 7c36599e68 on, the GC ran every time but only 1 run in 5 was slow: it fires around the start of the timer, and near the threshold it is chance whether the timer catches it. On the 8.3.1 release with 75feda8c it was caught in 5 of 5.
+- Tested and cleared: #1433 (HIP graph wait; it needs `asyncLaunch`, which jitllm leaves off), #1427 (headerless arrays), #1452 (`-Dtornado.tc.divergence=off`: 232 ms against 227), and #1474 (loop strength reduction back on: 201 ms against 204, ranges overlap).
+
+### Evidence for cause 1, the GC
+
+- `-Xlog:gc*` on 1f60963f, 8.3.0: no collection. 8.3.1: `Pause Young (Concurrent Start) (Metadata GC Threshold)` of 42 to 69 ms, then Remark and Cleanup, about 7 ms.
+- **Not per token:** at 1, 16, 64 and 106 generated tokens the 1f60963f gap between 8.3.0 and 8.3.1 stays between about 50 and 100 ms (2 clean repeats).
+- **Suppressed on 8.3.1**, the split goes from 306.6 to 413.6 tok/s.
+- **Forced on unchanged 8.3.0** with `-XX:MetaspaceSize=21000k` or `21100k`, 1f60963f falls from 145 to 126 and 127 tok/s, which is 8.3.1's figure (128). One run each.
+
+### Evidence for cause 2, the profiler check
+
+- Code path: `ProfilerActivation.isEnabled()` -> `Option.get()` -> `OptionResolver.text()` -> `LayeredSource.layers()`. `tornado.profiler` is a `dynamic()` option, so every call resolves it again and rebuilds the list of option sources with a Java stream. In 8.3.0 the same check was one `System.getProperty`. The interpreter and the HIP launch code call it per operation. Within #1314: b93baad1bc moves the check to the options API, and cbc6a9d5e9 adds the stream.
+- **It does scale with tokens:** +4.7 ms over 22 steps, about +15 ms over 85.
+- **It survives warm-up:** `jitllm bench --tg 256`, 5 runs of 5: 599 tok/s at a79cd0b7ff, 568 at a4cd6e9248, +0.09 ms per token (5%).
+- **Removing it restores the speed.** Reading the option once (one class, through `--patch-module`; the SDK is untouched) gives 454 tok/s, and in `bench` 598 against 564 (2 runs each).
+- Java Flight Recorder: 4 of 9 TornadoVM samples are under this check at a4cd6e9248, 0 of 11 at a79cd0b7ff. Too few samples to prove it alone.
+
+### rocprofv3 at the boundaries
+
+`--hip-runtime-trace --kernel-trace --memory-copy-trace`, 64 tokens. Counts are the same for every HIP function, copy direction and kernel name:
+
+| pair | HIP calls | copies | kernels |
+|---|---|---|---|
+| one GPU, a79cd0b7ff / a4cd6e9248 | 19200 / 19200 | 184 / 184 | 19982 / 19982 |
+| RCCL split (1f60963f), a4cd6e9248 / 7c36599e68 | 208443 / 208443 | 277 / 277 | 34614 / 34614 |
+
+### What NVIDIA run would settle it
+
+Both causes are in code that all backends share, so I expect them with CUDA, but that is **not tested**. On two NVIDIA GPUs, with CUDA SDKs of 8.3.0 and 8.3.1 and jitllm 1f60963f built against each, 5 repeats:
+
+1. The command above for one GPU and `--split-transport nccl`, with `-Xlog:gc*`. If NCCL slows down, the log shows whether a "Metadata GC Threshold" pause is the reason. The CUDA backend loads other classes, so it may cross the threshold in other cases, for example on one GPU, or not at all.
+2. 8.3.1 again with `-XX:MetaspaceSize=256m`. If NCCL then matches one GPU, NCCL itself is not slower.
+3. `jitllm bench --tg 256` on one GPU for both SDKs. This alone settles cause 2, and one GPU is enough.
+
+### Limits
+
+- The size of the GC pause belongs to this host: a 20 GB heap and 243 GC threads. Other machines will see another figure.
+- Only Llama-3.2-1B was measured. No LFM2 weights were used.
+- 347 generation runs, all exit 0 with no `hipError`.
+
+### Toolchain
+
+Copied (`cp -a`) from job `mi300b-20261222-162029-rccl17-jitllm-prompt`, which was only read. No symlink, RUNPATH or text file in the copy or the 12 builds names another job; `libtornado-ck.so` and its build objects still hold old job names as inert strings. Each build: `TORNADO_CK_GPU_TARGETS=gfx942 make jdk21 BACKEND=hip`, its own tree and Maven repository, ROCm 10.2.0 from the image (read-only).
+
+### Questions for Jeff
+
+1. **Should jitllm's launcher set `-XX:MetaspaceSize=256m`?** It removes the 72 ms pause, and it is one JVM flag. It is not ROCm-specific, so it does not belong in the port. Recommendation: not in this PR; offer it to upstream separately once the NVIDIA run shows whether CUDA benefits.
+2. **Should the NVIDIA run above be scheduled?** Recommendation: yes. Start with step 3, which needs one GPU and is the clearer TornadoVM defect; add the NCCL steps when two NVIDIA GPUs are free.
+3. **Does this change the ruling asked for on the upstream PR (addendum question 1)?** Recommendation: no, do not hold the PR. The port causes none of it, RCCL is not slower, and most of the loss is paid once per process.
