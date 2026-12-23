@@ -8,7 +8,7 @@
   "ext_type": "cmake",
   "stage": "review-passed",
   "adopted_at": "2026-12-04T06:29:59Z",
-  "updated_at": "2026-12-23T01:19:33Z",
+  "updated_at": "2026-12-23T02:37:25Z",
   "head_sha": "25592f72a8a6d4a6d2564696edfdc142a6696c33",
   "depends_on": [],
   "waivers": {},
@@ -16,11 +16,11 @@
     "linux-gfx942": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "290fe125f34e9bfac3c9e964fabf7e37b6229ef0",
+      "validated_sha": "25592f72a8a6d4a6d2564696edfdc142a6696c33",
       "failed_sha": null,
       "started_at": "2026-12-04T07:20:04Z",
-      "completed_at": "2026-12-17T16:09:51Z",
-      "updated_at": "2026-12-17T16:09:51Z",
+      "completed_at": "2026-12-23T02:37:25Z",
+      "updated_at": "2026-12-23T02:37:25Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -37,20 +37,11 @@
       "last_agent": "reviewer",
       "state": "completed",
       "validated_prior": [
-        "21490ef6b1aaef855c4be12e302c5f44f87f58f6",
         "f0904defe41e0daf2dcf0258d3827fe73869254e",
         "c0502db042fd9ff63ca35ea4ae965cc7a94f06a4",
-        "cda1f138f6053d9cad69474a76ca8f8d2806bb27"
-      ],
-      "carry_forward": {
-        "from": "cda1f138f6053d9cad69474a76ca8f8d2806bb27",
-        "to": "290fe125f34e9bfac3c9e964fabf7e37b6229ef0",
-        "method": "binary-equiv",
-        "class": "mixed",
-        "detail": "gfx942 builds of cda1f138 and 290fe125 at one path: build.ninja, rules.ninja and CMakeCache identical, 4334/4351 objects identical (only __vcs_version__ stamps), lib_hnsw.so identical, codeobj_diff id",
-        "at": "2026-12-17T16:09:51Z",
-        "host_checked": true
-      }
+        "cda1f138f6053d9cad69474a76ca8f8d2806bb27",
+        "290fe125f34e9bfac3c9e964fabf7e37b6229ef0"
+      ]
     },
     "windows-gfx1151": {
       "blocked": false,

@@ -2085,3 +2085,55 @@ ninja -C $B -j 128 -k 0 _catboost _hnsw catboost <all 26 catboost-*-ut targets>
 - `pow` ambiguity: `dcg.cu(56)`, plus `score_calcers.cuh(55)` through `pointwise_scores.cu` and `compute_scores.cu`; the same three objects as at v1.2.10, with the same error text at both commits. The backport is still not on the line, so an unmodified CUDA 12.8 build of `_catboost` and `catboost` fails at both commits.
 
 Not covered: run-time behavior on NVIDIA hardware, including the effect of the added `WaitComplete` and stream argument; Windows CUDA; wheels. Scripts and logs are container-local, in the job's `w/scripts` and `w/logs`.
+## linux-gfx942 revalidation at 25592f72 (2026-12-23)
+
+Validator, linux-gfx942, AMD Instinct MI300X HF, ROCm 10.2.0 pip SDK, amdgpu 6.16.13, kernel 6.8.0-110. Head `25592f72a8a6d4a6d2564696edfdc142a6696c33`, fresh fork clone, no modified tracked file after the builds and tests; `jargon.py --port catboost-1.2`: clean. The job had no dispatcher GPU pin; all eight GPUs were idle and `HIP_VISIBLE_DEVICES=3` was used for every run (the card index of the 2026-12-22 baseline). One GPU process at a time (the unit suites and unset-`gpu_ram_part` fits reserve 95% of the card), `ulimit -c 0`. The release build ran on the CPU during the first unit suites.
+
+**Verdict: pass. No new failure, and no result differs from 290fe125 in any check that has a 290fe125 result.** The full unit suites were last run on gfx942 at 21490ef6 and carried forward to 290fe125 as binary-equivalent, so that run is the unit baseline.
+
+### Build (gfx942 only, both trees)
+- Dev tree: the "Development build and GPU tests" recipe plus `-DGPU_TARGETS=gfx942`, the seven `-ut` targets and `catboost/app/catboost`: 4752/4752, no error, about 4 min with conan and configure. conan 2.35.0, cython 3.0.12, openjdk 21.0.2 from conan.
+- Release tree, wheel and CLI archive: `ci/build_rocm_release.py configure`, `wheels`, `cli`, `check`, with its `rocm_targets()` overridden from a scratch wrapper to return `gfx942` (the script has no target option; the fork was not edited). Test artifacts for one target, NOT release artifacts, not uploaded: cp310 `manylinux_2_38` wheel 21684935 bytes, sha256 0f6a2407823197c9d30ca5d8f398d233f8d7b2908d18b11cae5173a9cc216137; archive sha256 0a25ba9d5c13807c16b11373daaef42503dc26324a940c2281e17164e73743b6 (built without `--extra-licenses`). `check --plat-name manylinux_2_38_x86_64`: OK for both.
+- The 25-target release build was not repeated at this head (scope: gfx942 only).
+
+### GPU unit suites (`--show-fails`, `LD_LIBRARY_PATH=<sdk>/lib`)
+| Suite | 25592f72 | Baseline | Time (baseline) |
+|---|---|---|---|
+| cuda_util-ut | ok: 48 | ok: 48 | 542 s (566) |
+| gpu_data-ut | ok: 20 | ok: 20 | 154 s (155) |
+| methods-ut | ok: 29, err: 1 | ok: 29, err: 1 | 1247 s (1348) |
+| cuda_lib-ut | ok: 68 | ok: 68 | 661 s (832) |
+| ctrs-ut | ok: 4 | ok: 4 | 69 s (62) |
+| targets-ut | ok: 11 | ok: 11 | 678 s (685) |
+| train_lib-ut | ok: 1 | ok: 1 | under 1 s (6) |
+
+The one error is the known `TAddingLangevinNoiseTest::LangevinTest` at `test_langevin.cpp:92`, the same assertion as before. TExactLeavesEstimation 15, PairwiseHistogram 4, PointwiseHistogram 4, PointwiseMultiStatHistogram 6, all ok.
+
+### Python GPU suite (installed cp310 wheel, whole file, one process, unmodified `gpu/conftest.py`)
+`7 failed, 375 passed, 688 skipped, 19 xfailed` (1089) in 841 s, the 290fe125 counts. Compared per id with the 290fe125 junit of 2026-12-22 (default arm): same 1089 ids, zero changed outcomes. The 7 are the documented ones: `test_shap_feature_multiclass_probability[GPU]` (the same 0.70300173296919788) and the six `numba.cuda` tests (`ModuleNotFoundError: numba`). `/proc/<pid>/maps`: `_catboost.so` and `libamdhip64.so.7` from the test venv.
+
+Same-seed ids, all from that run:
+| Test | Result |
+|---|---|
+| `test_training_and_prediction_equal_on_pandas_dense_and_sparse_input[GPU-Ordered-*]` | 12 passed, 2 xfailed (`cloudness_small`, upstream xfail) |
+| same, `[GPU-Plain-*]` | 14 passed |
+| `test_cv_fold_count_alias[GPU]` | passed |
+| `test_raw_predict_equals_to_model_predict[GPU]`, `test_pairs_generation_generated[GPU]` | passed |
+| `test_select_features_by_single_feature_tags[GPU-*]` | 6 passed |
+
+### Probes, new wheel against the 290fe125 wheel (sha256 53eebbda...) on the same card
+- One-tree probe: **both references hold**, learn RMSE 0.08381130726473116 and first split 39:0.007499675266444683 (eval 0.08554833258514957; GPU1 == GPU2; CPU 0.08380628604220984). `cb_border_probe.py` is not on this host, so it was rebuilt from its description in "One-tree border probe on windows-gfx1151"; it was first run on the 290fe125 wheel, where it gives the recorded values.
+- The same script then fits `random_strength=0`, `bootstrap_type='No'`, both, and the default again: 0.08376421224224267, 0.0838055114487478, 0.0837581588794411, 0.08381130726473116, the recorded values. Splits, leaf values and losses of all seven fits are equal between the two wheels.
+- `cb_selfeat_probe.py`, verbatim: every output (three selections, plain GPU and CPU fits, predictions, checks) equals the 290fe125 output saved on 2026-12-22.
+
+### e2e
+- CLI, dev build, the release script's `write_synthetic_data` set: two GPU runs bestTest 0.1530259094, `test_error.tsv` byte-identical (sha256 bc4c45b8...); CPU 0.1580308272. These are the values recorded for that data set at 21490ef6 (GPU gfx942 container archive; CPU gfx1201 dev build). The older numpy set (0.1337836914) was not used: its `gen.py` is no longer on this host.
+- CLI archive smoke, driver-free environment, `--reference-test-error` = the dev build's: OK, rc 0, both runs 0.1530259094, 28 `loaded archive` lines.
+- Wheel in the test venv, `python -I`: GPU best Logloss 0.17035122680664064 twice, identical predictions, acc 0.923; CPU 0.16640721754455606, acc 0.93; `import catboost.hnsw` OK. The 290fe125 wheel gives the same numbers.
+
+### CUDA gate
+Already recorded at this head in "CUDA compile check at 25592f72 (2026-12-23)". Not repeated here.
+
+The races fixed by ddec40a3 and 25592f72 were never observed on Linux gfx942, so these passes show no regression here; they are not evidence that the fixes work (that is the windows-gfx1151 evidence).
+
+Scratch (container-local): `~/fleet/jobs/mi300-20261222-171650-cb-val-942/cb/{bin,logs,out,artifacts}`.
