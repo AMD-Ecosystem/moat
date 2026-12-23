@@ -8670,3 +8670,123 @@ Both lanes' folds are rms 0.0000 A from their cold folds in every run, and the l
 - Documentation: README's ROCm paragraph is the build used here.
 - Telemetry: the first af2 gate was started from a script I stopped to run the other arms beside it; the gate itself ran to its end undisturbed, exit code in `stats.jsonl`.
 - Not run: the af2 and ef2 oracle arms (no data on this host), the af3 gate's served, served-seeds and batch arms (they start AlphaFold 3, which the weights rule excludes), ROCm 10.1, `--gpus=2`, timings.
+
+## Porter round 2026-12-23 (linux-gfx1201, Radeon RX 9070 XT 16 GB, wave32, porter; 3fb10e59 -> 0b86c1c7): this card's ef2 baseline file; af3 and ef2 gates pass; the card then lost 12 GB of VRAM to no process, so the af2 gate and the affinity noise runs are NOT done
+
+Porter (Claude Opus 5.6), fleet job, `HIP_VISIBLE_DEVICES=1`, which is c3:00.0 (amd-smi's GPU 0). **Every number in this section is from that card, a Radeon RX 9070 XT (linux-gfx1201), built and run with ROCm 10.2.0** (the image's TheRock wheels, hipcc HIP 7.17.26434, AMD clang 24 `bdc35841`). One GPU process at a time, `ulimit -c 0`, `timeout -s TERM -k 900`; no `kill -9`. Weights: the cached AF2 five, boltz2, intellifold2, opendde (v1), openbind0, ef2-fast-600m with esmc_600m; no AlphaFold 3 weights (`af3am-af3` absent), no `--accept-model-terms`, an explicit non-af3 model on every cf-af3 run.
+
+| asked | outcome |
+|---|---|
+| 1. ef2 baseline file | done: `0b86c1c7`, full ef2 gate exit 0 against it |
+| 2. affinity noise distribution | **not done**: one unperturbed run, taken after the card had lost memory; see section 3 |
+| 3. full check at the new head | af3 and ef2 gates pass; **af2 gate not run** |
+| 4. kernel log, health checks | kernel log not readable; health 50 of 50 before and 50 of 50 after, but the card ends with 3.8 GB free of 15.6 |
+
+### 1. The commit changes no source and no other card's file
+
+`0b86c1c74713a9b074806e06b87208bb4f1b3875` "[ROCm] cf-ef2 gate baseline for RX 9070 XT", one commit on top of `3fb10e59`, plain push:
+```
+$ git diff --stat 3fb10e59..0b86c1c7
+ ef2/gate-baseline.radeon-rx-9070-xt.json | 47 ++++++++++++++++++++++++++++++++
+ 1 file changed, 47 insertions(+)
+```
+No source, build file, gate, documentation or other baseline changes; `cpp` stays at `e81cee2d`. `ef2/gate.py` opens the file only where `gate_baseline.gpu()` reads `radeon-rx-9070-xt`, so nothing another card builds or reads has changed, and the validations of linux-gfx950, linux-gfx942 and linux-gfx90a at `3fb10e59` can be carried forward after the review.
+
+Made as the other cards' files were (25283b7, e1ce0be): the A100 file with `6mrr` re-recorded by the gate on this card.
+```
+bash build.sh                                                     # rc 0, 141 s, 0 error: lines, 552 warning: lines
+python3 -c "import gate_baseline; print(gate_baseline.gpu())"     # radeon-rx-9070-xt
+cp ef2/gate-baseline.json ef2/gate-baseline.radeon-rx-9070-xt.json
+python3 ef2/gate.py --write --only=6mrr --tmp=<dir>
+python3 ef2/gate.py --tmp=<dir>
+```
+md5 cf-af2 `65aa8320`, cf-af3 `3bfa18d1`, cf-ef2 `a5112b90`; the file `cf494f7e`.
+
+Table: ef2 folds on linux-gfx1201 (Radeon RX 9070 XT), ROCm 10.2.0, fresh build, before the file existed (CA RMSD A / pLDDT / pTM; ligand, nucleic and covalent terms equal in all three columns).
+
+| case | default | `--f32` | A100 | default within A100 | default within `--f32` |
+|---|---|---|---|---|---|
+| **6mrr** | 1.751 / 77.76 / 0.7321 | 1.748 / 77.74 / 0.7317 | 1.683 / 77.76 / 0.7333 | **no** (+0.068, 0.05 allowed) | yes (+0.003) |
+| 1qys | 0.998 / 85.07 / 0.9008 | 0.998 / 85.07 / 0.9009 | 0.998 / 85.19 / 0.9020 | yes | yes |
+| 5caj | 1.776 / 91.67 / 0.9456 | 1.773 / 91.67 / 0.9456 | 1.782 / 91.73 / 0.9460 | yes | yes |
+| 1brs-complex | 0.538 / 94.46 / 0.9661 | 0.538 / 94.46 / 0.9660 | 0.536 / 94.50 / 0.9662 | yes | yes |
+| 6mrr-gol-sep3 | 1.569 / 77.70 / 0.7418 | 1.568 / 77.73 / 0.7422 | 1.570 / 77.63 / 0.7412 | yes | yes |
+| dna-duplex | - / 57.31 / 0.1599 | - / 57.30 / 0.1599 | - / 57.30 / 0.1602 | yes | yes |
+| rna-hairpin | - / 61.30 / 0.0626 | - / 61.30 / 0.0625 | - / 61.31 / 0.0626 | yes | yes |
+| kras-sotorasib | - / 86.97 / 0.9350 | - / 86.97 / 0.9351 | - / 87.00 / 0.9352 | yes | yes |
+
+**Rows that differ from the A100 file beyond tolerance: `6mrr`, and no other.** It agrees with `--f32`, whose own fold misses the A100 number too. No row disagrees with `--f32`. In the file `6mrr` is 1.751 / 77.76 / 0.7321 and the other seven rows are the A100's.
+
+### 2. Gates, linux-gfx1201 (Radeon RX 9070 XT), ROCm 10.2.0
+
+| gate | baseline file | exit | result |
+|---|---|---:|---|
+| ef2, full, at `0b86c1c7` | this card's, new | **0** | 8 of 8; served 9, batched 8, samples, `--samples=3` served and batched ok, all rms 0.0000 A |
+| af3 `--only=boltz2,intellifold2,opendde,openbind0,defaults` | A100 | **0** | 6 of 6, `--defaults rows` ok; no process on the card before it |
+| af3 served and batch, the same four models | cold folds | 0 | 10 served, 6 batched, rms 0.0000 A, affinity identical |
+| **af2** | this card's | - | **not run at this head** |
+
+- All six af3 PDBs and all the ef2 PDBs, samples included, are byte-identical to the validator's at `3fb10e59` on this card. So these runs were on a card in the validator's state, before the loss described below.
+- The affinity case in the gate: 227 of 292 tokens, -0.1749 / 0.3214, binder margin 0.0009 of 0.01, PDB `61213059`: the validator's value again.
+- af2: the validator's full af2 pass at `3fb10e59` was on the same source. That is an argument for carrying it forward, not a run at this head.
+
+### 3. The card lost its memory, and the affinity case follows free memory
+
+Table: VRAM in use on c3:00.0 (`mem_info_vram_used`, amd-smi), linux-gfx1201, ROCm 10.2.0; idle card at each reading.
+
+| UTC | used | free for HIP | what had run |
+|---|---:|---:|---|
+| 04:45 | 587 MB | 15608 MiB | nothing yet |
+| 04:49 to 04:53 | not read | - | ef2 gate, af3 gate, af3 served and batch, all exit 0 |
+| 04:57 | 6872 MB | 9336 MiB | the first noise run and the diagnosis folds |
+| 04:58 | 12250 MB | 3832 MiB | a fold that ran out of memory (my shim, below) |
+| 05:01 | 12250 MB | 3832 MiB | trivial kernels only; it did not drain in 2.5 minutes |
+
+- **No process holds it.** `amd-smi process` is empty, and so is `/sys/class/kfd/kfd/proc`, except for my own health check in the instant after it ran. GTT in use also rose, 14 to 142 MiB. It is the 2026-12-21 state (15.1 GB held by nobody). The first loss followed no kill: the served arm's servers quit when asked, and nothing had been signalled.
+- **When it started** is inferred, not read: the batch arm's affinity fold (04:52:38) was still the clean card's result, and the first noise run, started at 04:53:03, was not.
+- **Two acts of mine came after that and may have added to it.** (a) At 04:53:48 I stopped my own driver script with TERM while a fold it had started was in flight; that fold was not signalled itself, but it lost its output pipe, and how it ended was not recorded. (b) The step from 6.9 to 12.3 GB came with my shim run, which told the fold that 6.3 GB more was free than was, so it ran out of memory and exited 1. Do not repeat that on a leaking card.
+
+**What this shows about the affinity case.** The same binary, input and command gave a different first fold once memory was short:
+
+Table: `boltz2-5caj-atp-affinity`, linux-gfx1201 (Radeon RX 9070 XT), ROCm 10.2.0, one binary, seed 42 except where named.
+
+| card | runs | tokens | log10 IC50 / binder | CA RMSD | PDB md5 | IC50 and binder within the gate |
+|---|---:|---|---|---:|---|---|
+| before the loss (15.6 GB free when last read, at 04:45) | 1 here (served and batched folds identical), 4 by the validator | 227 | -0.1749 / 0.3214 | 1.764 | `61213059` | yes, by 0.0009 |
+| memory short (9.3 GB free when read) | 6: the gate, the bare command, and four from a prepared input directory | 223 | -0.1421 / 0.3305 | 1.738 | `c4748721` | yes, on the baseline |
+| memory short, `--seed=1` | 1 | 231 | -0.3600 / 0.3104 | 1.810 | `6cd5850e` | no |
+
+- **Likely mechanism: the port's memory levers** (`roomFor`, `lever`, `af3/src/common.cuh`), which choose a whole form or its chunks by the free memory at that moment. When a preloaded shim (`agent_space/tools/memshim.cpp`) reported the missing 6.3 GB as free, the fold took the MSA attention whole and ran out ("scratch slot.4 (msaatt.gated) wants 1.15 GB"). So the whole form does not fit at 9.3 GB, and the folds that finished there took another path. That the path alone gives 223 tokens was not confirmed on a clean card.
+- This is upstream's design and is the same on CUDA. It is one more input that moves the near-tie, beside the library, the compiler and the seed.
+- **It is not the noise distribution that was asked for,** and gives no pass rate for the default or for `--f32`. The seed-1 row is a different fold, not a perturbation.
+
+**The noise experiment is ready to run; it needs a clean card, about 30 minutes, and no source change.** It uses the shipped binary: the gate case is featurised once, copy k has `batch.refPos`, `batch.profile` and `batch.deletionMean` scaled by `1 + 1e-6 N(0,1)` (seed k; about 11,150 of 30,368 values change), and the second pass featurises itself again from the recorded flags, so only the first fold sees the noise.
+```
+python3 noise.py prep <src> <dir> 33                  # CPU, 1 s
+python3 noise.py run <src> <dir> 33 default           # 33 fresh processes, 26 s each, a JSON line a run
+python3 noise.py run <src> <dir> 33 f32 --f32
+```
+`agent_space/tools/noise.py` in this job's directory (container-local). **Run 0 is the control: it must give 227 tokens and `61213059`. If it gives `c4748721`, the card is short of memory; stop.** Read `mem_info_vram_used` before and after every run.
+
+### 4. Host
+
+- Kernel log: **not readable** from the container (`dmesg`: Operation not permitted; no `/dev/kmsg`, no journal), so the lines for 2026-12-23 03:57 to 04:23 UTC and for this run (04:45 to 05:01 UTC) are not recorded.
+- `/proc/sys/kernel/tainted` 12928, `oops_count` 1, `warn_count` 1, at the start and at the end. So the previous job's oops was already there when this job began, and this run added none.
+- Trivial-kernel check (`hipMalloc`, a 64-thread kernel, `hipMemcpy`): 50 of 50 before, 50 of 50 after. **It does not see the lost memory unless its `free` figure is read.**
+- No reset was tried: `/sys/kernel/debug` is empty in the container, and on 2026-12-21 `amdgpu_gpu_recover` succeeded without returning the memory.
+
+### Not run, and closing checks
+
+- Not run: the af2 gate, the noise runs, the oracle arms (no `af2/data-*` or `ef2/data-*` here), `dev/test_trunk.py`, the af3-model cases (weights rule), CUDA compile (no nvcc here; nothing compiled changed).
+- `python3 utils/jargon.py --port colabfold-cuda`: clean. Title 42 characters. Integrity: no modified tracked file in the clone or in `cpp`.
+- No gate, tolerance or af3 baseline changed; no per-card af3 file written.
+- The first `git push` was refused by the fleet guard because it sat in a compound command it could not parse; the plain `git push origin moat-port` on its own was accepted.
+
+### Questions for a person (linux-gfx1201 porter)
+
+1. **Reboot or driver reload on this host?** Recommendation: yes, before any other job uses c3:00.0; it is the second time in three days, with an unread kernel oops in between. Please read the kernel log first. Then clear the block, and run the af2 gate, the af3 gate and the noise runs, in that order.
+2. **The affinity gate case.** Recommendation unchanged from the gfx942 porter's: a fixed first-fold structure for the affinity pass. It now also depends on how much memory is free. Upstream's gate, so your call.
+
+## Lesson for cuda-to-rocm: read free VRAM before and after every gate, because lost memory changes results before anything fails
+
+For `validation.md`. A program that sizes its work by free memory (whole or chunked forms) runs different kernels, with sums rounded in another order, when the card has less free. On an RX 9070 XT whose driver had lost 6 GB to no process, a fold that had been byte-identical over five runs settled elsewhere, exit 0, with no error, and a small health-check kernel still passed. It looked like nondeterminism or a harness bug. Record `mem_info_vram_used` (or `hipMemGetInfo`'s free figure) beside each result, and check it first when a deterministic result moves on an unchanged binary. `amd-smi process` in a container shows only that container's processes; `/sys/class/kfd/kfd/proc` lists the host's.

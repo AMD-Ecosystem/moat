@@ -6,9 +6,9 @@
   "fork_default_branch": "main",
   "priority": 0.0,
   "ext_type": "shell-nvcc",
-  "stage": "porting",
+  "stage": "delta-ported",
   "adopted_at": "2026-12-16T23:53:36Z",
-  "updated_at": "2026-12-23T04:52:26Z",
+  "updated_at": "2026-12-23T05:01:35Z",
   "head_sha": "0b86c1c74713a9b074806e06b87208bb4f1b3875",
   "depends_on": [],
   "waivers": {
@@ -200,13 +200,13 @@
       ]
     },
     "linux-gfx1201": {
-      "blocked": false,
-      "blocked_reason": null,
+      "blocked": true,
+      "blocked_reason": "Host, not a verdict on the code: at 0b86c1c7 (ROCm 10.2.0) the ef2 and af3 gates pass, then c3:00.0 lost 12 GB of VRAM to no process (3.8 GB free), as on 2026-12-21; it needs a reboot or driver reload. Still owed: the af2 gate and the affinity noise runs. See notes \"Porter round 2026-12-23 (linux-gfx1201\".",
       "validated_sha": "195aefeb251f36a9c396062994d6b344e68a92f4",
       "failed_sha": "3fb10e597c4b414ab7f9769ea288f7397ae75fbc",
       "started_at": "2026-12-17T08:43:46Z",
       "completed_at": "2026-12-17T16:46:14Z",
-      "updated_at": "2026-12-23T04:44:59Z",
+      "updated_at": "2026-12-23T05:01:35Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -256,14 +256,10 @@
     "at": "2026-12-17T00:10:50Z"
   },
   "porting_released": {
-    "arch": "linux-gfx950",
-    "since": "2026-12-23T03:24:49Z",
-    "at": "2026-12-23T03:52:25Z"
-  },
-  "reviewed_sha": "3fb10e597c4b414ab7f9769ea288f7397ae75fbc",
-  "porting": {
     "arch": "linux-gfx1201",
     "since": "2026-12-23T04:44:59Z",
-    "holder": "1846db08e118"
-  }
+    "at": "2026-12-23T05:01:35Z"
+  },
+  "reviewed_sha": "3fb10e597c4b414ab7f9769ea288f7397ae75fbc",
+  "porting": null
 }
