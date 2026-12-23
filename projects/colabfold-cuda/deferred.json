@@ -273,6 +273,19 @@
         "at": "2026-12-19T18:51:27Z",
         "note": "Ruling 2026-12-19 (GMNGeoffrey, in session): leave it. Common attention-kernel behaviour; fully masked rows essentially never occur in inference; don't slow the kernels for it (apples-to-apples comparison). Related hazard: -1e9 in f16 breaks a fully masked block, see AMDResearch/geometric-nn-ops commit 83c8b52 and issue #24."
       }
+    },
+    {
+      "id": "hip-pool-alloc-vs-stream-destroy-deadlock",
+      "kind": "rocm-bug-report",
+      "component": "clr",
+      "summary": "HIP runtime, ROCm 10.2.0 and 10.1.0 TheRock wheels, gfx950 (host runtime code): lock-order deadlock between hipMallocFromPoolAsync on one thread and hipStreamDestroy, hipFree or hipStreamSynchronize on another; gdb shows each thread waiting on a mutex inside libamdhip64. Seen in cf-af3 start-up (BLAS warm-up thread beside a pool allocation) in 1 to 4 percent of starts when rocBLAS runs its own kernels (ROCBLAS_USE_HIPBLASLT=0). A two-thread program with only these calls did not reproduce it; a small reproducer and a rerun on the newest ROCm are owed before any report.",
+      "refs": [
+        "projects/colabfold-cuda/notes.md, Review 2026-12-23 of 18f399fc..44edb02f, finding 1"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-23T02:31:07Z",
+      "decided": null
     }
   ]
 }

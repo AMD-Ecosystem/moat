@@ -9758,3 +9758,170 @@ The hipBLASLt log of the first run holds 2,425 products, all f16 (none e4m3, non
 ## Lesson for cuda-to-rocm: creating a hipBLASLt handle while another thread captures a graph exits the process
 
 Belongs in `faults-memory-streams.md`, with the synchronous-copy capture entry, and completes it. In a process that captures graphs on several threads, a lock around captures must cover, on HIP: synchronous copies and memsets and `hipDeviceSynchronize` (they invalidate the other thread's capture), `hipFreeAsync` (refused on the calling thread, the capture survives), and the creation of BLAS handles: `hipblasLtCreate`, and `hipblasCreate` where rocBLAS may route to hipBLASLt, copy on the legacy stream, and the library itself prints error 906 ("operation would make the legacy stream depend on a capturing blocking stream") and calls exit, so no status reaches the caller. Handles made lazily at a thread's first GEMM are the exposed ones. Find the list by probing, not from failures seen: take the binary's imported symbols (`nm -D --undefined-only`), call each on one thread while another holds a capture, and give each hipBLAS call a process of its own, since only first use shows it. Then repeat the threaded test under `taskset` on one core: here it failed 24 of 24 there and 0 of 30 on two cores. (colabfold-cuda, ROCm 10.2.0, gfx942)
+
+## Review 2026-12-23 (linux-gfx950, MI355X, reviewer; pr-review skill, local-branch mode; delta 18f399fc..44edb02f, second review of the capture lock, first review of the cf-af3 compile flag, the gfx942 GEMM pin and the MI300X af2 baseline): CHANGES REQUESTED, the pin makes cf-af3 stall at start-up, and the baseline commit rewrote eleven rows that did not miss
+
+Reviewer (Claude Opus 5.6), fleet job on an MI355X host, GPU 4 pinned by the dispatcher (GPU 5 used as well for the `--gpus=2` runs only, no process on it before or after). ROCm 10.2.0 for every number below unless a row says otherwise (the image's TheRock wheels, hipcc HIP 7.17.26434, AMD clang 24 `bdc35841`); nvcc 12.8.93. GPU commands under `ulimit -c 0` and `timeout -s TERM` with a long `-k` or a TERM from the driver script; stalled processes were ended with TERM, none with KILL. Weights: the cached AF2 five, boltz2, intellifold2, openbind0, opendde (v1), ef2-fast-600m with esmc_600m; no AlphaFold 3 weights, no `--accept-model-terms`, an explicit non-af3 `--model=` on every cf-af3 run. Commits f3f7037e and e281ecfc were reviewed in the previous section; this one covers the four on top.
+
+| commit | verdict |
+|---|---|
+| `d68b400` async frees and BLAS handles under the capture lock | passes; it closes the previous finding |
+| `22925e7` cf-af3 with `-ffp-contract=on` | passes |
+| `8702fd4` GEMM pin on gfx942 | **finding 1**: right in itself, but it exposes a HIP deadlock in cf-af3's start-up |
+| `44edb02` MI300X af2 baseline | **finding 2**: one row may change, twelve did |
+
+### Finding 1 (blocking): with the pin, cf-af3 deadlocks at start-up in about 3% of processes
+
+`hip/cuda_to_hip.h:298-303` (the pin) together with `af3/src/af3.cu:285-311` (the BLAS warm-up thread beside `warmSegmentHalf(0)` on line 309).
+
+- **What happens.** The process stops for good before the first fold, at no CPU and no GPU use. gdb stacks of every stall show the same pair: the main thread in `hipMallocFromPoolAsync` (`warmSegmentHalf` > `segmentHalf` > `poolAllocT`, `common.cuh:1597-1601`) and the warm-up thread in `hipStreamDestroy`, `hipFree` (inside `hipblasDestroy`) or `hipStreamSynchronize`, each waiting on a mutex inside `libamdhip64`. That is a lock-order inversion in the HIP runtime.
+- **Why the pin brings it out.** With rocBLAS routing to hipBLASLt the warm-up thread spends its time loading kernel libraries and is still busy when the main thread allocates. On rocBLAS's own kernels it finishes sooner, and its clean-up lands on the allocation. The defect is older than the pin: e281ecfc stalls too with `ROCBLAS_USE_HIPBLASLT=0`, and so do the ROCm 10.1.0 libraries. The pin makes that routing the default on gfx942.
+- **What was measured, and where.** The pin's branch cannot run on this card as shipped. I ran it in a scratch build with the one string `"gfx942"` of the route test changed to `"gfx950"`, and, without any source change, through the environment variable. The two give the same bytes (section 4). **No stall has been seen on an MI300X**: the porter's section reports none, and a gate's few dozen starts can easily pass at this rate, which itself depends on the host's timing. The mechanism is host runtime code and not specific to a card.
+
+Table: cf-af3 starts that stalled (no exit in 30 s; a normal run takes 1 to 3 s, at most 17 s under the heaviest load), MI355X (gfx950), ROCm 10.2.0 except one row; openbind0, 6mrr, `--steps=1 --recycles=0`, 8 to 16 processes side by side. A worker stopped at its second stall.
+
+| build | routing | stalled / starts |
+|---|---|---:|
+| e281ecfc | default (hipBLASLt) | 0 / 240 |
+| 44edb02 | default (hipBLASLt) | 0 / 240 |
+| e281ecfc | `ROCBLAS_USE_HIPBLASLT=0` | 4 / 193 |
+| 44edb02 without the compile flag | `ROCBLAS_USE_HIPBLASLT=0` | 4 / 185 |
+| **44edb02** | `ROCBLAS_USE_HIPBLASLT=0` | **3 / 184** |
+| **44edb02, pin branch taken** | the pin | **7 / 191** (and 5 / 195 with a `getenv` counter preloaded) |
+| 44edb02 without the compile flag, on the ROCm 10.1.0 libraries | `ROCBLAS_USE_HIPBLASLT=0` | 4 / 320 |
+| pin branch taken, stream destroyed after the join | the pin | 7 / 398 |
+| **pin branch taken, warm-up thread joined before `warmSegmentHalf`** | the pin | **0 / 480** |
+
+- **Fix, built and measured** (last row of the table; scratch only, not pushed). In `af3.cu`, upload the weights beside the warm-up as now, join the thread, then allocate from the pool:
+
+```
+  if (haveWeights) M.upload(0);
+  if (!esmBundle.empty()) M.upload(esmSeg);
+  if (cublasWarm.joinable()) cublasWarm.join();
+  if (haveWeights && fast) warmSegmentHalf(0);
+```
+
+  Do this under `__HIP__` only and leave the CUDA order as it is. Apply it on every AMD card, not on gfx942 alone: any card whose rocBLAS runs its own kernels has the exposure with no pin. Moving only the `cudaStreamDestroy` is not enough (row above). Cost, pin branch taken, medians of three rounds: none outside the noise (process wall 0.97 and 0.99 s for openbind0 6mrr, 1.06 and 1.05 s for boltz2 6mrr, 5.38 and 5.39 s at 1,208 tokens; same bytes). Under default routing the cost was not measured.
+- **Check for the porter on the MI300X:** at least 400 cf-af3 starts with `--steps=1 --recycles=0`, several at a time, before and after, with a time limit on each. State both counts in the commit message.
+- **cf-af2** makes pool allocations on one `--multi` lane while another synchronizes, so the same pair of calls can meet there. It was not seen: 0 stalls in the runs of section 2 and in 16 stress runs with the pin branch taken (one core and all cores, 8 jobs a lane).
+- The runtime defect is registered as deferral `hip-pool-alloc-vs-stream-destroy-deadlock`. A two-thread program doing only these calls (`agent_space/abba.cpp`, 18 s, three copies each under ROCm 10.2 and 10.1, two variants) did not reproduce it, so there is no small reproducer yet.
+
+### Finding 2 (blocking): `44edb02` rewrites eleven baseline rows that did not miss
+
+`af2/gate-baseline.mi300x.json`, every row. The standing rule lets a per-card row be rewritten only for a case that misses while agreeing with the card's own `--f32`.
+
+- `6mrr-x12-monomer` meets it: 0.951 to 0.900 A is 0.051 against 0.050 allowed, and `--f32` reads 0.902.
+- The other eleven do not. By the commit's own text, and by recomputing the gate's rule on the two files, all were in tolerance (largest moves: RMSD 0.043 of 0.173 A, pLDDT 0.26 of 0.5, pTM 0.0012 of 0.01). Rows that still carried the A100's values now carry this card's (`1brs-multimer-template` 0.323 to 0.286 A), so the gate no longer holds those cases to the A100.
+- **Cause:** `--write --only=folds` records every fold. **Fix:** a new commit that restores the file from `8702fd4` and changes that one row, with `python3 af2/gate.py --write --only=6mrr-x12-monomer`, then the full gate on the MI300X. The porter's own run against the old file shows the other eleven pass.
+- The right file was changed, and only that file: no other card's baseline moved.
+
+### 1. CUDA: PASS
+
+`env PATH=/usr/local/cuda-12.8/bin:$PATH bash build.sh af2 af3 ef2 --archs="75 80 86 89 90 100 120"` at 44edb02: rc 0, 99 s, all three built; `cuobjdump --list-elf` lists sm_75, 80, 86, 89, 90a, 100 and 120 in each. Compile and link only. By reading, none of the four commits reaches the CUDA build: the lock block is under `__HIP__`, the flag is in the hipcc branch, `hip/cuda_to_hip.h` is not included there.
+
+### 2. `d68b400`: closes the finding
+
+Table: `cf-af2 --multi` failures, MI355X (gfx950), ROCm 10.2.0. "stress" is two lanes of 20 growing jobs. "forced" holds the second `hipblasLtCreate` of a process back until the other lane captures (preload).
+
+| test | cores | e281ecfc | 44edb02 |
+|---|---|---:|---:|
+| `af2/gate.py --only=multi` | 1 | 8 / 24 | 0 / 24 |
+| stress | 1 | 12 / 12 | 0 / 12 |
+| stress | 2 | 0 / 30 | 0 / 30 |
+| forced handle creation | all | 6 / 6 | 0 / 6 |
+
+- All 12 stress failures name `common.cuh:370`. Two cores show no difference in 30 runs; the previous review saw 2 in 60 at e281ecfc.
+- **The list of calls is right on this card too.** My own probe, one call a process on thread B while A captures: `hipFreeAsync` is refused (900); `hipblasLtCreate`, and `hipblasCreate` at default routing, end the process with error 906; `hipblasCreate` with `ROCBLAS_USE_HIPBLASLT=0` succeeds. The first `Sgemm`, `GemmEx` (f16 into f32) and strided batched GEMMs (bf16; f16 into f32), `SetWorkspace` and `hipblasDestroy` succeed and leave the capture whole, under both routings.
+- **Deadlock through this lock:** none by reading. Order is `CAPTURE_MU` then `lfBlasMutex`, never the reverse; no other mutex is held across a new lock taker; nothing joins a thread while holding it. No `--multi` run hung.
+- **Serialization:** small. Time from the first job dropped to the last one done, two lanes of 20 jobs, six interleaved rounds, nothing else on the card:
+
+| jobs | e281ecfc, median (range) | 44edb02, median (range) | change |
+|---|---|---|---:|
+| each longer than the last | 2.11 s (2.05 to 2.67) | 2.21 s (2.11 to 2.99) | +5% |
+| one shape repeated | 1.60 s (1.59 to 1.65) | 1.65 s (1.59 to 1.68) | +3% |
+
+- **Several GPUs: run.** `--gpus=2` on GPUs 4 and 5, boltz2-5caj-template and openbind0-6mrr, all rc 0. The lock changes nothing: e281ecfc and the head without the compile flag give the same bytes (`eeece762`, `d406fa05`). The head reads 0.267 and 1.726 A CA RMSD, against 0.268 and 1.718 A on one GPU. Each rank is a process with its own mutex.
+
+### 3. `22925e7`: the flag is where it should be
+
+- Only cf-af3's two hipcc compile lines carry it, for every AMD target; the nvcc line does not.
+- Both commits built for `gfx950 gfx942 gfx90a gfx1100 gfx1201` with ROCm 10.2, normalized ISA compared per target: cf-af3 differs from e281ecfc on all five with the same exported symbols; cf-af2 and cf-ef2 are identical on all five. This also shows that the lock and the pin change no device code in those two.
+
+Table: cf-af3 on the MI355X (gfx950), ROCm 10.2.0, five interleaved rounds after a warm-up, nothing else on the card, host load average 7 to 60 on 256 threads; process wall s / the fold's own ms, medians.
+
+| case | e281ecfc | 44edb02 without the flag | 44edb02 | flag, fold time |
+|---|---|---|---|---:|
+| 6mrr, openbind0 | 4.46 / 2216 | 4.37 / 2155 | 4.34 / 2151 | 0% |
+| 6mrr, boltz2 | 3.61 / 1640 | 3.80 / 1722 | 3.89 / 1767 | +3% |
+| 1,208 tokens, openbind0 (one sequence, no alignment) | 7.27 / 4851 | 7.26 / 4856 | 7.31 / 4880 | +0.5% |
+
+  Every difference is well inside each arm's own spread (the boltz2 folds range from 1586 to 1883 ms). The first two columns give the same bytes, so the lock changes no result and costs no start-up time that can be measured.
+
+### 4. `8702fd4`: the pin itself is right, apart from finding 1
+
+- **Card test:** the route test is `gcnArchName` starting `gfx942`; gfx120x keeps its twin; every other card goes to plain `hipblasCreate`.
+- **The user's value wins:** with the pin branch taken, `ROCBLAS_USE_HIPBLASLT=1` in the environment gives the bytes of the unpinned head run with 1 (`92a7bf14`). With nothing set it gives the bytes of the head run with 0 on all three cases compared (`2299cd74`, `a505e288`, `caa21590`).
+- **FP8 and direct hipBLASLt products are untouched:** cf-af2 on `data-test59` logs 556 hipBLASLt products without and 452 with the pin branch, and the 52 e4m3 lines are identical, solution indices included.
+- **Threads:** creations are serialized by `lfBlasMutex` inside `CAPTURE_MU`, and the route is decided once, before any toggle. The `setenv`/`unsetenv` pair can crash a thread that is inside `getenv` at that instant (a loop doing only that does crash). In practice no other thread calls `getenv` inside the window: 0 of about 2.2 million calls in 16 `--multi` runs, and 0 in three cf-af3 runs, two toggles each. gfx120x has carried the same pattern since before this delta.
+
+### 5. Gates at 44edb02, MI355X (gfx950), ROCm 10.2.0
+
+README build (`bash build.sh`, rc 0, 160 s): cf-af2 `4ff83ce3`, cf-af3 `2c244f5a`, cf-ef2 `e766ed41`. Arms ran side by side, so their printed times mean nothing.
+
+- **af2:** 12 of 12 folds on the default, `--f32` and `--no-fp8`; refusals, served, batch and multi ok. Oracle arm: default 15 of 16, the miss being `data-test59` fast alone (block 0 3.09e-3, the ruled case); `--f32` 16 of 16; `--no-fp8` 16 of 16. Every fast figure equals the e281ecfc table.
+  - The oracle arm ran separately from the full gate. My first runs of it failed in all 16 rows because the weight links were missing, then because they pointed at the published checkpoints; it needs the float32 exports the oracle was made from. With those the figures above are reproduced. Not a port matter.
+- **af3** (`--only=boltz2,intellifold2,opendde,openbind0,defaults`): rc 0, 6 of 6, defaults rows ok.
+- **ef2:** rc 0, 8 of 8, served, batch, samples ok.
+- `dev/test_trunk.py` af2 (model_1_ptm), af3 (boltz2), ef2 (ef2-fast-600m): PASS.
+
+Table: `boltz2-5caj-atp-affinity`, MI355X (gfx950), ROCm 10.2.0 (baseline -0.1421 / 0.3305, tolerances 0.05 / 0.01).
+
+| build | environment or flag | tokens of 292 | log10 IC50 / binder | CA RMSD | PDB md5 | gate |
+|---|---|---:|---|---:|---|---|
+| **44edb02** | default | **223** | **-0.1421 / 0.3305** | 1.748 | `44dbe87b` | ok, whole tolerance left |
+| 44edb02 | `ROCBLAS_USE_HIPBLASLT=0` | 223 | -0.1421 / 0.3305 | 1.729 | `2299cd74` | ok |
+| 44edb02 | `ROCBLAS_USE_HIPBLASLT=1` | 227 | -0.1749 / 0.3214 | 1.751 | `099cb2d7` | ok, binder margin 0.0009 |
+| 44edb02 | `--f32` | 223 | -0.1421 / 0.3305 | 1.780 | `57076f47` | ok |
+| 44edb02 | `--no-fp8` | 223 | -0.1421 / 0.3305 | 1.748 | `44dbe87b` | ok |
+| without the flag | default | 227 | -0.1749 / 0.3214 | 1.766 | `080b9601` | ok, binder margin 0.0009 |
+| without the flag | `ROCBLAS_USE_HIPBLASLT=0` | 231 | -0.2106 / 0.3147 | 1.744 | `7bc98f8b` | would fail |
+
+**For the gfx942 porter's question 3.** On this card the default routing already reads 223 tokens, so the pin is not needed for the gate here. cf-af3 6mrr with the variable at 0 against default: openbind0 1.727 against 1.718 A, boltz2 0.578 against 0.577 A, both in tolerance with different bytes, so half-precision GEMMs do go to hipBLASLt here by default. Leaving the variable unset and setting it to 1 also give different bytes, so the default is a mix. No code was changed for this; see question 2.
+
+### 6. Commit messages
+
+Titles 57, 41, 60 and 49 characters, `[ROCm]` fits all four, ASCII, "Authored with Claude." in prose, no trailer; `python3 utils/jargon.py --port colabfold-cuda` clean; `moat-port` is not behind `origin/main`.
+
+**Squash list (message only, not blocking):** `8702fd4`'s last Test Plan command needs `af2/data-test59` and `af2/weights-model_1_ptm`, which are gitignored and built by hand, so a maintainer cannot run it as written; name a tracked input. `44edb02` can be folded into `8702fd4` once its row is right.
+
+### 7. The porter's lesson
+
+"creating a hipBLASLt handle while another thread captures a graph exits the process": accurate, confirmed on a second card by the probe of section 2.
+
+### What the next round owes
+
+1. Porter: the two fixes above, as new commits.
+2. **MI300X validator:** the cf-af3 start count of finding 1; the affinity case with its token count (223 expected); the full af2 gate against the corrected baseline file; `multi` on one core at least 24 times; one run with `ROCBLAS_USE_HIPBLASLT=1` set, to see on the real card that the user's value wins; one hipBLASLt log of `data-test59` for the 52 FP8 products.
+3. **MI250X and W7800 validators:** 200 or more cf-af3 starts as in finding 1. If their rocBLAS runs its own kernels by default, they have had this exposure all along.
+4. Every card: af3 gate (new device code), and `multi` on one core.
+
+### Not run
+
+`--gpus=2` for the pin; the ef2 oracle arm (no data here); the af3-model cases (weights rule); gates built with ROCm 10.1; anything on an MI300X; the cost of the finding 1 fix under default routing.
+
+### Questions for a person (reviewer's recommendations)
+
+1. **Report the HIP deadlock to ROCm?** Recommendation: yes, after a small reproducer exists and it has been repeated on the newest ROCm release and nightly. The stacks are enough to describe it, not to file it. The port should not wait for that: joining the thread first avoids it.
+2. **Should gfx950 get the pin as well, for speed?** The gate does not need it here. With the pin branch taken, cf-af3 on this card reads (against 44edb02 as shipped; the two sets of rounds ran one after the other, not interleaved):
+
+| case, MI355X (gfx950), ROCm 10.2.0 | shipped, wall s / fold ms | pinned, wall s / fold ms |
+|---|---|---|
+| 6mrr, openbind0 | 4.34 / 2151 | 0.97 / 471 |
+| 6mrr, boltz2 | 3.89 / 1767 | 1.06 / 511 |
+| 1,208 tokens, openbind0 | 7.31 / 4880 | 5.38 / 4709 |
+
+   Recommendation: not in this round. Take it up as its own change after finding 1 is fixed, with cf-af2 and cf-ef2 timed and the full gates run, since the pin changes the bytes of the cf-af3 folds and widens the reach of the deadlock.
+
+## Lesson for cuda-to-rocm: a pool allocation on one thread can deadlock with a stream destroy, free or synchronize on another
+
+Belongs in `faults-memory-streams.md`. On ROCm 10.1 and 10.2 (seen on gfx950, host runtime code) a process stopped for good with one thread in `hipMallocFromPoolAsync` and another in `hipStreamDestroy`, `hipFree` (also inside `hipblasDestroy`) or `hipStreamSynchronize`, each waiting for a mutex inside `libamdhip64`. The program ran a BLAS warm-up thread beside its weight upload, a common start-up trick on CUDA. It stalled in 1 to 4% of starts, and only when rocBLAS used its own kernels, because then the warm-up ended at the moment the main thread allocated. A change that only makes one thread faster can therefore bring the deadlock out, and a gate of a few dozen processes will usually pass. Join the helper thread before the first pool allocation; moving only its stream destroy to after the join still stalled. To look for it, start the program a few hundred times with a time limit on each and take stacks from the ones that stop; no CPU use and two threads in `futex_wait` is the sign. (colabfold-cuda)

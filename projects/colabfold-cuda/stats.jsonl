@@ -1157,3 +1157,5 @@
 {"kind":"phase","ts":"2026-12-23T01:15:39Z","phase":"test","seconds":188.388,"exit":1,"cmd":"timeout -s TERM -k 600 7200 env -C /var/lib/jenkins/fleet/jobs/mi300b-20261222-164434-colabfold-porter14/moat/projects/colabfold-cuda/src python3 af2/gate.py --tmp=/var/lib/jenkins/fleet/jobs/mi300b-20261222-164434-colabfold-porter14/moat/agent_space/run/g-af2"}
 {"kind":"phase","ts":"2026-12-23T01:20:25Z","phase":"test","seconds":162.224,"exit":1,"cmd":"env -C /var/lib/jenkins/fleet/jobs/mi300b-20261222-164434-colabfold-porter14/moat/projects/colabfold-cuda/src python3 af2/gate.py --tmp=/var/lib/jenkins/fleet/jobs/mi300b-20261222-164434-colabfold-porter14/moat/projects/colabfold-cuda/src/../../../agent_space/run/g-af2b"}
 {"kind":"session","ts":"2026-12-23T01:44:40Z","epoch":1797990280.812881,"event":"end","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-23T01:55:26Z","epoch":1797990926.77373,"event":"start","platform":"linux-gfx950"}
+{"kind":"session","ts":"2026-12-23T02:31:07Z","epoch":1797993067.784687,"event":"end","platform":"linux-gfx950"}
