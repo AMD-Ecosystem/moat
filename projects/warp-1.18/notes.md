@@ -4251,3 +4251,166 @@ Not run: the full suite, forced p2p, debug mode, a wheel, and gfx942 (which show
 
 ### Question for jeff
 Is a build comparison (`binary-equiv --host-checked`) enough to carry the four Linux platforms to `e52e8c16`, or do you want them rerun? The delta is three lines in one test file. This is not decided here.
+## Copy-failure rate, 1.17.0 vs 1.18 (linux-gfx942)
+
+2026-12-23, evidence session requested on behalf of jeff Daily (away until 2027-01-04). It answers question 2 of "Two-GPU session (linux-gfx942), be309f82": did the rate of the pool-off copy intermittent (ROCm/rocm-systems#16355) go up from 1.17 to 1.18? Fleet job `mi300-20261223-065201-warp118-copyrate-gfx942-prompt`, two MI300X (`AMD Instinct MI300X HF`, 192 GiB, `gfx942:sramecc+:xnack-`), dispatcher pin `HIP_VISIBLE_DEVICES=2,3` kept, amdgpu 6.16.13. No lock, no platform state change, no fork edit or push.
+
+**Answer: no sign of an increase, but the sample is small.** In three alternating two-GPU full suites per version, 1.17.0 had 4 copy failures (1, 3, 0) and 1.18 had 2 (1, 0, 1). The released 1.17.0 source shows the defect at a similar level on the same GPUs. The counts are too small to rule out a moderate change either way. The copy tests alone never failed in 10 runs of either version, so they give no narrower rate.
+
+### Environment and build
+- Job venv (Python 3.11.18): ROCm 10.2.0 was already there, as links to the image's packages (`python -m rocm_sdk version`), so it was not installed again. Added usd-core 26.11 and nlopt 2.11.0, then numpy 1.26.4 again.
+- One clone of the fork with two detached trees, push URL `DISABLED`: `v1.17.0-amd0` (`015433477f221ca798ea0d8608a981a6c0f31249`) and `be309f82c72ee5ee18ff7337397c6ff4f03783bc`. `git lfs pull`, `git lfs fsck` OK in both. No modified tracked files after the builds.
+- Same commands for both trees: `python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx942 -j 112 --no-rocm-rpath`, then `python -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64`. Both built, 40 warning lines each. These are one-target development wheels, not the released files.
+
+| wheel | bytes | wheel sha256 | `warp.so` sha256 |
+|---|---|---|---|
+| `warp_lang-1.17.0+rocm10.2.amd0-py3-none-manylinux_2_28_x86_64.whl` | 36,904,628 | `7b939a8816edda5b232efccb409aef92b318a301f2765aaf6a58539318ba1422` | `e229d719fe51e08110041a6a64f1a191af5f827ef51acdd55fbd6286d68654be` |
+| `warp_lang-1.18.0+rocm10.2.amd0-py3-none-manylinux_2_28_x86_64.whl` | 37,196,359 | `05671afacfce1042ae1e9b5c65aa9a90c9ea77bb1b2c28cf64022fd006b7c35e` | `cd552f3f70b8796021e160b1670fb8af9c779b23768993c84b5c0116aa637267` |
+
+- Each wheel was unpacked with `pip install --no-deps --target` into its own directory, put first on `PYTHONPATH` for its runs. The `warp.so` there equals the build's, and `warp.__file__` and the banner were checked for both.
+- Every run: `ulimit -c 0`, `timeout -k 30`, a fresh `WARP_CACHE_PATH`, cwd outside the trees, `HSA_ENABLE_SDMA` unset, one run at a time. p2p was not forced, as in the earlier full suites. The other six GPUs of the host had no processes when checked during the series.
+
+### Two-GPU full default suite, 3 runs per version, alternating
+`python -m warp.tests -s autodetect --maxjobs 16 --junit-report-xml <file>` (the earlier section's command plus the report file), in the order of the table. "Subtests" counts the runner's failure entries.
+
+| run | version | tests, time | result | #16355 copy failures | other failing tests (subtests) |
+|---|---|---|---|---|---|
+| 1 | 1.17.0 | 12802, 686.7 s | FAILED (failures=2, skipped=193) | **1** | 1 (1) |
+| 2 | 1.18 | 13767, 652.5 s | FAILED (failures=1, skipped=206) | **1** | 0 |
+| 3 | 1.17.0 | 12802, 575.1 s | FAILED (failures=12, skipped=193) | **3** | 2 (9) |
+| 4 | 1.18 | 13767, 739.7 s | OK (skipped=206) | **0** | 0 |
+| 5 | 1.17.0 | 12802, 563.2 s | FAILED (failures=8, skipped=193) | **0** | 4 (8) |
+| 6 | 1.18 | 13767, 581.5 s | FAILED (failures=1, skipped=206) | **1** | 0 |
+| total | 1.17.0 | | | **4** in 3 runs | 7 (18) |
+| total | 1.18 | | | **2** in 3 runs | 0 |
+
+- `test_async.py` is identical in the two versions, and each run executed the same 2813 pool-off copy cases, so the counts compare directly. Every run had 27 `Warp CUDA error` lines, the usual two-GPU number, and no crashed test process or timeout.
+- Counted as #16355: a `TestAsync.test_copy_*` case with a pool-off side whose readback has mismatched elements. All 6 are `d2d` with a pool-off destination and lost an eighth or a quarter of the array.
+
+| run | version | copy case (`TestAsync.test_copy_...`) | wrong of 1000000 |
+|---|---|---|---|
+| 1 | 1.17.0 | `s2f_d2d_SrcPoolOn_DstPoolOff_NoStream_NoGrad_NoGraph_AccessSrcDst` | 250112 |
+| 2 | 1.18 | `s2c_d2d_SrcPoolOff_DstPoolOff_NoStream_NoGrad_NoGraph_AccessNone` | 124992 |
+| 3 | 1.17.0 | `fi2s_d2d_SrcPoolOff_DstPoolOff_Stream1_NoGrad_Graph_AccessNone` | 125184 |
+| 3 | 1.17.0 | `fi2s_d2d_SrcPoolOn_DstPoolOff_Stream1_NoGrad_Graph_AccessNone` | 124928 |
+| 3 | 1.17.0 | `i2c_d2d_SrcPoolOn_DstPoolOff_Stream0_NoGrad_NoGraph_AccessSrcDst` | 124928 |
+| 6 | 1.18 | `s2f_d2d_SrcPoolOff_DstPoolOff_Stream0_NoGrad_NoGraph_AccessNone` | 124928 |
+
+Other failures, all with 1.17.0:
+
+| run | test | wrong |
+|---|---|---|
+| 1, 5 | `TestDevices.test_devices_can_access_self_cuda_1` | `False != True`, the known test-order case ("Two-GPU session (linux-gfx1100), be309f82") |
+| 3 | `TestUtils.test_radix_sort_pairs_bit_range_to_key_width_cuda_1`, 2 subtests | 841807 and 599172 of 1048576 |
+| 3 | `TestUtils.test_radix_sort_pairs_float_bit_range_cuda_1`, 7 subtests | 2042552, 52 and five times 64 of 2097155 |
+| 5 | `TestUtils.test_radix_sort_pairs_float_bit_range_cuda_0`, 5 subtests | 1038353, 1044511 and three times 204 of 1048576 |
+| 5 | `TestUtils.test_radix_sort_pairs_graph_capture_multi_stream_cuda_0` | 97953 of 100000 |
+| 5 | `TestUtils.test_segmented_sort_pairs_large_segments_cuda_0` | 204 of 270662 |
+
+- The bit-range cases are the known radix-sort intermittent. The last two tests are not named in the warp-1.14 to warp-1.18 notes as failing before; they failed in the same run as a bit-range case. The cause was not investigated. 1.18 had no sort failure here, but it did have one in the earlier two-GPU session, so three clean runs do not show that 1.18 fixed it.
+
+### Single files alone, 10 runs per version, alternating
+`python -m warp.tests -s autodetect -p <file>.py --maxjobs 16 --junit-report-xml <file>`: `test_async` and the two other files with a failure above.
+
+| file | 1.17.0, failing runs | 1.18, failing runs | tests per run (1.17.0 / 1.18) |
+|---|---|---|---|
+| test_async | **0 of 10** | **0 of 10** | 3533 / 3533, 2813 of them pool-off copies |
+| test_utils | 0 of 10 | 0 of 10 | 138 / 169 (6 skipped in each) |
+| test_devices | 0 of 10 | 0 of 10 | 20 / 20 |
+
+All 60 runs OK, 0 `Warp CUDA error` lines. That is 28,130 pool-off copy cases per version without a failure, against 4 and 2 in 8,439 per version inside the full suites. The runner puts one test class in one process, so a file alone does not have the 16 busy processes of the full suite, which fits the recorded trigger (other processes using the GPU). This series therefore cannot compare the versions.
+
+### What the counts can and cannot show
+- This session: 1.33 copy failures per run for 1.17.0, 0.67 for 1.18. The exact 95 % interval for the ratio 1.18 / 1.17.0 is 0.05 to 3.5 (two-sided p = 0.69).
+- With the two 1.18 runs of the earlier two-GPU session added (6 and 1; another job, HIP 0,1, same command): 9 in 5 runs, 1.8 per run, ratio 1.35, interval 0.4 to 6.0 (p = 0.78). The run with 6 was not repeated in the four 1.18 runs after it.
+- These intervals treat failures as independent. They come in clusters (3 in one run, 6 in another), so the real uncertainty is larger. An increase of up to about 3 times is not excluded.
+- A tighter answer needs many more loaded runs, about 11 minutes per full suite.
+
+### For jeff (none blocks the record)
+1. Is this enough to close question 2 of the two-GPU session? The data give no reason to hold 1.18: the released 1.17.0 fails the same way on the same GPUs. If you want a tighter bound, the runs have to be under load; the copy tests alone cannot provide it.
+2. `test_radix_sort_pairs_graph_capture_multi_stream` and `test_segmented_sort_pairs_large_segments` failed once each with 1.17.0. Should validators treat them as part of the radix-sort intermittent (rerun alone 3 times)?
+
+### Scripts
+`agent_space/run.sh`:
+```bash
+#!/bin/bash
+# One GPU run from an unpacked wheel: no core files, a time limit, a fresh kernel cache, cwd outside the trees.
+# Usage: run.sh <117|118> <label> <seconds> <python args...>
+v=$1; label=$2; secs=$3; shift 3
+A=$(cd "$(dirname "$0")" && pwd)
+ulimit -c 0
+export WARP_CACHE_PATH=$(mktemp -d "$A/cache/$label.XXXX")
+export PYTHONPATH=$A/site$v${PYTHONPATH:+:$PYTHONPATH}
+cd "$A/cwd"
+{
+  echo "start $(date -u +%FT%TZ) load $(cut -d' ' -f1-3 /proc/loadavg) kfd $(ls /sys/class/kfd/kfd/proc | wc -l)"
+  s=$SECONDS
+  timeout -k 30 "$secs" "$FLEET_VENV/bin/python" "$@" < /dev/null > "$A/logs/$label.log" 2>&1
+  rc=$?
+  echo "end $(date -u +%FT%TZ) load $(cut -d' ' -f1-3 /proc/loadavg) kfd $(ls /sys/class/kfd/kfd/proc | wc -l) rc=$rc $((SECONDS-s))s"
+} | sed "s/^/$label /" >> "$A/logs/runs.txt"
+rm -rf "$WARP_CACHE_PATH"
+```
+
+`agent_space/full.sh`:
+```bash
+#!/bin/bash
+# The two-GPU full default suite, 3 runs per version, alternating.
+A=$(cd "$(dirname "$0")" && pwd)
+exec 9> "$A/gpu.lock"; flock 9
+for i in 1 2 3; do for v in 117 118; do
+  "$A/run.sh" $v full-$v-$i 1800 -m warp.tests -s autodetect --maxjobs 16 --junit-report-xml "$A/xml/full-$v-$i.xml"
+done; done
+echo ALLDONE >> "$A/logs/runs.txt"
+```
+
+`agent_space/narrow.sh`:
+```bash
+#!/bin/bash
+# One test file alone, N runs per version, alternating. Usage: narrow.sh <file stem> <N> <seconds>
+A=$(cd "$(dirname "$0")" && pwd)
+exec 9> "$A/gpu.lock"; flock 9
+for i in $(seq "$2"); do for v in 117 118; do
+  "$A/run.sh" $v $1-$v-$i "$3" -m warp.tests -s autodetect -p "$1.py" --maxjobs 16 --junit-report-xml "$A/xml/$1-$v-$i.xml"
+done; done
+echo "NARROWDONE $1" >> "$A/logs/runs.txt"
+```
+
+`agent_space/count.py`:
+```python
+# Count failures per run from the runner's JUnit files. Usage: python count.py <label>...
+# "16355": a TestAsync copy case with a pool-off side whose readback has mismatched elements (an array comparison,
+# not an exception). Everything else that failed or errored is listed as "other".
+import collections, re, sys
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+A = Path(__file__).resolve().parent
+for label in sys.argv[1:]:
+    f = A / "xml" / f"{label}.xml"
+    if not f.exists():
+        print(f"{label}: NO JUNIT"); continue
+    root = ET.parse(f).getroot()
+    copies, other = [], []
+    pooloff = passed = 0
+    for c in root:
+        name, cls = c.get("name"), c.get("classname")
+        bad = c.find("failure") if c.find("failure") is not None else c.find("error")
+        is_copy = "test_copy_" in name and "PoolOff" in name and "TestAsync" in f"{cls}.{name}"
+        if is_copy and c.find("skipped") is None:
+            pooloff += 1
+        if bad is None:
+            passed += c.find("skipped") is None
+            continue
+        text = (bad.get("message") or "") + "\n" + (bad.text or "")
+        m = re.search(r"Mismatched elements: (\d+) / (\d+)", text)
+        what = f"{m[1]}/{m[2]}" if m else text.strip().splitlines()[-1][:160] if text.strip() else "?"
+        (copies if is_copy and m else other).append((f"{cls.split('.')[-1]}.{name}", what))
+    log = (A / "logs" / f"{label}.log").read_text(errors="replace")
+    ran = re.findall(r"^Ran (\d+) tests in ([\d.]+)", log, re.M)
+    fin = re.findall(r"^(OK.*|FAILED.*)$", log, re.M)
+    print(f"{label}: ran {ran[-1:]} {fin[-1:]} pool-off copy cases run {pooloff}; 16355 {len(copies)}; other {len(other)}; "
+          f"Warp error lines {len(re.findall('Warp CUDA error', log))}; crashed {len(re.findall('crashed', log))}")
+    for t, w in copies: print(f"    16355 {t} {w}")
+    for t, w in other: print(f"    other {t} {w}")
+```
