@@ -2501,3 +2501,17 @@ Tests, each wheel in its own clean venv (no build running; one GPU process at a 
 ### Left
 
 Review of the two-commit delta, then the windows-gfx1151 verdict. Build logs: `D:/Develop/aih12w/v6/logs/` (build312.log.gz, build311/313/314.log, scan*.log, test*.out).
+
+## Review 2026-12-23, sync round moat-sync-e6211c8 (v1.2.0-amd1 delta 45603fd4..ec1852cc) (reviewer, windows-gfx1151, laptop)
+
+Scope: `git diff v1.2.0-amd0..ec1852cc` = 8bfe8ff4 (cmake/dependencies_hip.cmake, +6 lines) and ec1852cc (src/aihwkit/_rocm_revision.py, REVISION 0 -> 1). Read-only review; no build or GPU run (existing evidence above covers a flags + revision delta).
+
+No findings. Checked:
+- The three `string(APPEND CMAKE_HIP_FLAGS_{RELEASE,RELWITHDEBINFO,MINSIZEREL} ...)` lines sit inside `if(USE_HIP)` -> `if(WIN32)` -> `if(CMAKE_HIP_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")`, after `enable_language(HIP)` (so the per-config defaults exist and are appended to, not replaced). A Linux HIP build (GNU frontend) and every CUDA build (dependencies_hip.cmake is HIP-only) never reach them; the Linux record above shows the ec1852cc and 45603fd4 HIP configure byte-identical and the CUDA build at ec1852cc compiled with nvcc 13.2 (build.ninja/rules.ninja/CMakeCache identical after path normalization, SASS identical). Debug is untouched, as intended.
+- `/clang:-Xarch_device` reaches every device job with two offload archs (gfx1151 + gfx90a cc1 both -O3, recorded), and the built wheels confirm it applied: scratch kernels 5188 -> 758, all 8-byte private segments in the hiprand-state update kernels.
+- Version: setup.py `get_version` builds `+rocm<major.minor>.amd<REVISION>`, version.py the same from `_rocm_build.txt`; both recorded as `1.2.0+rocm10.2.amd1` on Linux and Windows wheels, CPU/CUDA builds stay `1.2.0`.
+- Commit messages: titles <= 72 chars with `[ROCm]` (both changes are ROCm-only), unwrapped paragraphs, Test Plan with fenced literal commands, "Authored with Claude.", no Co-Authored-By trailer, no AMD-internal reference. `python utils/jargon.py --port aihwkit-1.2`: clean.
+- Fault classes: none applicable to a build-flag and version-constant change (no kernel, warp-size, texture or library code touched).
+- Lesson "a manylinux_2_28 chroot has no /proc and no tmpfs" (moat-porting): consistent with its evidence; correctly a moat-porting lesson (fleet-host specific).
+
+Verdict: review-passed at ec1852cc.

@@ -6,9 +6,9 @@
   "fork_default_branch": "mirror-v1.2",
   "priority": 0.0,
   "ext_type": "cmake",
-  "stage": "reviewing",
+  "stage": "review-passed",
   "adopted_at": "2026-12-04T06:27:08Z",
-  "updated_at": "2026-12-23T10:30:32Z",
+  "updated_at": "2026-12-23T10:31:32Z",
   "head_sha": "ec1852cc5068a7ce7f8e0cd4474cf0a40f99fccc",
   "depends_on": [],
   "waivers": {},
@@ -43,7 +43,7 @@
       "failed_sha": "8869c2fbfe64858427547ac0bf0c4862113562dd",
       "started_at": "2026-12-09T06:52:49Z",
       "completed_at": "2026-12-09T22:40:47Z",
-      "updated_at": "2026-12-23T10:30:32Z",
+      "updated_at": "2026-12-23T10:31:32Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -200,15 +200,11 @@
   },
   "porting_released": {
     "arch": "windows-gfx1151",
-    "since": "2026-12-22T19:22:11Z",
-    "at": "2026-12-23T10:12:50Z"
-  },
-  "reviewed_sha": "45603fd4ba6064b67ebf84ce39a817945633aecd",
-  "porting": {
-    "arch": "windows-gfx1151",
     "since": "2026-12-23T10:30:32Z",
-    "holder": "2e86842d8592"
+    "at": "2026-12-23T10:31:32Z"
   },
+  "reviewed_sha": "ec1852cc5068a7ce7f8e0cd4474cf0a40f99fccc",
+  "porting": null,
   "review_pr": "https://github.com/AMD-Ecosystem/aihwkit/pull/2",
   "pr_approval": {
     "approved_by": "jeffdaily",
