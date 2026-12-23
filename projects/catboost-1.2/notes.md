@@ -2368,3 +2368,49 @@ The files are about a third smaller than at 290fe125 (wheels 44.4 MB to 30.1 MB,
 
 ### Cleanup candidates (nothing deleted)
 `D:/Develop/winbuild/cb/p/v/out_25592f72` (the same six files as the release folder), `w25/stale/` (the stale-commit zip and the two old generated files), `w25/scan`, `w25/whlchk`, `w25/smoke_arch`, `w25/pysmoke`, the fresh venvs `w25/mv/v310..v314`; and once these files are accepted, `D:/Develop/release-assets/catboost-1.2/win/` (290fe125, superseded; jeff decides).
+
+## CPU Python suite on the Linux release wheel at 25592f72 (2026-12-23)
+
+Evidence only, no role: no lock taken, no stage or platform state changed. For `test:python-ut-medium-cpu`. The entry in `surface.json` is left as it was; closing it is for the next role or a trunk session.
+
+**Verdict: no port-only CPU failures.** The ROCm wheel and upstream's PyPI `catboost==1.2.10` give the same outcome on all 1089 ids. One id fails, on both, because of plotly 7.
+
+| Package | Collected | Passed | Failed | Skipped | xfailed | Time |
+|---|---|---|---|---|---|---|
+| ROCm wheel `1.2.10+rocm10.2.amd0` cp312 | 1089 | 1052 | 1 | 26 | 10 | 111 s |
+| PyPI `catboost==1.2.10` | 1089 | 1052 | 1 | 26 | 10 | 111 s |
+
+- Fails only on the ROCm wheel: none. Fails only on upstream's wheel: none. No id has a different outcome.
+- Fails on both: `test_feature_tags_interface`, `TypeError: plot() got an unexpected keyword argument 'show_link'` from `catboost/plot_helpers.py:54` with plotly 7.2.0. In copies of both venvs with `pip install 'plotly<7'` (6.9.0) it passes on both. Not a port issue: upstream's 1.2.10 has it too.
+- Skips, the same on both: 13 "GPU-specific test", 7 "Known int conversion issues", 6 "Metric with multiple values".
+
+### Setup
+- Host: 2x EPYC 9654, linux-gfx942 fleet host. `HIP_VISIBLE_DEVICES` and `CUDA_VISIBLE_DEVICES` empty, `get_gpu_device_count()` 0 on both packages, so no GPU was used.
+- Wheel used in place, `sha256sum -c SHA256SUMS` 6 of 6 OK before and after. Fork clone at `25592f72a8a6d4a6d2564696edfdc142a6696c33`, no modified tracked file.
+- uv CPython 3.12.16, two clean venvs under `$FLEET_VENV/testenvs`:
+```
+rocm/bin/pip install <staging>/catboost-1.2.10+rocm10.2.amd0-cp312-cp312-manylinux_2_28_x86_64.whl --extra-index-url https://stable.repo.amd.com/rocm/whl-next/
+pypi/bin/pip install catboost==1.2.10
+<each>/bin/pip install pytest pytest-xdist pytest-timeout ipywidgets scikit-learn polars
+```
+- `pip freeze` differs only in catboost itself and `rocm`/`rocm-sdk-core` 10.2.0. Shared: numpy 2.5.5, pandas 3.1.2, scipy 1.18.1, scikit-learn 1.10.0, plotly 7.2.0, polars 2.2.0, pytest 9.2.0, pytest-xdist 3.9.0, pytest-timeout 2.4.0.
+- Comparison tools: built from the fork clone with the commands of "Linux release artifacts at 25592f72", part 2 (conan 2.35.0 with the clang 24 `settings_user.yml`, cython 3.0.12, numpy, AMD clang 24 from the image SDK); 3633/3633 steps.
+
+### Invocation and why
+Upstream CI (`.github/workflows/test_per_platform.yaml`, "Run python package tests") runs `python -m pytest -n auto` inside `catboost/python-package/ut/medium`, with that directory's own `conftest.py`, `pytest.ini` and canondata. That `conftest.py` parametrizes `task_type` as `['CPU']` only, so running there selects exactly the CPU ids: 411 carry `CPU` in the id, the other 678 take no `task_type`, none is a GPU id. The `gpu/` conftest and canondata were not used. The same command for both, run at the same time on separate sockets:
+```
+cd <src>/catboost/python-package/ut/medium
+HIP_VISIBLE_DEVICES= CUDA_VISIBLE_DEVICES= PYTHONHASHSEED=0 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=<job>/agent_space/plug CB_REC=<run>/rec TMPDIR=<run>/tmp CMAKE_SOURCE_DIR=<src> CMAKE_BINARY_DIR=<src>/build_tools/cm TEST_OUTPUT_DIR=<run>/out PORT_SYNC_PATH=<run>/port_sync HAVE_CUDA=0 taskset -c <0-95 | 96-191> <venv>/bin/python -m pytest -p cbrun_plugin -p no:cacheprovider -q -rfE --timeout 900 --durations=8 --junitxml=<run>/junit.xml -n 24 test.py
+```
+- `LD_LIBRARY_PATH`, `LD_PRELOAD`, `ROCM_PATH`, `HIP_PATH` unset; `ulimit -c 0`.
+- `cbrun_plugin` is a small job-local plugin: it pins each xdist worker to its own 4 CPUs (2 x 24 x 4 = 192 = `MAX_JOBS`), and at session end writes `catboost.__file__` and the library lines of `/proc/self/maps`.
+- All 24 workers of each run imported catboost from their own venv: the ROCm run had `_catboost.so`, `libamdhip64.so.7`, `libhsa-runtime64.so.1` from the `rocm` testenv; the PyPI run had only its own `_catboost.so`.
+- Differences from upstream CI: `-n 24` instead of `auto`, no `pytest-randomly` (fixed order), a per-test timeout (none hit). Only `test.py` was run, not `test_catboost_utils.py`, `test_with_sklearn.py`, `test_with_polars.py` or `ut/large`.
+
+### Output files
+The CMake-mode pytest plugin collects the canonical files but never compares them, so a pass does not check canondata. Compared separately:
+- ROCm run against PyPI run: 1029 files each, same names, 627 byte-identical. Of the other 402, 259 are training logs with times (`events.out.tfevents`, `time_left.tsv`, `catboost_training.json`; the 67 JSON ones are equal without the time fields). `model_comparator` finds 104 of the remaining 143 equal, and 15 `model.json` are equal apart from `model_info` (version, guid, finish time); 10 console logs are equal without times.
+- Three model files really differ, from `test_save_load_equality[CPU]` and `test_feature_names_from_loaded_model[cbm|json]`. This is not a port difference: rerunning them, each package also differs from itself (the second draws unseeded `np.random` data).
+- Not compared semantically: 4 `model.onnx`, 6 training snapshots, 1 `pool.bin`.
+- Against upstream's canondata, both runs give the same result: 261 files identical, 2 within 1e-6, and 2 differ by the same amount on both wheels (`test_train_with_embedding_features[CPU-classification]` 0.043, `[CPU-ranking]` 0.106 maximum relative difference in `predictions.txt`; the two runs' files are byte-identical). 55 model files were not compared and 36 entries had no matching file (CV logs, and tests outside `test.py`).
+- Seeded check outside the suite (2000x20 synthetic, 100 iterations, regressor and classifier, Plain and Ordered): prediction and leaf-value sha256 are the same on both packages for all four.
