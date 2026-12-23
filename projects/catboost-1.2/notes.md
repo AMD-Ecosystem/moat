@@ -2414,3 +2414,12 @@ The CMake-mode pytest plugin collects the canonical files but never compares the
 - Not compared semantically: 4 `model.onnx`, 6 training snapshots, 1 `pool.bin`.
 - Against upstream's canondata, both runs give the same result: 261 files identical, 2 within 1e-6, and 2 differ by the same amount on both wheels (`test_train_with_embedding_features[CPU-classification]` 0.043, `[CPU-ranking]` 0.106 maximum relative difference in `predictions.txt`; the two runs' files are byte-identical). 55 model files were not compared and 36 entries had no matching file (CV logs, and tests outside `test.py`).
 - Seeded check outside the suite (2000x20 synthetic, 100 iterations, regressor and classifier, Plain and Ordered): prediction and leaf-value sha256 are the same on both packages for all four.
+
+## Coverage record: owed items closed at 25592f72 (2026-12-23, orchestrator)
+
+The five `owed` entries of `surface.json` moved to `covered`, each on evidence already in this file:
+- `artifact:cli-release-binaries`: jeff ruled the CLI archives into the release ("Release ruling 2026-12-04" item 1); built and smoke-tested at 25592f72 ("Windows release artifacts at 25592f72", "Linux release artifacts at 25592f72 (2026-12-23, gfx942)").
+- `wheel:windows-x86_64-cp310-cp313`: all five Windows wheels (cp310 to cp314) built at 25592f72 with 22 targets, module smoke in clean venvs, GPU smokes on cp312 and cp314 ("Windows release artifacts at 25592f72").
+- `library:libs-cxxsupp-libcxxmsvc`: selected by the Windows build, which builds and passes ("windows-gfx1151 revalidation at 25592f72").
+- `test:python-ut-medium-gpu`: run on every gate platform at 25592f72 (gfx942, gfx1100, gfx1151): 375 passed, 7 failed, the 7 being the ruled numba limitation (item 4) and the SHAP test reproduced on NVIDIA (item 5).
+- `test:python-ut-medium-cpu`: "CPU Python suite on the Linux release wheel at 25592f72": same outcome as upstream's PyPI 1.2.10 on all 1089 ids.

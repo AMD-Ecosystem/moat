@@ -946,7 +946,12 @@
     "python-extension:_catboost",
     "python-extension:_hnsw",
     "wheel:linux-x86_64-cp310-cp313",
-    "packaging:rocm-runtime-loading"
+    "packaging:rocm-runtime-loading",
+    "artifact:cli-release-binaries",
+    "wheel:windows-x86_64-cp310-cp313",
+    "library:libs-cxxsupp-libcxxmsvc",
+    "test:python-ut-medium-gpu",
+    "test:python-ut-medium-cpu"
   ],
   "scoped_out": [
     {
@@ -994,27 +999,6 @@
       "reason": "Host allocator switch; left at upstream default."
     }
   ],
-  "owed": [
-    {
-      "id": "artifact:cli-release-binaries",
-      "reason": "Open question 1 in plan.md: whether the release also carries ROCm CLI/model-library builds is Jeff's call; resolve (cover or rule out) before finish-release."
-    },
-    {
-      "id": "wheel:windows-x86_64-cp310-cp313",
-      "reason": "Windows wheels need a Windows host (risk 3: _catboost.pyd never built with clang-cl); not attempted in the linux-gfx942 porter round; the laptop runs go last by standing rule."
-    },
-    {
-      "id": "library:libs-cxxsupp-libcxxmsvc",
-      "reason": "Selected only by the Windows -cuda platform list; covered by the Windows build, which is still owed."
-    },
-    {
-      "id": "test:python-ut-medium-gpu",
-      "reason": "Serial run on linux-gfx942 (cp310 wheel): 333 passed, 42 harness failures fixed on rerun (all pass), 6 numba.cuda tests not applicable on AMD (person to rule), 1 open: test_shap_feature_multiclass_probability[GPU] (GPU-trained MultiClass SHAP inconsistent, deterministic; unclassified, see notes 2026-12-04). Owed until classified and run on every gate platform."
-    },
-    {
-      "id": "test:python-ut-medium-cpu",
-      "reason": "CPU task_type regression set on the installed ROCm wheel not run yet in the linux-gfx942 porter round."
-    }
-  ],
+  "owed": [],
   "removed_from_floor": []
 }
