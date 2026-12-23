@@ -2325,3 +2325,46 @@ Same-seed ids, from that run:
 | `test_training_and_prediction_equal_on_pandas_dense_and_sparse_input[GPU-Ordered-*]` | 12 passed, 2 xfailed (`integer-cloudness_small`, `block-cloudness_small`) |
 | `test_cv_fold_count_alias[GPU]` | passed |
 | `test_select_features*` | 14 passed, 1 skipped (`test_select_features_with_custom_eval_metric`) |
+## Windows release artifacts at 25592f72 (2026-12-23)
+Platform windows-gfx1151 (Radeon 8060S, ROCm 10.2.0 pip SDK), head 25592f72a8a6d4a6d2564696edfdc142a6696c33, all three gates complete at that head. Verdict: **all checks and smokes pass; these six files are the release candidates**. Built from the fork clone `projects/catboost-1.2/src` at 25592f72 with no modified tracked file (checked before and after). No fork edits, no pushes, no GitHub writes.
+
+Safety: AC (`Win32_Battery` BatteryStatus 2) and standby off on AC (`powercfg /q SCHEME_CURRENT SUB_SLEEP STANDBYIDLE` AC index 0x00000000) checked before every long step and every 2 minutes during them (162 checks, no failure), 20 GB working-set guard over every process (no kill, peak 3.7 GB, the Memory Compression process), builds at below normal priority with `--jobs 12`, no GPU process while a build ran, `ulimit -c 0`, TMP/TEMP on D:. Scripts and logs in `D:/Develop/winbuild/cb/p/v/w25/`.
+
+### Build
+1. Reconfigure the 22-target tree exactly as `p/cfg_s22.bat` (`bash utils/timeit.sh catboost-1.2 compile -- cmd //c "start /belownormal /wait /b cmd /c ...\cfg_s22.bat"`):
+```
+python ci\build_rocm_release.py configure --rocm-root <sdk devel> --build-dir D:/Develop/winbuild/cb/s22 --python D:/Develop/winbuild/cb/b312/Scripts/python.exe
+```
+`build.ninja`: all 82 HIP `.cu` compile lines (plus the 30 `LANGUAGE_COMPILE_FLAGS` and 17 HIP link lines) carry `/clang:-Xarch_device /clang:-O3` and the same 22 `--offload-arch` targets (gfx1010 to gfx1036, gfx1100 to gfx1103, gfx1150 to gfx1153, gfx1200, gfx1201, gfx908, gfx90a). The 461 CXX `.cpp` lines that also name `--offload-arch` have no `-O3` device flag; they compile no device code.
+2. `w25/rel_all.bat` (a copy of `p/v/rel_all.bat` with a new out-dir), one `timeit.sh ... compile` run at below normal priority, 05:59 to 11:19:
+```
+python ci\build_rocm_release.py wheels --build-dir D:/Develop/winbuild/cb/s22 --python <b312> --python <b310> --python <b311> --python <b313> --python <b314> --out-dir D:\Develop\winbuild\cb\p\v\out_25592f72 --jobs 12
+python ci\build_rocm_release.py cli --rocm-root <sdk devel> --build-dir D:/Develop/winbuild/cb/s22 --out-dir D:\Develop\winbuild\cb\p\v\out_25592f72 --extra-licenses D:/Develop/moat/data/rocm-licenses/therock-9a27442c51d1 --jobs 12
+```
+wheels-rc 0, cli-rc 0. The first Python was a full 2105-step rebuild (the -O3 flag touches every object), about 95 minutes; each later Python was 622 steps, about 55 minutes.
+3. **Stale commit string in the first CLI archive.** `catboost.exe --version` of that archive printed Commit `290fe125...`. Cause: `s22/catboost/app/vcs_info.json` is a custom-command output with no dependency on git HEAD, so ninja regenerated it only when missing; it was still the 2026-12-21 file. The wheels were not affected (`setup.py` regenerates `catboost/python-package/catboost/vcs_info.json`; every wheel's `_catboost.pyd` carries 25592f72 and no 290fe125, and `_hnsw.pyd` carries neither). Fix: moved the two generated files `s22/catboost/app/vcs_info.json` and `__vcs_version__.c` plus the stale zip to `w25/stale/` (nothing deleted), re-ran the `cli` command above (`w25/cli.bat`, through `timeit.sh`; 4 ninja steps: regenerate both, compile, relink `catboost.exe`), cli-rc 0. Every result below is on the rebuilt archive. Anyone reusing a build tree for a new commit must remove that `vcs_info.json` first.
+
+| File | Bytes | sha256 |
+|---|---|---|
+| catboost-1.2.10+rocm10.2.amd0-cp310-cp310-win_amd64.whl | 30110303 | 2f8553f3a2ad92be556134e0c480a281b94d42d6ba66d4004b05e12bcf5e52c5 |
+| catboost-1.2.10+rocm10.2.amd0-cp311-cp311-win_amd64.whl | 30107922 | 2501f2f844c898812fd17f3d10663620c3674c3914690a29c515398281e0482e |
+| catboost-1.2.10+rocm10.2.amd0-cp312-cp312-win_amd64.whl | 30087053 | a4200a5f62f6a1f4a9958761ff776d4c02062fd195edfcd4aebd416824899668 |
+| catboost-1.2.10+rocm10.2.amd0-cp313-cp313-win_amd64.whl | 30072141 | 9afea8b0309c835b61ab2b7b278a88c8c627693391ddea744f4b17421d6b131f |
+| catboost-1.2.10+rocm10.2.amd0-cp314-cp314-win_amd64.whl | 30753651 | ba9251fd7756ebf5e65c8a420168851e731c585103e9811f7a21e4543329fedb |
+| catboost-1.2.10+rocm10.2.amd0-windows-x86_64.zip | 74917079 | 6d37bdd971ad98dcaeec5a6677bc07c534833dc630a16b15dbafa265d7adfebb |
+
+The files are about a third smaller than at 290fe125 (wheels 44.4 MB to 30.1 MB, archive 89.3 MB to 74.9 MB), consistent with optimized device code. Copied with a `SHA256SUMS` file (`sha256sum -c`: 6 of 6 OK) to `D:/Develop/release-assets/catboost-1.2/win-25592f72/`. `D:/Develop/release-assets/catboost-1.2/win/` (the 290fe125 files) was left untouched.
+
+### Checks (no GPU)
+- `python ci\build_rocm_release.py check --rocm-root <sdk devel> --allow-vc-redist <all six>` (`w25/check.bat`): `OK: 6 artifacts meet win_amd64`, rc 0 (run again on the rebuilt archive with the same result).
+- `scan_offload.py` (Python 3.14, `-I`) on the extracted `_catboost.pyd` of each wheel and `catboost.exe` of the archive: all six `1672 images, targets 22 gfx1010 ... gfx90a, RESULT OK 0`.
+- `agent_space/fpc/scan_o0.py` (gfx1151 slice): cp312 `_catboost.pyd` **9295 kernels, 10 with scratch**; `catboost.exe` **9295 kernels, 10 with scratch** (optimized code; the -O0 build had nearly all on scratch).
+- `catboost.exe --version`: Commit `25592f72a8a6d4a6d2564696edfdc142a6696c33`, Branch `heads/release/1.2.10.amd0`. The archive holds `catboost.exe`, `amdhip64_7.dll`, `amd_comgr.dll`, `rocm_kpack.dll`, `LICENSE` and `licenses/` (`NOTICES.txt` sha256 52d2c9ea42f14953ba8383c373a41fba2d7d841dd0c2ca2e5a67833dba948b4c, unchanged; `amd_comgr`, `hip`, `rocm_kpack`).
+- Module smoke, CPU only (`HIP_VISIBLE_DEVICES` empty), each wheel in a fresh venv (`w25/mv/v310..v314`, CPython 3.10.11, 3.11.9, 3.12.10, 3.13.13, 3.14.10) with `pip install <wheel> --extra-index-url https://stable.repo.amd.com/rocm/whl-next/`, `python -I p/v/modsmoke.py`: `__version__` == metadata `1.2.10+rocm10.2.amd0`, `import catboost.hnsw` OK, CPU accuracy 0.914 on all five. The installed `_catboost.pyd` of v312 and v314 has the same sha256 as the one in the wheel.
+
+### GPU smokes (after the build exited, one GPU process at a time)
+- Archive: `python ci\build_rocm_release.py smoke --archive <zip> --work-dir D:/Develop/winbuild/cb/p/v/w25/smoke_arch --gpu-ram-part 0.1 --reference-test-error D:/Develop/winbuild/cb/p/e2e/g3r25_p01_r1/test_error.tsv` (the reference is the 25592f72 revalidation's CLI e2e on the same synthetic set): run 0 and run 1 bestTest **0.1530259094**, `test_error.tsv` identical between runs and to the reference (which the revalidation found identical to Linux gfx942), `amdhip64_7.dll`, `amd_comgr.dll`, `rocm_kpack.dll` and `catboost.exe` loaded from the extracted folder, `OK`, rc 0. (290fe125 gave 0.1510619507 at -O0.)
+- Wheels, `python -I D:/Develop/winbuild/cb/smoke/smoke_p01.py` in the fresh v312 and v314 venvs, `HIP_VISIBLE_DEVICES=0`: both **gpu1 Logloss 0.16817938232421875 == gpu2, identical predictions True**, acc 0.926, CPU 0.1651536974603303 acc 0.927, `gpu_count` 1, HIP/comgr/kpack DLLs from the venv's `_rocm_sdk_core\bin`, `_catboost.pyd` from site-packages, `hnsw import OK`, rc 0, 6 s wall each (42 s at 290fe125). Same value as the 25592f72 revalidation's smoke.
+
+### Cleanup candidates (nothing deleted)
+`D:/Develop/winbuild/cb/p/v/out_25592f72` (the same six files as the release folder), `w25/stale/` (the stale-commit zip and the two old generated files), `w25/scan`, `w25/whlchk`, `w25/smoke_arch`, `w25/pysmoke`, the fresh venvs `w25/mv/v310..v314`; and once these files are accepted, `D:/Develop/release-assets/catboost-1.2/win/` (290fe125, superseded; jeff decides).
