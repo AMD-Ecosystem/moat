@@ -802,6 +802,242 @@
     {
       "id": "test:cpu-blocks",
       "evidence": "test_cpu_block_codegen.py 3 OK and test_cpu_block_dim.py 17 OK on linux-gfx942 (notes: Porting session 2) and windows-gfx1151 at 67342f9f (notes: Porting session 9, windows-gfx1151)"
+    },
+    {
+      "id": "test:test_package",
+      "evidence": "plan, Binding rulings: a test_package run is owed only when tools/llvm changes; git diff of tools/llvm is empty release-1.17 -> release-1.18 (f4c57f26..f2eaed82) and release-1.18 -> e52e8c16 (notes: 'Surface accounting at e52e8c16', read-only check), so warp-1.17's run stands (warp-1.17 notes, Porting session 5, Q7: LLVM 22.1.8 built, 'JIT add(2, 3) == 5')"
+    },
+    {
+      "id": "library:warp-native-aot",
+      "evidence": "Release wheel (Linux), e52e8c16: all 13 device translation units compiled for the 26 Linux targets with --offload-compress, 13 CCOB bundles in warp.so; Release wheel (Windows), e52e8c16: the 13 units for 22 targets, each bundle listed with clang-offload-bundler; 1.18's two new host sources (cpu_block_runtime.cpp, cpu_fiber.cpp) built on Linux (Porting session 2) and with ROCm's clang-cl (Porting session 9); scans returning bool with no stale HIP error (Porting session 2, B.2); Release wheel suite (linux-gfx942), 07d81655 and Release wheel suite (linux-gfx1100), 07d81655: full default suite from the Linux release wheel built at e52e8c16, gfx942 9459 (failures=1, a #16355 pool-off copy, OK alone 3 of 3), gfx1100 9461 OK (skipped=143); --warp-debug tiles 1020 OK (gfx942) and 992 + 28 OK (gfx1100)"
+    },
+    {
+      "id": "build_path:build_lib-hip-linux",
+      "evidence": "Release wheel (Linux), e52e8c16: python build_lib.py --rocm-path \"$(rocm-sdk path --root)\" --no-rocm-rpath -j 48 in manylinux_2_28, 'Warp build succeeded'; the documented one-target command in all four Linux validations at e52e8c16, each 'Warp build succeeded' with the known 40 nodiscard warnings; -DWP_BUILD_DLL in hip_opts (a91417fb, Porting session 1; Linux half of A.1 in Porting session 2)"
+    },
+    {
+      "id": "runtime:driver-api-dynamic-load",
+      "evidence": "carried from warp-1.17 by merge 79e4ef8a (notes: Porting session 1, Merge resolutions: every line the 1.17 port added is in the merged tree except the ones replaced on purpose; 'CUDA compile check (mi355), bf826edc' carried-delta check; 'Review 2026-12-23 (linux-gfx942, reviewer)' found the resolutions match the plan); 1.18 adds no driver API entry point and cuda_util.cpp/.h are unchanged from 1.17, so every HIP wrapper still goes through hip_driver_result() (Porting session 2, B.2); validations at e52e8c16 (notes: 'Validation 2026-12-23 (linux-gfx950|linux-gfx942|linux-gfx1100|linux-gfx1201|windows-gfx1151, validator), e52e8c16'): gfx950 one GPU 9459 OK (skipped=149); gfx942 two-GPU full suite 13767 with 5 known intermittents (4 #16355 pool-off copies, the texture trap child), each OK alone 3 of 3; gfx1100 two-GPU 13779 OK and one-GPU 9461 OK on HIP 1 (each HIP 0 suite had one radix bit-range intermittent, OK alone, present in 1.17.0 too per 'Radix-sort intermittent, 1.17.0 vs 1.18 (linux-gfx1100)'); gfx1201 9461 OK (skipped=149) at --maxjobs 2 (third start; the first two stopped on the false out-of-memory below Warp, 'Investigation: gfx1201 false out-of-memory'); windows-gfx1151 206 files, 9442 tests OK"
+    },
+    {
+      "id": "runtime:nvrtc-to-hiprtc",
+      "evidence": "carried from warp-1.17 by merge 79e4ef8a (notes: Porting session 1, Merge resolutions: every line the 1.17 port added is in the merged tree except the ones replaced on purpose; 'CUDA compile check (mi355), bf826edc' carried-delta check; 'Review 2026-12-23 (linux-gfx942, reviewer)' found the resolutions match the plan); 1.18's removed warp.config.verbose replaced by the log level in the HIP compile call (ecfc7cd6, Porting session 1, A.2), so every hipRTC compile of every later round went through it; -enable-dfa-jump-thread=false kept (Porting session 1, re-read of warp.cu; the first Review checked the AOT units need no such flag); hipRTC kernels compile and run in the validations at e52e8c16 (notes: 'Validation 2026-12-23 (linux-gfx950|linux-gfx942|linux-gfx1100|linux-gfx1201|windows-gfx1151, validator), e52e8c16'): gfx950 one GPU 9459 OK (skipped=149); gfx942 two-GPU full suite 13767 with 5 known intermittents (4 #16355 pool-off copies, the texture trap child), each OK alone 3 of 3; gfx1100 two-GPU 13779 OK and one-GPU 9461 OK on HIP 1 (each HIP 0 suite had one radix bit-range intermittent, OK alone, present in 1.17.0 too per 'Radix-sort intermittent, 1.17.0 vs 1.18 (linux-gfx1100)'); gfx1201 9461 OK (skipped=149) at --maxjobs 2 (third start; the first two stopped on the false out-of-memory below Warp, 'Investigation: gfx1201 false out-of-memory'); windows-gfx1151 206 files, 9442 tests OK; Release wheel suite (linux-gfx942), 07d81655 and Release wheel suite (linux-gfx1100), 07d81655: full default suite from the Linux release wheel built at e52e8c16, gfx942 9459 (failures=1, a #16355 pool-off copy, OK alone 3 of 3), gfx1100 9461 OK (skipped=143); --warp-debug tiles 1020 OK (gfx942) and 992 + 28 OK (gfx1100)"
+    },
+    {
+      "id": "runtime:device-arch-selection",
+      "evidence": "carried from warp-1.17 by merge 79e4ef8a (notes: Porting session 1, Merge resolutions: every line the 1.17 port added is in the merged tree except the ones replaced on purpose; 'CUDA compile check (mi355), bf826edc' carried-delta check; 'Review 2026-12-23 (linux-gfx942, reviewer)' found the resolutions match the plan); 1.18's toolkit and architecture checks key on toolkit_version, which stays None on HIP, so they do not fire (Porting session 1, re-read of context.py); test_devices 20 OK in both two-GPU sessions at e52e8c16 (gfx942, gfx1100) and the full suites at e52e8c16 on gfx942, gfx950, gfx1100, gfx1201 and gfx1151"
+    },
+    {
+      "id": "runtime:device-compile-predicate",
+      "evidence": "bd7c20c8 (C.2) and a91417fb (api.h) add the HIP predicate to 1.18's new __CUDA_ARCH__ gates; the grep of HIP-less gates gives 37 hits, the same set as 1.17 apart from one gate 1.18 removed (Porting session 3, C.2; confirmed in 'Review 2026-12-23 (linux-gfx942, reviewer)'); the source-include C++ example compiles generated source with the HIP compiler on gfx942 (Porting session 3) and gfx1151 (ctest 4 of 4 at e52e8c16, 'Validation 2026-12-23 (windows-gfx1151, validator), e52e8c16'); CUDA preprocessed units differ only by an #if line split ('CUDA compile check (mi355), bf826edc'); validations at e52e8c16 (notes: 'Validation 2026-12-23 (linux-gfx950|linux-gfx942|linux-gfx1100|linux-gfx1201|windows-gfx1151, validator), e52e8c16'): gfx950 one GPU 9459 OK (skipped=149); gfx942 two-GPU full suite 13767 with 5 known intermittents (4 #16355 pool-off copies, the texture trap child), each OK alone 3 of 3; gfx1100 two-GPU 13779 OK and one-GPU 9461 OK on HIP 1 (each HIP 0 suite had one radix bit-range intermittent, OK alone, present in 1.17.0 too per 'Radix-sort intermittent, 1.17.0 vs 1.18 (linux-gfx1100)'); gfx1201 9461 OK (skipped=149) at --maxjobs 2 (third start; the first two stopped on the false out-of-memory below Warp, 'Investigation: gfx1201 false out-of-memory'); windows-gfx1151 206 files, 9442 tests OK"
+    },
+    {
+      "id": "runtime:cuda-crt-header",
+      "evidence": "carried from warp-1.17 by merge 79e4ef8a (notes: Porting session 1, Merge resolutions: every line the 1.17 port added is in the merged tree except the ones replaced on purpose; 'CUDA compile check (mi355), bf826edc' carried-delta check; 'Review 2026-12-23 (linux-gfx942, reviewer)' found the resolutions match the plan); crt.h conflict resolved as planned (WP_API to api.h, the HIP term kept; Porting session 1); hipRTC kernels compile in the validations at e52e8c16 (notes: 'Validation 2026-12-23 (linux-gfx950|linux-gfx942|linux-gfx1100|linux-gfx1201|windows-gfx1151, validator), e52e8c16'): gfx950 one GPU 9459 OK (skipped=149); gfx942 two-GPU full suite 13767 with 5 known intermittents (4 #16355 pool-off copies, the texture trap child), each OK alone 3 of 3; gfx1100 two-GPU 13779 OK and one-GPU 9461 OK on HIP 1 (each HIP 0 suite had one radix bit-range intermittent, OK alone, present in 1.17.0 too per 'Radix-sort intermittent, 1.17.0 vs 1.18 (linux-gfx1100)'); gfx1201 9461 OK (skipped=149) at --maxjobs 2 (third start; the first two stopped on the false out-of-memory below Warp, 'Investigation: gfx1201 false out-of-memory'); windows-gfx1151 206 files, 9442 tests OK; Release wheel suite (linux-gfx942), 07d81655 and Release wheel suite (linux-gfx1100), 07d81655: full default suite from the Linux release wheel built at e52e8c16, gfx942 9459 (failures=1, a #16355 pool-off copy, OK alone 3 of 3), gfx1100 9461 OK (skipped=143); --warp-debug tiles 1020 OK (gfx942) and 992 + 28 OK (gfx1100)"
+    },
+    {
+      "id": "device:ptx-inline-asm",
+      "evidence": "carried from warp-1.17 by merge 79e4ef8a (notes: Porting session 1, Merge resolutions: every line the 1.17 port added is in the merged tree except the ones replaced on purpose; 'CUDA compile check (mi355), bf826edc' carried-delta check; 'Review 2026-12-23 (linux-gfx942, reviewer)' found the resolutions match the plan); 1.18's deterministic.h macro changes merged into the port's __HIP_DEVICE_COMPILE__ branch (Porting session 1, re-read); deterministic/* 210 pass / 4 skip on gfx942 and gfx1100 (Porting sessions 3 and 4); test_deterministic* 116 OK (skipped=2) with the allocation cache off on gfx950 and gfx942 at e52e8c16; validations at e52e8c16 (notes: 'Validation 2026-12-23 (linux-gfx950|linux-gfx942|linux-gfx1100|linux-gfx1201|windows-gfx1151, validator), e52e8c16'): gfx950 one GPU 9459 OK (skipped=149); gfx942 two-GPU full suite 13767 with 5 known intermittents (4 #16355 pool-off copies, the texture trap child), each OK alone 3 of 3; gfx1100 two-GPU 13779 OK and one-GPU 9461 OK on HIP 1 (each HIP 0 suite had one radix bit-range intermittent, OK alone, present in 1.17.0 too per 'Radix-sort intermittent, 1.17.0 vs 1.18 (linux-gfx1100)'); gfx1201 9461 OK (skipped=149) at --maxjobs 2 (third start; the first two stopped on the false out-of-memory below Warp, 'Investigation: gfx1201 false out-of-memory'); windows-gfx1151 206 files, 9442 tests OK"
+    },
+    {
+      "id": "device:tile-wavefront-width",
+      "evidence": "1.18's lane-mask macros with HIP values (22994197) and the tile radix sort kept in 32-thread groups on wave64 (c89a7981, shown failing 0 of 20 before and 20 of 20 after, Porting session 1); tile files at e52e8c16 in release and debug mode: gfx942 1021 (skipped=17) per GPU and 1020 OK in debug, gfx950 1021 OK and 1020 debug (1007 pass, 13 skip), gfx1100 1021 OK and 992 + 28 OK in debug, two-GPU debug tiles 1436 OK, gfx1201 1021 OK and 992 + 28 OK in debug (the four Linux 'Validation 2026-12-23 ... e52e8c16' sections); every *_single_warp case and test_tile_sort_radix_path on wave64 and wave32 (Porting sessions 3 and 4); the struct tile_reduce overload restored to upstream's (da0e84b2, 'CUDA compile check (mi355), 5c5d62d4'); Release wheel suite (linux-gfx942), 07d81655 and Release wheel suite (linux-gfx1100), 07d81655: full default suite from the Linux release wheel built at e52e8c16, gfx942 9459 (failures=1, a #16355 pool-off copy, OK alone 3 of 3), gfx1100 9461 OK (skipped=143); --warp-debug tiles 1020 OK (gfx942) and 992 + 28 OK (gfx1100)"
+    },
+    {
+      "id": "feature:cub-to-hipcub",
+      "evidence": "carried from warp-1.17 by merge 79e4ef8a (notes: Porting session 1, Merge resolutions: every line the 1.17 port added is in the merged tree except the ones replaced on purpose; 'CUDA compile check (mi355), bf826edc' carried-delta check; 'Review 2026-12-23 (linux-gfx942, reviewer)' found the resolutions match the plan); 1.18's two-iterator SortPairs call made to compile on hipCUB with one functor type (4927166f, B.1, mutation check in Porting session 2); the segmented-sort copy-back for odd pass counts (67342f9f, 03b2533f; Porting sessions 7 and 10); test_utils 115 OK (skipped=3), test_sparse 66 OK, test_hash_grid 46 OK, test_deterministic* 116 OK with the allocation cache off on gfx950 and gfx942 at e52e8c16; segsort_many.py to 100,000,000 segments 0 wrong on gfx950, gfx1100, gfx1201 at e52e8c16. Limit: rocPRIM's own grid limit under graph capture (16,777,216 segments), also in 1.17.0, deferral rocprim-segmented-radix-sort-capture-grid-limit awaiting jeff's ruling ('Review 2026-12-23 (linux-gfx942, reviewer): re-review at be309f82')"
+    },
+    {
+      "id": "feature:cubql-backend",
+      "evidence": "carried from warp-1.17 by merge 79e4ef8a (notes: Porting session 1, Merge resolutions: every line the 1.17 port added is in the merged tree except the ones replaced on purpose; 'CUDA compile check (mi355), bf826edc' carried-delta check; 'Review 2026-12-23 (linux-gfx942, reviewer)' found the resolutions match the plan); cuBQL unchanged upstream in 1.18; bvh_cubql.cu compiles for 26 Linux and 22 Windows targets (Release wheel (Linux), e52e8c16; Release wheel (Windows), e52e8c16); geometry.test_bvh* and test_mesh_query* 88 OK on gfx942 ('Review 2026-12-23 (linux-gfx942, reviewer)'); Release wheel suite (linux-gfx942), 07d81655 and Release wheel suite (linux-gfx1100), 07d81655: full default suite from the Linux release wheel built at e52e8c16, gfx942 9459 (failures=1, a #16355 pool-off copy, OK alone 3 of 3), gfx1100 9461 OK (skipped=143); --warp-debug tiles 1020 OK (gfx942) and 992 + 28 OK (gfx1100)"
+    },
+    {
+      "id": "feature:graph-capture",
+      "evidence": "carried from warp-1.17 by merge 79e4ef8a (notes: Porting session 1, Merge resolutions: every line the 1.17 port added is in the merged tree except the ones replaced on purpose; 'CUDA compile check (mi355), bf826edc' carried-delta check; 'Review 2026-12-23 (linux-gfx942, reviewer)' found the resolutions match the plan); the two graph workarounds (no free node, AutoFreeOnLaunch) hold for 1.18's APIC BSR topology replay (Porting session 2, B.3; Porting session 4, section 3); test_graph 78 OK (skipped=13 / 12) and test_capture_mode 6 OK in the two-GPU sessions at e52e8c16 on gfx942 and gfx1100, test_graph 46 OK (skipped=7) with the cache off on gfx950 and gfx942 at e52e8c16; conditional nodes refused by the 1.14 ruling (scoped out); validations at e52e8c16 (notes: 'Validation 2026-12-23 (linux-gfx950|linux-gfx942|linux-gfx1100|linux-gfx1201|windows-gfx1151, validator), e52e8c16'): gfx950 one GPU 9459 OK (skipped=149); gfx942 two-GPU full suite 13767 with 5 known intermittents (4 #16355 pool-off copies, the texture trap child), each OK alone 3 of 3; gfx1100 two-GPU 13779 OK and one-GPU 9461 OK on HIP 1 (each HIP 0 suite had one radix bit-range intermittent, OK alone, present in 1.17.0 too per 'Radix-sort intermittent, 1.17.0 vs 1.18 (linux-gfx1100)'); gfx1201 9461 OK (skipped=149) at --maxjobs 2 (third start; the first two stopped on the false out-of-memory below Warp, 'Investigation: gfx1201 false out-of-memory'); windows-gfx1151 206 files, 9442 tests OK"
+    },
+    {
+      "id": "feature:ipc-peer-pinned-managed",
+      "evidence": "carried from warp-1.17 by merge 79e4ef8a (notes: Porting session 1, Merge resolutions: every line the 1.17 port added is in the merged tree except the ones replaced on purpose; 'CUDA compile check (mi355), bf826edc' carried-delta check; 'Review 2026-12-23 (linux-gfx942, reviewer)' found the resolutions match the plan); two-GPU sessions at e52e8c16: test_ipc 8 OK, test_peer 5 OK (skipped=1), test_multigpu 5 OK, test_unified_memory 54 OK, test_hip_alloc_cache 24 OK with test_peer_access in its own process (e52e8c16, Porting session 11) on gfx942 and gfx1100, and forced p2p 6510 OK (skipped=2810) on gfx1100 ('Validation 2026-12-23 (linux-gfx942|linux-gfx1100, validator), e52e8c16'; 'Review 2026-12-23 (linux-gfx942, reviewer): re-review at e52e8c16')"
+    },
+    {
+      "id": "feature:streams-events",
+      "evidence": "carried from warp-1.17 by merge 79e4ef8a (notes: Porting session 1, Merge resolutions: every line the 1.17 port added is in the merged tree except the ones replaced on purpose; 'CUDA compile check (mi355), bf826edc' carried-delta check; 'Review 2026-12-23 (linux-gfx942, reviewer)' found the resolutions match the plan); test_streams 56 OK (skipped=4) and test_async (3533 OK on gfx942, 6317 OK on gfx1100) in the two-GPU sessions at e52e8c16; the #16355 pool-off copy intermittent's rate is not higher than 1.17.0's ('Copy-failure rate, 1.17.0 vs 1.18 (linux-gfx942)'); validations at e52e8c16 (notes: 'Validation 2026-12-23 (linux-gfx950|linux-gfx942|linux-gfx1100|linux-gfx1201|windows-gfx1151, validator), e52e8c16'): gfx950 one GPU 9459 OK (skipped=149); gfx942 two-GPU full suite 13767 with 5 known intermittents (4 #16355 pool-off copies, the texture trap child), each OK alone 3 of 3; gfx1100 two-GPU 13779 OK and one-GPU 9461 OK on HIP 1 (each HIP 0 suite had one radix bit-range intermittent, OK alone, present in 1.17.0 too per 'Radix-sort intermittent, 1.17.0 vs 1.18 (linux-gfx1100)'); gfx1201 9461 OK (skipped=149) at --maxjobs 2 (third start; the first two stopped on the false out-of-memory below Warp, 'Investigation: gfx1201 false out-of-memory'); windows-gfx1151 206 files, 9442 tests OK"
+    },
+    {
+      "id": "feature:gl-interop",
+      "evidence": "GL buffer interop under GLX zero-copy (RESULT PASS, no warning) and the OpenGLRenderer interop path (8 registered, 0 failed; GLX and EGL frames identical) on gfx1100 at 5daf7903 (notes: Porting session 6, section 6); gl_buffer.py glx interop again PASS on gfx1100 at 67342f9f ('Release-notes check (linux-gfx1100), 67342f9f'); test_render_opengl 10 OK in the e52e8c16 suites; the later commits do not touch it: 67342f9f and 03b2533f change only the segmented-sort copy-back in sort.cu (which never launches on gfx942/gfx1100, 'Segmented sort check (gfx942|gfx1100), 67342f9f'), 078091a5 is docs, be309f82 a docstring, e52e8c16 one test. Limits: the plan's GLX row names gfx1201, where no 1.18 head ran it (gfx1100 runs the same code path); wp.GLTextureResource unsupported as in 1.14-1.17 (ROCm/rocm-systems#15971, still holds at 67342f9f)"
+    },
+    {
+      "id": "feature:python-device-plumbing",
+      "evidence": "carried from warp-1.17 by merge 79e4ef8a (notes: Porting session 1, Merge resolutions: every line the 1.17 port added is in the merged tree except the ones replaced on purpose; 'CUDA compile check (mi355), bf826edc' carried-delta check; 'Review 2026-12-23 (linux-gfx942, reviewer)' found the resolutions match the plan); 1.18's context.py checks stay inert on HIP and the port's 52 context.py hunks are intact (Porting session 1, re-read); banner, device names and arch names right on every platform at e52e8c16 and in both release wheel smoke tests (Release wheel (Linux), e52e8c16; Release wheel (Windows), e52e8c16); validations at e52e8c16 (notes: 'Validation 2026-12-23 (linux-gfx950|linux-gfx942|linux-gfx1100|linux-gfx1201|windows-gfx1151, validator), e52e8c16'): gfx950 one GPU 9459 OK (skipped=149); gfx942 two-GPU full suite 13767 with 5 known intermittents (4 #16355 pool-off copies, the texture trap child), each OK alone 3 of 3; gfx1100 two-GPU 13779 OK and one-GPU 9461 OK on HIP 1 (each HIP 0 suite had one radix bit-range intermittent, OK alone, present in 1.17.0 too per 'Radix-sort intermittent, 1.17.0 vs 1.18 (linux-gfx1100)'); gfx1201 9461 OK (skipped=149) at --maxjobs 2 (third start; the first two stopped on the false out-of-memory below Warp, 'Investigation: gfx1201 false out-of-memory'); windows-gfx1151 206 files, 9442 tests OK. Limit: torch interop ran only on Windows (torch 2.15.0+rocm10.2.0 in the gfx1151 test venv); the Linux venvs had no torch or JAX"
+    },
+    {
+      "id": "feature:matrix-core-tile-matmul",
+      "evidence": "carried from warp-1.17 by merge 79e4ef8a (notes: Porting session 1, Merge resolutions: every line the 1.17 port added is in the merged tree except the ones replaced on purpose; 'CUDA compile check (mi355), bf826edc' carried-delta check; 'Review 2026-12-23 (linux-gfx942, reviewer)' found the resolutions match the plan); the merge kept the port's tile_matmul_mma.h path (Porting session 1); 16 v_wmma in each of the two test_tile_matmul_strides modules on gfx1100 at e52e8c16 ('Validation 2026-12-23 (linux-gfx1100, validator), e52e8c16'); tile Cholesky, solve and matmul in release and debug mode on gfx942 and gfx1100 (Porting sessions 3 and 4) and in the e52e8c16 tile runs on all four Linux arches; Release wheel suite (linux-gfx942), 07d81655 and Release wheel suite (linux-gfx1100), 07d81655: full default suite from the Linux release wheel built at e52e8c16, gfx942 9459 (failures=1, a #16355 pool-off copy, OK alone 3 of 3), gfx1100 9461 OK (skipped=143); --warp-debug tiles 1020 OK (gfx942) and 992 + 28 OK (gfx1100)"
+    },
+    {
+      "id": "feature:hip-performance-paths",
+      "evidence": "carried from warp-1.17 by merge 79e4ef8a (notes: Porting session 1, Merge resolutions: every line the 1.17 port added is in the merged tree except the ones replaced on purpose; 'CUDA compile check (mi355), bf826edc' carried-delta check; 'Review 2026-12-23 (linux-gfx942, reviewer)' found the resolutions match the plan); exercised by the geometry and fem tests (TestFemExamples, TestFemShape among the longest) in the Release wheel suite (linux-gfx942), 07d81655 and Release wheel suite (linux-gfx1100), 07d81655: full default suite from the Linux release wheel built at e52e8c16, gfx942 9459 (failures=1, a #16355 pool-off copy, OK alone 3 of 3), gfx1100 9461 OK (skipped=143); --warp-debug tiles 1020 OK (gfx942) and 992 + 28 OK (gfx1100); BVH traversal: 1.17's loop on HIP by ruling (5daf7903, 'Ruling: BVH query loop on AMD GPUs', Porting sessions 5 and 6; the remainder closed with no change, 'Ruling: BVH stack-index shortcut (2026-12-21)')"
+    },
+    {
+      "id": "packaging:wheel-windows",
+      "evidence": "Release wheel (Windows), e52e8c16: warp_lang-1.18.0+rocm10.2.amd0-py3-none-win_amd64.whl, 40,143,473 bytes, sha256 198cd7c72adfc0f681ad1512168ab8ef4580ae39e44b5c81a4eb04ea6ef0b481, 22 targets in all 13 bundles, warp.lib and warp-clang.lib shipped (1.18's import libraries), dependents amdhip64_7.dll, hiprtc0717.dll, KERNEL32.dll, only the four expected neutral-directory __FILE__ strings, smoke test of the exact file in a clean venv on gfx1151 (SMOKE PASS); the import-library smoke program against a gfx1151 wheel of e52e8c16 passes ('Validation 2026-12-23 (windows-gfx1151, validator), e52e8c16')"
+    },
+    {
+      "id": "packaging:wheel-licences",
+      "evidence": "both release wheels: LICENSE.md plus the same 15 licenses/ files as 1.17; no CUDA, NVRTC or libmathdx notice and no CUDA library member (notes: Release wheel (Linux), e52e8c16 and Release wheel (Windows), e52e8c16)"
+    },
+    {
+      "id": "packaging:release-tag-workflows",
+      "evidence": "the fork's .github/workflows at e52e8c16, read without checking out (notes: 'Surface accounting at e52e8c16'): unchanged since 5c5d62d4, where Porting session 3 (E and A.7) found the only tags: trigger is draft-release.yml ('v*'), its job gated if: github.repository == 'NVIDIA/warp'; ci.yml and codeql.yml push filters are main and release-*, sphinx.yml main and release-[0-9]*.[0-9]*, pr.yml and changelog.yml pull-request/[0-9]+, build-warp-cpp-test-env-image.yml main (gated to NVIDIA/warp); none matches release/1.18.0.amd0, and no tag push other than v* starts a job, which is gated off on the fork"
+    },
+    {
+      "id": "test:warp-tests-default-suite",
+      "evidence": "validations at e52e8c16 (notes: 'Validation 2026-12-23 (linux-gfx950|linux-gfx942|linux-gfx1100|linux-gfx1201|windows-gfx1151, validator), e52e8c16'): gfx950 one GPU 9459 OK (skipped=149); gfx942 two-GPU full suite 13767 with 5 known intermittents (4 #16355 pool-off copies, the texture trap child), each OK alone 3 of 3; gfx1100 two-GPU 13779 OK and one-GPU 9461 OK on HIP 1 (each HIP 0 suite had one radix bit-range intermittent, OK alone, present in 1.17.0 too per 'Radix-sort intermittent, 1.17.0 vs 1.18 (linux-gfx1100)'); gfx1201 9461 OK (skipped=149) at --maxjobs 2 (third start; the first two stopped on the false out-of-memory below Warp, 'Investigation: gfx1201 false out-of-memory'); windows-gfx1151 206 files, 9442 tests OK; Release wheel suite (linux-gfx942), 07d81655 and Release wheel suite (linux-gfx1100), 07d81655: full default suite from the Linux release wheel built at e52e8c16, gfx942 9459 (failures=1, a #16355 pool-off copy, OK alone 3 of 3), gfx1100 9461 OK (skipped=143); --warp-debug tiles 1020 OK (gfx942) and 992 + 28 OK (gfx1100)"
+    },
+    {
+      "id": "test:tile",
+      "evidence": "tile files at e52e8c16 on gfx942, gfx950, gfx1100 and gfx1201 in release and debug mode (the four Linux 'Validation 2026-12-23 ... e52e8c16' sections: gfx950 1021 OK and 1007 pass / 13 skip in debug; gfx942 1021 (skipped=17) per GPU, 1020 OK in debug; gfx1100 1021 OK, 992 + 28 OK in debug, two-GPU debug 1436 OK; gfx1201 1021 OK, 992 + 28 OK in debug), the windows-gfx1151 suite (all tile files OK); debug runs leave out test_tile_struct_constructor_assign_stack_cpu (upstream CPU assertion, deferral warp-cpu-blocks-debug-broadcast-assert, not applicable); tile runs on the V100 with libmathdx at 5c5d62d4 1016 OK ('CUDA GPU check of the fork at 5c5d62d4'); Release wheel suite (linux-gfx942), 07d81655 and Release wheel suite (linux-gfx1100), 07d81655: full default suite from the Linux release wheel built at e52e8c16, gfx942 9459 (failures=1, a #16355 pool-off copy, OK alone 3 of 3), gfx1100 9461 OK (skipped=143); --warp-debug tiles 1020 OK (gfx942) and 992 + 28 OK (gfx1100)"
+    },
+    {
+      "id": "test:cuda-runtime",
+      "evidence": "warp/tests/cuda files in every e52e8c16 suite: validations at e52e8c16 (notes: 'Validation 2026-12-23 (linux-gfx950|linux-gfx942|linux-gfx1100|linux-gfx1201|windows-gfx1151, validator), e52e8c16'): gfx950 one GPU 9459 OK (skipped=149); gfx942 two-GPU full suite 13767 with 5 known intermittents (4 #16355 pool-off copies, the texture trap child), each OK alone 3 of 3; gfx1100 two-GPU 13779 OK and one-GPU 9461 OK on HIP 1 (each HIP 0 suite had one radix bit-range intermittent, OK alone, present in 1.17.0 too per 'Radix-sort intermittent, 1.17.0 vs 1.18 (linux-gfx1100)'); gfx1201 9461 OK (skipped=149) at --maxjobs 2 (third start; the first two stopped on the false out-of-memory below Warp, 'Investigation: gfx1201 false out-of-memory'); windows-gfx1151 206 files, 9442 tests OK; the 15-file two-GPU sessions at e52e8c16 (4120 tests, 0 failures on gfx942 in the re-review; every file OK on gfx1100); test_texture_compiler 56 of 56 with the PTX configurations compiling code objects on HIP (Porting sessions 3 and 4)"
+    },
+    {
+      "id": "test:geometry-bvh-volume",
+      "evidence": "geometry/* 635 pass / 2 skip on gfx942 and 634 / 2 on gfx1100 at 5c5d62d4 (Porting sessions 3 and 4), BVH and mesh tests in both modes after the BVH ruling (Porting sessions 5 and 6), geometry files 311 OK and test_bvh*/test_mesh_query* 88 OK on gfx942 at 078091a5 ('Review 2026-12-23 (linux-gfx942, reviewer)'); test_volume* in the e52e8c16 suites; validations at e52e8c16 (notes: 'Validation 2026-12-23 (linux-gfx950|linux-gfx942|linux-gfx1100|linux-gfx1201|windows-gfx1151, validator), e52e8c16'): gfx950 one GPU 9459 OK (skipped=149); gfx942 two-GPU full suite 13767 with 5 known intermittents (4 #16355 pool-off copies, the texture trap child), each OK alone 3 of 3; gfx1100 two-GPU 13779 OK and one-GPU 9461 OK on HIP 1 (each HIP 0 suite had one radix bit-range intermittent, OK alone, present in 1.17.0 too per 'Radix-sort intermittent, 1.17.0 vs 1.18 (linux-gfx1100)'); gfx1201 9461 OK (skipped=149) at --maxjobs 2 (third start; the first two stopped on the false out-of-memory below Warp, 'Investigation: gfx1201 false out-of-memory'); windows-gfx1151 206 files, 9442 tests OK; Release wheel suite (linux-gfx942), 07d81655 and Release wheel suite (linux-gfx1100), 07d81655: full default suite from the Linux release wheel built at e52e8c16, gfx942 9459 (failures=1, a #16355 pool-off copy, OK alone 3 of 3), gfx1100 9461 OK (skipped=143); --warp-debug tiles 1020 OK (gfx942) and 992 + 28 OK (gfx1100)"
+    },
+    {
+      "id": "test:fem",
+      "evidence": "warp/tests/fem in the validations at e52e8c16 (notes: 'Validation 2026-12-23 (linux-gfx950|linux-gfx942|linux-gfx1100|linux-gfx1201|windows-gfx1151, validator), e52e8c16'): gfx950 one GPU 9459 OK (skipped=149); gfx942 two-GPU full suite 13767 with 5 known intermittents (4 #16355 pool-off copies, the texture trap child), each OK alone 3 of 3; gfx1100 two-GPU 13779 OK and one-GPU 9461 OK on HIP 1 (each HIP 0 suite had one radix bit-range intermittent, OK alone, present in 1.17.0 too per 'Radix-sort intermittent, 1.17.0 vs 1.18 (linux-gfx1100)'); gfx1201 9461 OK (skipped=149) at --maxjobs 2 (third start; the first two stopped on the false out-of-memory below Warp, 'Investigation: gfx1201 false out-of-memory'); windows-gfx1151 206 files, 9442 tests OK; Release wheel suite (linux-gfx942), 07d81655 and Release wheel suite (linux-gfx1100), 07d81655: full default suite from the Linux release wheel built at e52e8c16, gfx942 9459 (failures=1, a #16355 pool-off copy, OK alone 3 of 3), gfx1100 9461 OK (skipped=143); --warp-debug tiles 1020 OK (gfx942) and 992 + 28 OK (gfx1100) (TestFemExamples 422 s and 477 s, TestFemShape 243 s and 272 s among the longest, all passing)"
+    },
+    {
+      "id": "test:graph-capture",
+      "evidence": "test_graph, cuda capture files and test_apic*: test_apic* 182 OK (skipped=7) with the allocation cache off on gfx942 at e52e8c16, test_graph 78 OK in the two-GPU sessions at e52e8c16 on gfx942 and gfx1100, 46 OK with the cache off on gfx950 and gfx942; the four test_save_load_bsr_* and padded BSR transpose captures relaunched three times (Porting session 2, B.3; Porting session 4, section 3); validations at e52e8c16 (notes: 'Validation 2026-12-23 (linux-gfx950|linux-gfx942|linux-gfx1100|linux-gfx1201|windows-gfx1151, validator), e52e8c16'): gfx950 one GPU 9459 OK (skipped=149); gfx942 two-GPU full suite 13767 with 5 known intermittents (4 #16355 pool-off copies, the texture trap child), each OK alone 3 of 3; gfx1100 two-GPU 13779 OK and one-GPU 9461 OK on HIP 1 (each HIP 0 suite had one radix bit-range intermittent, OK alone, present in 1.17.0 too per 'Radix-sort intermittent, 1.17.0 vs 1.18 (linux-gfx1100)'); gfx1201 9461 OK (skipped=149) at --maxjobs 2 (third start; the first two stopped on the false out-of-memory below Warp, 'Investigation: gfx1201 false out-of-memory'); windows-gfx1151 206 files, 9442 tests OK; conditional nodes and pause/resume skip by the 1.14 ruling"
+    },
+    {
+      "id": "test:interop",
+      "evidence": "warp/tests/interop in the validations at e52e8c16 (notes: 'Validation 2026-12-23 (linux-gfx950|linux-gfx942|linux-gfx1100|linux-gfx1201|windows-gfx1151, validator), e52e8c16'): gfx950 one GPU 9459 OK (skipped=149); gfx942 two-GPU full suite 13767 with 5 known intermittents (4 #16355 pool-off copies, the texture trap child), each OK alone 3 of 3; gfx1100 two-GPU 13779 OK and one-GPU 9461 OK on HIP 1 (each HIP 0 suite had one radix bit-range intermittent, OK alone, present in 1.17.0 too per 'Radix-sort intermittent, 1.17.0 vs 1.18 (linux-gfx1100)'); gfx1201 9461 OK (skipped=149) at --maxjobs 2 (third start; the first two stopped on the false out-of-memory below Warp, 'Investigation: gfx1201 false out-of-memory'); windows-gfx1151 206 files, 9442 tests OK; Release wheel suite (linux-gfx942), 07d81655 and Release wheel suite (linux-gfx1100), 07d81655: full default suite from the Linux release wheel built at e52e8c16, gfx942 9459 (failures=1, a #16355 pool-off copy, OK alone 3 of 3), gfx1100 9461 OK (skipped=143); --warp-debug tiles 1020 OK (gfx942) and 992 + 28 OK (gfx1100). Limits: the Linux venvs had no torch or JAX, so torch interop ran only in the windows-gfx1151 suite (torch 2.15.0+rocm10.2.0 in the test venv, every file OK) and the JAX tests skip ('JAX too old', 10 on Windows); dlpack cases run everywhere"
+    },
+    {
+      "id": "test:matrix",
+      "evidence": "warp/tests/matrix in the validations at e52e8c16 (notes: 'Validation 2026-12-23 (linux-gfx950|linux-gfx942|linux-gfx1100|linux-gfx1201|windows-gfx1151, validator), e52e8c16'): gfx950 one GPU 9459 OK (skipped=149); gfx942 two-GPU full suite 13767 with 5 known intermittents (4 #16355 pool-off copies, the texture trap child), each OK alone 3 of 3; gfx1100 two-GPU 13779 OK and one-GPU 9461 OK on HIP 1 (each HIP 0 suite had one radix bit-range intermittent, OK alone, present in 1.17.0 too per 'Radix-sort intermittent, 1.17.0 vs 1.18 (linux-gfx1100)'); gfx1201 9461 OK (skipped=149) at --maxjobs 2 (third start; the first two stopped on the false out-of-memory below Warp, 'Investigation: gfx1201 false out-of-memory'); windows-gfx1151 206 files, 9442 tests OK; Release wheel suite (linux-gfx942), 07d81655 and Release wheel suite (linux-gfx1100), 07d81655: full default suite from the Linux release wheel built at e52e8c16, gfx942 9459 (failures=1, a #16355 pool-off copy, OK alone 3 of 3), gfx1100 9461 OK (skipped=143); --warp-debug tiles 1020 OK (gfx942) and 992 + 28 OK (gfx1100)"
+    },
+    {
+      "id": "test:aot",
+      "evidence": "test_module_aot.py in every e52e8c16 full suite (one suite at a time per installed package, as the For validators note requires; the one TestModuleAOT failure on gfx1100 came from two suites sharing one package and is void, 'Validation 2026-12-23 (linux-gfx1100, validator), e52e8c16', Void attempts); validations at e52e8c16 (notes: 'Validation 2026-12-23 (linux-gfx950|linux-gfx942|linux-gfx1100|linux-gfx1201|windows-gfx1151, validator), e52e8c16'): gfx950 one GPU 9459 OK (skipped=149); gfx942 two-GPU full suite 13767 with 5 known intermittents (4 #16355 pool-off copies, the texture trap child), each OK alone 3 of 3; gfx1100 two-GPU 13779 OK and one-GPU 9461 OK on HIP 1 (each HIP 0 suite had one radix bit-range intermittent, OK alone, present in 1.17.0 too per 'Radix-sort intermittent, 1.17.0 vs 1.18 (linux-gfx1100)'); gfx1201 9461 OK (skipped=149) at --maxjobs 2 (third start; the first two stopped on the false out-of-memory below Warp, 'Investigation: gfx1201 false out-of-memory'); windows-gfx1151 206 files, 9442 tests OK; Release wheel suite (linux-gfx942), 07d81655 and Release wheel suite (linux-gfx1100), 07d81655: full default suite from the Linux release wheel built at e52e8c16, gfx942 9459 (failures=1, a #16355 pool-off copy, OK alone 3 of 3), gfx1100 9461 OK (skipped=143); --warp-debug tiles 1020 OK (gfx942) and 992 + 28 OK (gfx1100)"
+    },
+    {
+      "id": "test:examples",
+      "evidence": "test_examples.py in the Release wheel suite (linux-gfx942), 07d81655 and Release wheel suite (linux-gfx1100), 07d81655: full default suite from the Linux release wheel built at e52e8c16, gfx942 9459 (failures=1, a #16355 pool-off copy, OK alone 3 of 3), gfx1100 9461 OK (skipped=143); --warp-debug tiles 1020 OK (gfx942) and 992 + 28 OK (gfx1100); windows-gfx1151 test_examples.py Ran 53, OK, held alone at e52e8c16 ('Validation 2026-12-23 (windows-gfx1151, validator), e52e8c16'); the one example_mesh segfault seen was with 1.17.0, and 10 of 10 alone OK ('Radix-sort intermittent, 1.17.0 vs 1.18 (linux-gfx1100)')"
+    },
+    {
+      "id": "test:cpu-regression",
+      "evidence": "Porting session 1, Phase 0 proof: CPU-only builds with GPUs hidden, pristine release-1.18 4336 OK (skipped=629) and the port at bf826edc 4394 OK, every pristine pass also passing; at e52e8c16 the CPU-only suite (HIP_VISIBLE_DEVICES=) ran 4396 tests, OK (skipped=653), 0 error lines on gfx950 and on gfx942, identical per test to be309f82 ('Validation 2026-12-23 (linux-gfx950|linux-gfx942, validator), e52e8c16'). Limit: no pristine comparison was rerun at e52e8c16"
+    },
+    {
+      "id": "test:wheel-install",
+      "evidence": "default suite from the installed Linux release wheel (sha256 07d81655..., checked before install) in fresh venvs on gfx942 and gfx1100 (Release wheel suite (linux-gfx942), 07d81655 and Release wheel suite (linux-gfx1100), 07d81655); smoke test of the exact Linux file in a clean ubuntu:22.04 venv on MI355X (Release wheel (Linux), e52e8c16); Windows release wheel smoke test of the exact file in a clean venv (Release wheel (Windows), e52e8c16), and the full Windows suite from a gfx1151 wheel of e52e8c16 ('Validation 2026-12-23 (windows-gfx1151, validator), e52e8c16'). Limit: the Windows release file itself ran only the smoke test, as in 1.17"
+    },
+    {
+      "id": "test:64k-shared-memory",
+      "evidence": "tile tests on real 64 KiB devices at e52e8c16: gfx942, gfx1100 and gfx1201 in release and debug mode (17 skips per one-GPU tile run: 12 MathDx, 4 over the 64 KiB budget, 1 NVRTC; the four Linux 'Validation 2026-12-23 ... e52e8c16' sections); each guarded case re-derived for 1.18's sizes (Porting session 1, test_tile_reduce.py merge; 66688, 66816, 67584 bytes in Porting session 4); on gfx950's 160 KiB all of them run and pass (13 skips only, 'Validation 2026-12-23 (linux-gfx950, validator), e52e8c16')"
+    },
+    {
+      "id": "platform:wave64",
+      "evidence": "linux-gfx942 and linux-gfx950 completed at e52e8c16 (status.json; notes: 'Validation 2026-12-23 (linux-gfx942, validator), e52e8c16', two-GPU full suite 13767 with 5 known intermittents each OK alone 3 of 3, tiles in both modes; 'Validation 2026-12-23 (linux-gfx950, validator), e52e8c16', 9459 OK); Release wheel suite (linux-gfx942), 07d81655. Limit: gfx90a (extra) ran only the texture release-notes check at 67342f9f ('Release-notes check (linux-gfx90a), 67342f9f'), no full suite"
+    },
+    {
+      "id": "platform:wave32",
+      "evidence": "linux-gfx1100 and linux-gfx1201 completed at e52e8c16 (status.json; notes: 'Validation 2026-12-23 (linux-gfx1100, validator), e52e8c16', two-GPU 13779 OK, one-GPU 9461 OK on HIP 1 and one radix intermittent per HIP 0 suite, not new ('Radix-sort intermittent, 1.17.0 vs 1.18 (linux-gfx1100)'); 'Validation 2026-12-23 (linux-gfx1201, validator), e52e8c16', 9461 OK at --maxjobs 2 under 'Ruling: gfx1201 Phase 3 evidence at 67342f9f (2026-12-22)'); Release wheel suite (linux-gfx1100), 07d81655, 9461 OK. Limits: gfx1201 ran one card only at e52e8c16; its false out-of-memory is open as deferral rocm-gfx1201-vmem-handle-create-false-oom with jeff's three questions in 'Investigation: gfx1201 false out-of-memory'"
+    },
+    {
+      "id": "platform:windows",
+      "evidence": "windows-gfx1151 completed at e52e8c16 (status.json; notes: 'Validation 2026-12-23 (windows-gfx1151, validator), e52e8c16': documented build, wheel, import-library smoke 1 of 1, 206 files, 9442 tests OK, held tests 16 of 16 rc=0, C++ examples 27/27 targets and ctest 4 of 4); Release wheel (Windows), e52e8c16 smoke test. Limits by the laptop rules: the two Jacobi tape tests, test_copy_large_stride_*, test_fill_large_cuda_0 and test_large_arrays_* not run on the laptop at e52e8c16 (they pass in the Linux suites); the 100-million-segment check has Linux evidence only"
+    },
+    {
+      "id": "feature:thread-block-clusters",
+      "evidence": "carried from warp-1.17 by merge 79e4ef8a (notes: Porting session 1, Merge resolutions: every line the 1.17 port added is in the merged tree except the ones replaced on purpose; 'CUDA compile check (mi355), bf826edc' carried-delta check; 'Review 2026-12-23 (linux-gfx942, reviewer)' found the resolutions match the plan) (1.15 Q2 ruling: cluster_dim ignored on AMD GPUs); test_kernel_attributes 39 OK (skipped=2: cluster capability) in the two-GPU sessions at e52e8c16; HIP cluster skips in the validations at e52e8c16 (notes: 'Validation 2026-12-23 (linux-gfx950|linux-gfx942|linux-gfx1100|linux-gfx1201|windows-gfx1151, validator), e52e8c16'): gfx950 one GPU 9459 OK (skipped=149); gfx942 two-GPU full suite 13767 with 5 known intermittents (4 #16355 pool-off copies, the texture trap child), each OK alone 3 of 3; gfx1100 two-GPU 13779 OK and one-GPU 9461 OK on HIP 1 (each HIP 0 suite had one radix bit-range intermittent, OK alone, present in 1.17.0 too per 'Radix-sort intermittent, 1.17.0 vs 1.18 (linux-gfx1100)'); gfx1201 9461 OK (skipped=149) at --maxjobs 2 (third start; the first two stopped on the false out-of-memory below Warp, 'Investigation: gfx1201 false out-of-memory'); windows-gfx1151 206 files, 9442 tests OK; the AOT cluster case skips with its HIP reason on the ROCm build with no GPU (Porting session 1, Phase 0 proof)"
+    },
+    {
+      "id": "feature:lean-launch-grid",
+      "evidence": "carried from warp-1.17 by merge 79e4ef8a (notes: Porting session 1, Merge resolutions: every line the 1.17 port added is in the merged tree except the ones replaced on purpose; 'CUDA compile check (mi355), bf826edc' carried-delta check; 'Review 2026-12-23 (linux-gfx942, reviewer)' found the resolutions match the plan); 1.18's uint32 launch_bounds_t::shape leaves the port's HIP grid cap unchanged, test_launch 63 OK, test_template_launch_bounds 104 OK and test_large 22 OK (2**31+ launches) cache on and off (Porting session 2, A.6); the new copy-back kernel also launches through WP_LAUNCH_GRID (03b2533f, Porting session 10); test_large.py 15 held tests OK alone on windows-gfx1151 at e52e8c16; validations at e52e8c16 (notes: 'Validation 2026-12-23 (linux-gfx950|linux-gfx942|linux-gfx1100|linux-gfx1201|windows-gfx1151, validator), e52e8c16'): gfx950 one GPU 9459 OK (skipped=149); gfx942 two-GPU full suite 13767 with 5 known intermittents (4 #16355 pool-off copies, the texture trap child), each OK alone 3 of 3; gfx1100 two-GPU 13779 OK and one-GPU 9461 OK on HIP 1 (each HIP 0 suite had one radix bit-range intermittent, OK alone, present in 1.17.0 too per 'Radix-sort intermittent, 1.17.0 vs 1.18 (linux-gfx1100)'); gfx1201 9461 OK (skipped=149) at --maxjobs 2 (third start; the first two stopped on the false out-of-memory below Warp, 'Investigation: gfx1201 false out-of-memory'); windows-gfx1151 206 files, 9442 tests OK"
+    },
+    {
+      "id": "feature:texture-mipmaps",
+      "evidence": "carried from warp-1.17 by merge 79e4ef8a (notes: Porting session 1, Merge resolutions: every line the 1.17 port added is in the merged tree except the ones replaced on purpose; 'CUDA compile check (mi355), bf826edc' carried-delta check; 'Review 2026-12-23 (linux-gfx942, reviewer)' found the resolutions match the plan); texture tests (test_texture.py, test_texture_compiler.py) in every e52e8c16 suite, software sampler on gfx942/gfx950 and hardware sampler on gfx1100/gfx1201 and gfx1151; gfx90a at 67342f9f: texture tests 176 OK (skipped=4), mipmapped textures sampled in software, interop refusals as documented ('Release-notes check (linux-gfx90a), 67342f9f'); explicit-LOD CLOSEST behavior unchanged on gfx1100 ('Release-notes check (linux-gfx1100), 67342f9f'); the later commits do not touch it: 67342f9f and 03b2533f change only the segmented-sort copy-back in sort.cu (which never launches on gfx942/gfx1100, 'Segmented sort check (gfx942|gfx1100), 67342f9f'), 078091a5 is docs, be309f82 a docstring, e52e8c16 one test"
+    },
+    {
+      "id": "feature:managed-memory-kinds",
+      "evidence": "carried from warp-1.17 by merge 79e4ef8a (notes: Porting session 1, Merge resolutions: every line the 1.17 port added is in the merged tree except the ones replaced on purpose; 'CUDA compile check (mi355), bf826edc' carried-delta check; 'Review 2026-12-23 (linux-gfx942, reviewer)' found the resolutions match the plan); test_unified_memory 54 OK (skipped=10 / 12) in the two-GPU sessions at e52e8c16 on gfx1100 and gfx942, and the managed cross-device graph capture cases run and pass under forced p2p ('Forced p2p check (gfx950), 67342f9f'; gfx1100 forced p2p 6510 OK at e52e8c16); validations at e52e8c16 (notes: 'Validation 2026-12-23 (linux-gfx950|linux-gfx942|linux-gfx1100|linux-gfx1201|windows-gfx1151, validator), e52e8c16'): gfx950 one GPU 9459 OK (skipped=149); gfx942 two-GPU full suite 13767 with 5 known intermittents (4 #16355 pool-off copies, the texture trap child), each OK alone 3 of 3; gfx1100 two-GPU 13779 OK and one-GPU 9461 OK on HIP 1 (each HIP 0 suite had one radix bit-range intermittent, OK alone, present in 1.17.0 too per 'Radix-sort intermittent, 1.17.0 vs 1.18 (linux-gfx1100)'); gfx1201 9461 OK (skipped=149) at --maxjobs 2 (third start; the first two stopped on the false out-of-memory below Warp, 'Investigation: gfx1201 false out-of-memory'); windows-gfx1151 206 files, 9442 tests OK"
+    },
+    {
+      "id": "feature:radix-sort-bit-range",
+      "evidence": "carried from warp-1.17 by merge 79e4ef8a (notes: Porting session 1, Merge resolutions: every line the 1.17 port added is in the merged tree except the ones replaced on purpose; 'CUDA compile check (mi355), bf826edc' carried-delta check; 'Review 2026-12-23 (linux-gfx942, reviewer)' found the resolutions match the plan); sort.cu's radix sort code is the same as 1.17.0's ('Radix-sort intermittent, 1.17.0 vs 1.18 (linux-gfx1100)'); the bit-range cases pass in every e52e8c16 suite except the known load intermittent (gfx1100 HIP 0, each OK alone 3 of 3, also in 1.17.0: 1 of 6 suites); all 8 *bit_range* cases pass in both release wheel suites. Limit: the cause of that intermittent is not known; jeff's question whether to chase it is open in that section"
+    },
+    {
+      "id": "test:cluster-dim",
+      "evidence": "test_cluster_dim and the kernel-attributes cluster case skip on HIP for the cluster capability in every e52e8c16 suite (validations at e52e8c16 (notes: 'Validation 2026-12-23 (linux-gfx950|linux-gfx942|linux-gfx1100|linux-gfx1201|windows-gfx1151, validator), e52e8c16'): gfx950 one GPU 9459 OK (skipped=149); gfx942 two-GPU full suite 13767 with 5 known intermittents (4 #16355 pool-off copies, the texture trap child), each OK alone 3 of 3; gfx1100 two-GPU 13779 OK and one-GPU 9461 OK on HIP 1 (each HIP 0 suite had one radix bit-range intermittent, OK alone, present in 1.17.0 too per 'Radix-sort intermittent, 1.17.0 vs 1.18 (linux-gfx1100)'); gfx1201 9461 OK (skipped=149) at --maxjobs 2 (third start; the first two stopped on the false out-of-memory below Warp, 'Investigation: gfx1201 false out-of-memory'); windows-gfx1151 206 files, 9442 tests OK); test_cluster_dim on CUDA not rerun in 1.18 (1.17: 18 OK on the V100 at 4c51188a); the port's AOT cluster case skips with its HIP reason on the ROCm build with no GPU (Porting session 1, Phase 0 proof)"
+    },
+    {
+      "id": "test:unified-memory-allocator",
+      "evidence": "test_unified_memory 54 OK in the two-GPU sessions at e52e8c16 (gfx942, gfx1100), test_allocator and test_array (with the zero-step subprocess cases) in every e52e8c16 suite; validations at e52e8c16 (notes: 'Validation 2026-12-23 (linux-gfx950|linux-gfx942|linux-gfx1100|linux-gfx1201|windows-gfx1151, validator), e52e8c16'): gfx950 one GPU 9459 OK (skipped=149); gfx942 two-GPU full suite 13767 with 5 known intermittents (4 #16355 pool-off copies, the texture trap child), each OK alone 3 of 3; gfx1100 two-GPU 13779 OK and one-GPU 9461 OK on HIP 1 (each HIP 0 suite had one radix bit-range intermittent, OK alone, present in 1.17.0 too per 'Radix-sort intermittent, 1.17.0 vs 1.18 (linux-gfx1100)'); gfx1201 9461 OK (skipped=149) at --maxjobs 2 (third start; the first two stopped on the false out-of-memory below Warp, 'Investigation: gfx1201 false out-of-memory'); windows-gfx1151 206 files, 9442 tests OK; test_hip_alloc_cache 24 OK (skipped=2) with pools at init on and off, cache on and off (Porting session 2, A.5; 5a89b827)"
+    },
+    {
+      "id": "packaging:version-rocm-independent",
+      "evidence": "Release wheel (Linux), e52e8c16, Phase 6 versioning proof: VERSION.md, config.py and version.h say 1.18.0 with no ROCm label (the rocm[0-9] grep over the sources outside warp/tests is empty), _amd_revision = 0 at warp/config.py:464; wheel METADATA Version 1.18.0+rocm10.2.amd0 and Requires-Dist rocm<10.3,>=10.2; banner 'ROCm 10.2'; the Windows release wheel says the same (Release wheel (Windows), e52e8c16)"
+    },
+    {
+      "id": "packaging:windows-per-rocm-build",
+      "evidence": "Release wheel (Windows), e52e8c16: built against ROCm 10.2 (rocm-sdk-devel 10.2.0, warp.dll.rocm = 10.2.0, Requires-Dist rocm<10.3,>=10.2), warp.dll imports hiprtc0717.dll; later ROCm minors follow the warp-1.16 Q5 procedure (record-rocm-validation, approve-rocm-assets)"
+    },
+    {
+      "id": "feature:cuda-profiler-control",
+      "evidence": "carried from warp-1.17 by merge 79e4ef8a (notes: Porting session 1, Merge resolutions: every line the 1.17 port added is in the merged tree except the ones replaced on purpose; 'CUDA compile check (mi355), bf826edc' carried-delta check; 'Review 2026-12-23 (linux-gfx942, reviewer)' found the resolutions match the plan) (warp-1.16 Q4: HIP no-op returning success); test_cuda_profiler in every e52e8c16 suite, Linux and Windows; validations at e52e8c16 (notes: 'Validation 2026-12-23 (linux-gfx950|linux-gfx942|linux-gfx1100|linux-gfx1201|windows-gfx1151, validator), e52e8c16'): gfx950 one GPU 9459 OK (skipped=149); gfx942 two-GPU full suite 13767 with 5 known intermittents (4 #16355 pool-off copies, the texture trap child), each OK alone 3 of 3; gfx1100 two-GPU 13779 OK and one-GPU 9461 OK on HIP 1 (each HIP 0 suite had one radix bit-range intermittent, OK alone, present in 1.17.0 too per 'Radix-sort intermittent, 1.17.0 vs 1.18 (linux-gfx1100)'); gfx1201 9461 OK (skipped=149) at --maxjobs 2 (third start; the first two stopped on the false out-of-memory below Warp, 'Investigation: gfx1201 false out-of-memory'); windows-gfx1151 206 files, 9442 tests OK"
+    },
+    {
+      "id": "feature:tile-slicing-strided-matmul",
+      "evidence": "carried from warp-1.17 by merge 79e4ef8a (notes: Porting session 1, Merge resolutions: every line the 1.17 port added is in the merged tree except the ones replaced on purpose; 'CUDA compile check (mi355), bf826edc' carried-delta check; 'Review 2026-12-23 (linux-gfx942, reviewer)' found the resolutions match the plan); test_tile_matmul_strides with 16 v_wmma per module on gfx1100 at e52e8c16; tile slicing, solve and matmul files in release and debug mode in the e52e8c16 tile runs on gfx942, gfx950, gfx1100, gfx1201 (the four Linux 'Validation 2026-12-23 ... e52e8c16' sections); Release wheel suite (linux-gfx942), 07d81655 and Release wheel suite (linux-gfx1100), 07d81655: full default suite from the Linux release wheel built at e52e8c16, gfx942 9459 (failures=1, a #16355 pool-off copy, OK alone 3 of 3), gfx1100 9461 OK (skipped=143); --warp-debug tiles 1020 OK (gfx942) and 992 + 28 OK (gfx1100)"
+    },
+    {
+      "id": "test:cuda-profiler",
+      "evidence": "test_cuda_profiler in every e52e8c16 suite (validations at e52e8c16 (notes: 'Validation 2026-12-23 (linux-gfx950|linux-gfx942|linux-gfx1100|linux-gfx1201|windows-gfx1151, validator), e52e8c16'): gfx950 one GPU 9459 OK (skipped=149); gfx942 two-GPU full suite 13767 with 5 known intermittents (4 #16355 pool-off copies, the texture trap child), each OK alone 3 of 3; gfx1100 two-GPU 13779 OK and one-GPU 9461 OK on HIP 1 (each HIP 0 suite had one radix bit-range intermittent, OK alone, present in 1.17.0 too per 'Radix-sort intermittent, 1.17.0 vs 1.18 (linux-gfx1100)'); gfx1201 9461 OK (skipped=149) at --maxjobs 2 (third start; the first two stopped on the false out-of-memory below Warp, 'Investigation: gfx1201 false out-of-memory'); windows-gfx1151 206 files, 9442 tests OK); test_noop_on_cpu_build behaves as in 1.16 and 1.17 on the CPU-only and ROCm builds (Porting session 1, Phase 0 proof)"
+    },
+    {
+      "id": "feature:graph-capturable-sort",
+      "evidence": "carried from warp-1.17 by merge 79e4ef8a (notes: Porting session 1, Merge resolutions: every line the 1.17 port added is in the merged tree except the ones replaced on purpose; 'CUDA compile check (mi355), bf826edc' carried-delta check; 'Review 2026-12-23 (linux-gfx942, reviewer)' found the resolutions match the plan); the capture cases of test_utils and test_apic* pass with the allocation cache on and off on wave64 and wave32 (Porting sessions 2 and 4; test_utils 115 OK and test_apic* 182 OK with the cache off on gfx942 at e52e8c16); the copy-back runs inside capture (Porting session 7, section 2). Limit: rocPRIM refuses a captured segmented sort from 16,777,216 segments (also in 1.17.0), deferral rocprim-segmented-radix-sort-capture-grid-limit, open for jeff's defer/now ruling ('Review 2026-12-23 (linux-gfx942, reviewer): re-review at be309f82')"
+    },
+    {
+      "id": "feature:kernel-properties-query",
+      "evidence": "carried from warp-1.17 by merge 79e4ef8a (notes: Porting session 1, Merge resolutions: every line the 1.17 port added is in the merged tree except the ones replaced on purpose; 'CUDA compile check (mi355), bf826edc' carried-delta check; 'Review 2026-12-23 (linux-gfx942, reviewer)' found the resolutions match the plan) (1.17 Q2 (a): hipFuncGetAttribute, AMD meaning documented); 1.18's per-block-size kernel variants keep the port's occupancy clamp and kernel properties (test_module_variants 13 OK, Porting session 2, A.4); test_kernel_attributes 39 OK (skipped=2) in the two-GPU sessions at e52e8c16 on gfx942 and gfx1100"
+    },
+    {
+      "id": "feature:kernel-register-options",
+      "evidence": "carried from warp-1.17 by merge 79e4ef8a (notes: Porting session 1, Merge resolutions: every line the 1.17 port added is in the merged tree except the ones replaced on purpose; 'CUDA compile check (mi355), bf826edc' carried-delta check; 'Review 2026-12-23 (linux-gfx942, reviewer)' found the resolutions match the plan) (1.17 Q1 (a): no effect on AMD GPUs, one docstring sentence each); test_cuda_max_registers and test_cuda_smem_spilling in every e52e8c16 suite; validations at e52e8c16 (notes: 'Validation 2026-12-23 (linux-gfx950|linux-gfx942|linux-gfx1100|linux-gfx1201|windows-gfx1151, validator), e52e8c16'): gfx950 one GPU 9459 OK (skipped=149); gfx942 two-GPU full suite 13767 with 5 known intermittents (4 #16355 pool-off copies, the texture trap child), each OK alone 3 of 3; gfx1100 two-GPU 13779 OK and one-GPU 9461 OK on HIP 1 (each HIP 0 suite had one radix bit-range intermittent, OK alone, present in 1.17.0 too per 'Radix-sort intermittent, 1.17.0 vs 1.18 (linux-gfx1100)'); gfx1201 9461 OK (skipped=149) at --maxjobs 2 (third start; the first two stopped on the false out-of-memory below Warp, 'Investigation: gfx1201 false out-of-memory'); windows-gfx1151 206 files, 9442 tests OK"
+    },
+    {
+      "id": "feature:tile-composite-row",
+      "evidence": "carried from warp-1.17 by merge 79e4ef8a (notes: Porting session 1, Merge resolutions: every line the 1.17 port added is in the merged tree except the ones replaced on purpose; 'CUDA compile check (mi355), bf826edc' carried-delta check; 'Review 2026-12-23 (linux-gfx942, reviewer)' found the resolutions match the plan); tile files in release and debug mode in the e52e8c16 tile runs on gfx942, gfx950, gfx1100, gfx1201 (the four Linux 'Validation 2026-12-23 ... e52e8c16' sections); test_composite_component_adjoint 70 pass on gfx942 and gfx1100 (Porting sessions 3 and 4); Release wheel suite (linux-gfx942), 07d81655 and Release wheel suite (linux-gfx1100), 07d81655: full default suite from the Linux release wheel built at e52e8c16, gfx942 9459 (failures=1, a #16355 pool-off copy, OK alone 3 of 3), gfx1100 9461 OK (skipped=143); --warp-debug tiles 1020 OK (gfx942) and 992 + 28 OK (gfx1100)"
+    },
+    {
+      "id": "feature:optim-linear-capturable",
+      "evidence": "carried from warp-1.17 by merge 79e4ef8a (notes: Porting session 1, Merge resolutions: every line the 1.17 port added is in the merged tree except the ones replaced on purpose; 'CUDA compile check (mi355), bf826edc' carried-delta check; 'Review 2026-12-23 (linux-gfx942, reviewer)' found the resolutions match the plan); test_linear_solvers 53 OK (skipped=2) with the allocation cache off on gfx950 and gfx942 at e52e8c16; validations at e52e8c16 (notes: 'Validation 2026-12-23 (linux-gfx950|linux-gfx942|linux-gfx1100|linux-gfx1201|windows-gfx1151, validator), e52e8c16'): gfx950 one GPU 9459 OK (skipped=149); gfx942 two-GPU full suite 13767 with 5 known intermittents (4 #16355 pool-off copies, the texture trap child), each OK alone 3 of 3; gfx1100 two-GPU 13779 OK and one-GPU 9461 OK on HIP 1 (each HIP 0 suite had one radix bit-range intermittent, OK alone, present in 1.17.0 too per 'Radix-sort intermittent, 1.17.0 vs 1.18 (linux-gfx1100)'); gfx1201 9461 OK (skipped=149) at --maxjobs 2 (third start; the first two stopped on the false out-of-memory below Warp, 'Investigation: gfx1201 false out-of-memory'); windows-gfx1151 206 files, 9442 tests OK"
+    },
+    {
+      "id": "test:kernel-attributes",
+      "evidence": "test_kernel_attributes 39 OK (skipped=2) in the two-GPU sessions at e52e8c16 on gfx942 and gfx1100 ('Review 2026-12-23 (linux-gfx942, reviewer): re-review at e52e8c16'; 'Validation 2026-12-23 (linux-gfx1100, validator), e52e8c16'); test_cuda_max_registers and test_cuda_smem_spilling in every e52e8c16 suite; validations at e52e8c16 (notes: 'Validation 2026-12-23 (linux-gfx950|linux-gfx942|linux-gfx1100|linux-gfx1201|windows-gfx1151, validator), e52e8c16'): gfx950 one GPU 9459 OK (skipped=149); gfx942 two-GPU full suite 13767 with 5 known intermittents (4 #16355 pool-off copies, the texture trap child), each OK alone 3 of 3; gfx1100 two-GPU 13779 OK and one-GPU 9461 OK on HIP 1 (each HIP 0 suite had one radix bit-range intermittent, OK alone, present in 1.17.0 too per 'Radix-sort intermittent, 1.17.0 vs 1.18 (linux-gfx1100)'); gfx1201 9461 OK (skipped=149) at --maxjobs 2 (third start; the first two stopped on the false out-of-memory below Warp, 'Investigation: gfx1201 false out-of-memory'); windows-gfx1151 206 files, 9442 tests OK"
+    },
+    {
+      "id": "test:external-build",
+      "evidence": "test_external_build in every e52e8c16 suite (21 OK on windows-gfx1151 at 67342f9f, Porting session 9); GH-1864's multidimensional-block queries from an external HIP kernel on gfx942 and gfx1100 (Porting sessions 5 and 6); validations at e52e8c16 (notes: 'Validation 2026-12-23 (linux-gfx950|linux-gfx942|linux-gfx1100|linux-gfx1201|windows-gfx1151, validator), e52e8c16'): gfx950 one GPU 9459 OK (skipped=149); gfx942 two-GPU full suite 13767 with 5 known intermittents (4 #16355 pool-off copies, the texture trap child), each OK alone 3 of 3; gfx1100 two-GPU 13779 OK and one-GPU 9461 OK on HIP 1 (each HIP 0 suite had one radix bit-range intermittent, OK alone, present in 1.17.0 too per 'Radix-sort intermittent, 1.17.0 vs 1.18 (linux-gfx1100)'); gfx1201 9461 OK (skipped=149) at --maxjobs 2 (third start; the first two stopped on the false out-of-memory below Warp, 'Investigation: gfx1201 false out-of-memory'); windows-gfx1151 206 files, 9442 tests OK"
+    },
+    {
+      "id": "test:tile-shared-memory-messages",
+      "evidence": "test_tile_shared_memory in every e52e8c16 tile run; the 64 KiB skips re-derived against 1.18's sizes (Porting session 1, merge of test_tile_reduce.py; Porting session 4: 66688 x4, 66816 x2, 67584 x2 bytes), and on gfx950's 160 KiB the guarded cases run and pass ('Validation 2026-12-23 (linux-gfx950, validator), e52e8c16'); the NVRTC log case skips by itself on HIP (plan E)"
+    },
+    {
+      "id": "test:module-variants",
+      "evidence": "test_module_variants.py 13 OK with the allocation cache on and off on two MI300X at bf826edc (Porting session 2), 9 OK on windows-gfx1151 (Porting session 9), and in every e52e8c16 suite; validations at e52e8c16 (notes: 'Validation 2026-12-23 (linux-gfx950|linux-gfx942|linux-gfx1100|linux-gfx1201|windows-gfx1151, validator), e52e8c16'): gfx950 one GPU 9459 OK (skipped=149); gfx942 two-GPU full suite 13767 with 5 known intermittents (4 #16355 pool-off copies, the texture trap child), each OK alone 3 of 3; gfx1100 two-GPU 13779 OK and one-GPU 9461 OK on HIP 1 (each HIP 0 suite had one radix bit-range intermittent, OK alone, present in 1.17.0 too per 'Radix-sort intermittent, 1.17.0 vs 1.18 (linux-gfx1100)'); gfx1201 9461 OK (skipped=149) at --maxjobs 2 (third start; the first two stopped on the false out-of-memory below Warp, 'Investigation: gfx1201 false out-of-memory'); windows-gfx1151 206 files, 9442 tests OK"
     }
   ],
   "scoped_out": [
@@ -852,260 +1088,24 @@
   ],
   "owed": [
     {
-      "id": "test:test_package",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "library:warp-native-aot",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "build_path:build_lib-hip-linux",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "runtime:driver-api-dynamic-load",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "runtime:nvrtc-to-hiprtc",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "runtime:device-arch-selection",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "runtime:device-compile-predicate",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "runtime:cuda-crt-header",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "device:ptx-inline-asm",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "device:tile-wavefront-width",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "feature:cub-to-hipcub",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "feature:cubql-backend",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "feature:graph-capture",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "feature:ipc-peer-pinned-managed",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "feature:streams-events",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "feature:gl-interop",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "feature:python-device-plumbing",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "feature:matrix-core-tile-matmul",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "feature:hip-performance-paths",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
       "id": "packaging:wheel-linux",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "packaging:wheel-windows",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "packaging:wheel-licences",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "packaging:release-tag-workflows",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "test:warp-tests-default-suite",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "test:tile",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "test:cuda-runtime",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "test:geometry-bvh-volume",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "test:fem",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "test:graph-capture",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "test:interop",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "test:matrix",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "test:aot",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "test:examples",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "test:cpu-regression",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "test:wheel-install",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+      "reason": "the two gfx1250 targets. 'Ruling: Q1 (gfx1250 hold)' (jeff, (a)) holds the 1.18 release for one MI450 run at the final head in default and strict mode; none has happened ('Evidence session (linux-gfx1250, evidence only): be309f82, default and strict mode' NOT RUN, host GPU in use by another container; still busy in the later Heartbeats of 2026-12-23), so gfx1250 and gfx1250-strict are built but never run in 1.18. Everything else is proven: Release wheel (Linux), e52e8c16: manylinux_2_28 rootfs, 26 targets, sha256 07d816555f03f6f09d14cf0ac3d3676ef3fef181567a0232fd00e668833d6590, highest GLIBC_2.27, RUNPATH $ORIGIN only, 13 CCOB bundles, no build-path strings, smoke test of the exact file in a clean ubuntu:22.04 venv on MI355X (exact results); full suites from that file on gfx942 and gfx1100 (Release wheel suite (linux-gfx942|linux-gfx1100), 07d81655)"
     },
     {
       "id": "test:cuda-nvcc-compile",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+      "reason": "the plan's one CUDA 13.4 compile at the final head (plan, Validation plan, mi355 row: 1.18's new default toolkit); no section records a CUDA 13.4 build at any 1.18 head. Done with nvcc 12.8: 'CUDA compile check (mi355)' at bf826edc, 5c5d62d4, 5daf7903 and 67342f9f (cuda_pp.sh against release-1.18), Porting session 10 section 3 (078091a5 -> be309f82, the 03b2533f fix), and the nvcc build at e52e8c16 ('Validation 2026-12-23 (linux-gfx950, validator), e52e8c16', Gates; e52e8c16 changes only a HIP-only test)"
     },
     {
       "id": "test:nvidia-libmathdx",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "test:64k-shared-memory",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "platform:wave64",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "platform:wave32",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "platform:windows",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "feature:thread-block-clusters",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "feature:lean-launch-grid",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "feature:texture-mipmaps",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "feature:managed-memory-kinds",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "feature:radix-sort-bit-range",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+      "reason": "no NVIDIA GPU has run the shared-code segmented-sort change (67342f9f, 03b2533f in sort.cu); the plan's V100 row and 'Ruling: segmented sort copy-back (2026-12-21)' ask for the fork's CUDA build with test_utils, test_apic* and test_tile_sort (Porting session 7, 'For the gfx942, nvcc and V100 jobs'); Slurm down since 2026-12-21. What exists: 'CUDA GPU check of the fork at 5c5d62d4' (CUDA 12.9 with libmathdx on a V100: test_tile_sort and test_tile_reduce in release and debug, test_texture 149, test_texture_compiler 28, test_func_inline 10 with the PTX checks, all tile files 1016 OK), still valid for everything but sort.cu: 5daf7903 is invisible to nvcc ('CUDA compile check (mi355), 5daf7903', release PTX identical) and the rest after it is sort.cu, docs and HIP-only tests; the NVIDIA-wheel checks of the upstream behaviors ('Debug-mode tile radix sort on NVIDIA', 'Captured in-place bsr_axpy on NVIDIA', 'Struct sort with a texture field on NVIDIA')"
     },
     {
       "id": "feature:cmake-build-hip",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "test:cluster-dim",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "test:unified-memory-allocator",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "packaging:version-rocm-independent",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "packaging:windows-per-rocm-build",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "feature:cuda-profiler-control",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "feature:tile-slicing-strided-matmul",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "test:cuda-profiler",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "feature:graph-capturable-sort",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "feature:kernel-properties-query",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "feature:kernel-register-options",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "feature:tile-composite-row",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "feature:optim-linear-capturable",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "test:kernel-attributes",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "test:external-build",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "test:tile-shared-memory-messages",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "test:module-variants",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+      "reason": "the optional CMake build's configure-time stop on a ROCm-only host (warp_check_rocm_only_host before project()) is not shown at any 1.18 head; plan, Build classification asks for it because CMakeLists.txt changed on both sides and merged cleanly. Needs: cmake -S <src at e52e8c16> -B <tmp> -G Ninja with no nvcc and no CUDA_PATH/CUDA_HOME/CUDACXX, ROCm SDK first on PATH, expecting the 'No CUDA Toolkit was found, but ROCm was' stop (warp-1.17 notes, 'Last two surface items at 01543347')"
     },
     {
       "id": "feature:segment-offset-validation",
-      "reason": "fixed at 67342f9f (sort.cu copies back only the segment ranges; notes: Porting session 7, linux-gfx950): the three int32 cases fail at 5daf7903 and pass at 67342f9f on both gfx950 GPUs, test_utils.py and the APIC files OK, the default suite OK on one gfx950 GPU. Even-pass controls on gfx942 and gfx1100 at 67342f9f unchanged (notes: Segmented sort check sections). HIP grid limit of the copy-back from 67,108,861 segments on fixed at 03b2533f and proved on gfx950 (notes: Porting session 10); nvcc check of sort.cu done at 67342f9f and be309f82. Still owed: the V100 run (notes: Porting session 7, For the gfx942, nvcc and V100 jobs). Earlier evidence: plan B.1: every test_segmented_sort_pairs_* case passes on both GPUs with the cache on and off on linux-gfx942 at bf826edc (notes: Porting session 2, B.1, including the mutation check that faults without the HIP validation) and on linux-gfx1100 at 5c5d62d4, test_utils.py 169 OK both columns (notes: Porting session 4)"
+      "reason": "the V100 run that 'Ruling: segmented sort copy-back (2026-12-21)' requires (the fork's CUDA build at the head with test_utils' segmented cases, the three invalid-range tests, test_apic*, test_tile_sort and segsort_gaps.py; notes: Porting session 7, 'For the gfx942, nvcc and V100 jobs'); Slurm login node in maintenance since 2026-12-21 (Heartbeats of 2026-12-23). Everything else is proven: the three int32 cases fail at 5daf7903 and pass at 67342f9f on both gfx950 GPUs (Porting session 7); even-pass controls unchanged on gfx942 and gfx1100 ('Segmented sort check (gfx942|gfx1100), 67342f9f'); the copy-back grid limit above 67,108,860 segments fixed at 03b2533f and proven on gfx950 (Porting session 10) and gfx942 (re-review at be309f82); segsort_many.py to 100,000,000 segments 0 wrong at e52e8c16 on gfx950, gfx1100 and gfx1201; CUDA side compile-only: 'CUDA compile check (mi355), 67342f9f', Porting session 10 section 3, and the nvcc build at e52e8c16; earlier: plan B.1 on gfx942 at bf826edc (Porting session 2, with the mutation check) and gfx1100 at 5c5d62d4 (Porting session 4)"
     }
   ],
   "removed_from_floor": [
