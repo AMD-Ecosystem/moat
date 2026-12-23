@@ -232,3 +232,4 @@
 {"kind":"phase","ts":"2026-12-22T05:12:46Z","phase":"test","seconds":2.026,"exit":0,"cmd":"bash -c cd /d/Develop/moat/agent_space/wt-aihwkit/projects/aihwkit/src && PYTHONPATH=src /d/Develop/moat/agent_space/aihw-win-357/vb/Scripts/python.exe -m pytest -q -p no:cacheprovider -rf  tests/test_inference.py"}
 {"kind":"session","ts":"2026-12-22T19:44:19Z","epoch":1797968659.832484,"event":"start","platform":"windows-gfx1151"}
 {"kind":"session","ts":"2026-12-22T19:45:43Z","epoch":1797968743.762585,"event":"end","platform":"windows-gfx1151"}
+{"kind":"phase","ts":"2026-12-23T10:24:42Z","phase":"compile","seconds":394.352,"exit":0,"cmd":"bash /d/Develop/moat/agent_space/aihw-win-058/run.sh"}

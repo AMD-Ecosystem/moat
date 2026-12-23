@@ -1909,3 +1909,25 @@ python setup.py build_ext -j32 --inplace -DUSE_HIP=ON -DUSE_CUDA=OFF -DCMAKE_HIP
 Job-private Python 3.12.3 venv from https://stable.repo.amd.com/rocm/whl-next/: torch 2.15.0+rocm10.2.0, amd-torch-device-gfx90a and -gfx1100 at the same version (both in one venv), rocm[libraries,devel]==10.2.0, `rocm-sdk init`. AMD clang 24.0.0git (bdc35841c97f), scikit-build 0.19.1, setuptools 84.2.1, pybind11 3.1.0, cmake 4.5.1, ninja 1.13.2, numpy 2.5.5.
 
 CUDA, the command recorded in "CUDA compile check 2026-12-21 (nvcc 12.8): aihwkit moat-sync-f420245 357bee1" with `-j32`. The host has no system CUDA toolkit; that earlier job's directory was still there, so its toolkit (nvcc V12.8.93), OpenBLAS 0.3.26 and Python venv (torch 2.11.0+cu128, scikit-build 0.19.1, pybind11 3.1.0) were used in place, read-only. GCC 13.3.0.
+
+## windows-gfx1151 revalidation at 058d8c1 with device -O3 (2026-12-22)
+
+Head and reviewed_sha `058d8c1d3d9c9049ef7f0b8c41371e8446633130` (`moat-sync-f420245`); fork clone `projects/aihwkit/src` of this worktree detached at that sha, `git status --porcelain` empty before and after (build output is ignored). Host: Radeon 8060S (gfx1151), Windows 11 on AC power (standby off on AC), Python 3.12. Ran 2026-12-22 night to 2026-12-23.
+
+Build, the same command as the 357bee1 validation (docs/source/developer_install.rst Windows commands) through `D:/Develop/moat/agent_space/aihw-win-058/build.bat` (PATH reduced, vcvars64, fresh venv with torch 2.15.0+rocm10.2.0, rocm 10.2.0, scikit-build 0.18.1; `python setup.py build_ext --inplace -j12 -DUSE_HIP=ON -DUSE_CUDA=OFF -DCMAKE_HIP_ARCHITECTURES=gfx1151` plus the three clang-cl compilers, ROCM_PATH, CMAKE_PREFIX_PATH, OpenBLAS), below-normal priority, `-j12` instead of `-j16`, `_skbuild` removed first, torch-header dllimport warning flood filtered from the log; wrapped `utils/timeit.sh aihwkit compile`. No workaround of any kind, as at 357bee1. Build about 8 minutes (02:16 to 02:24), rc 0. `rpu_base.cp312-win_amd64.pyd` 57,297,408 bytes.
+
+Scan (`MSYS2_ARG_CONV_EXCL="*" python -I agent_space/fpc/scan_o0.py <pyd>`, gfx1151):
+- before (the 357bee1 pyd, 211,704,832 bytes, saved at `D:/Develop/aih12w/devbefore/rpu_base.cp312-win_amd64.pyd`): kernels 5188, with scratch 5188 (100%)
+- after (058d8c1): kernels 5188, with scratch 758 (15%), all 758 at exactly 8 bytes (the aihwkit-1.2 amd1 cp312 wheel has the same 758, names in its notes).
+
+Tests (`PYTHONPATH=src python -m pytest -q -p no:cacheprovider -rf` from the checkout, `ulimit -c 0`, `HIP_VISIBLE_DEVICES=0`, one process at a time, no build running, run once; deps as at 357bee1: scikit-learn 1.10.0, scipy 1.18.1, numpy 2.5.5, pytest 9.2.0, parameterized):
+
+| Group | 058d8c1 (-O3 device) | 357bee1 (-O0 device) |
+|---|---|---|
+| specific + simulator + bindings tiles | 577 passed / 60 skipped, 16.80 s | 577 / 60, 24 s |
+| torch_tiles + inference_tiles | 406 / 55, 9.39 s | 406 / 55, 10 s |
+| layers_linear + layers_convolution | 566 / 216, 34.33 s | 566 / 216, 39 s |
+| analog_ctx | 179 / 29, 127 subtests, 4.02 s | 179 / 29, 127 subtests, 4 s |
+| test_inference | 31 passed, 1.29 s | 31, 1 s |
+
+Zero failures; no flake. Gates: integrity clean; jargon and documentation unchanged from 357bee1 (the delta is one cmake hunk; reviewer ran jargon clean); CUDA gate not repeated here (Windows, no nvcc; the review notes the nvcc check owed at this head belongs to a Linux validator). Verdict: completed.
