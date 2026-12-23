@@ -1448,3 +1448,90 @@ gfx942 and gfx1100 each revalidate once at 2a75b282, covering rounds 4 to 6. On 
 ### Questions for Jeff (one per item, each with a recommendation; nothing acted on)
 1. Leave `PYTORCH_ROCM_ARCH` lists that contain `native` or `amdgcnspirv` unchecked (porter question 1)? Recommendation: yes, agreeing with the porter. All four such values tried work here, alone and beside `gfx90a`, so raising would break working setups. `amdgcnspirv` is not tied to one GPU. `native` means the GPUs of the machine that compiles, which for a run-time build is normally the one that runs. What remains is a build directory shared between machines with different GPUs (not measured).
 2. Fix the error text above now, or leave it? Recommendation: leave it for the next round that touches the code. The example it prints works, and a round now would only delay the two revalidations.
+
+## Validation 2026-12-23 (validator, linux-gfx942): completed at 2a75b282
+
+Verdict: **completed at 2a75b2821b363ee634636218fa9557fb5b529eee** on MI300X (`gfx942:sramecc+:xnack-`, one GPU pinned through `HIP_VISIBLE_DEVICES`). Covers porter rounds 4 to 6 since this platform's pass at 380cc9e1. No port failure. Every count equals the earlier gfx942 one, plus the 63 new tests. Nothing was pushed to the fork.
+
+### Environment
+- The round-6 review job's venv copied through `tar` (separate inodes, not `cp -al`; its small CPU/CUDA venvs and `__pycache__` left out) to `$FLEET_VENV`; the dispatcher's venv set aside as `venv.dispatcher`. The 129 text files naming that job rewritten; then `/usr/bin/grep -rlE` for any earlier MONAI job id over the whole venv, binaries included, and a symlink search: none left. Same stack as at 380cc9e1: Python 3.12.3, torch 2.15.0+rocm10.2.0, TheRock ROCm 10.2.0, amd-cupy 14.1.1, amd-hipcim 26.6.0, NumPy 2.5.5, MLflow 3.19.0, pytest 9.2.0. rocPyDecode 8f3f715f6ecf rebuilt in the job.
+- Fresh fork clone at 2a75b282, `protect-fork MONAI` run. Tests ran from `git archive` exports with the built `_C.so`, one export per concurrent run, because the GMM run-time build writes into its source tree and must not point at a checkout. At 380cc9e1 they ran from the clone.
+- Test environment as at 380cc9e1 (`LD_PRELOAD`, `BUILD_MONAI=1`, `ROCM_PATH`/`LIBVA_DRIVERS_PATH` unset, private and initially empty MIOpen, extension, HF and torch caches, `cucim` imported before torch in the runner processes, `ulimit -c 0`, a timeout on every GPU run). The unit runner shared the GPU with the other runs below.
+
+### Build
+`BUILD_MONAI=1 PYTORCH_ROCM_ARCH=gfx942 MAX_JOBS=28 $FLEET_VENV/bin/python -m pip install --no-build-isolation --no-deps -v -e <src>`: 127 s, `BUILD_MONAI_CPP=True, BUILD_MONAI_CUDA=True, TORCH_VERSION=21500`, `-DMONAI_ROCM_ARCH_LIST=gfx942` on all 23 compile lines, only `amdgcn-amd-amdhsa--gfx942` in `_C.so`. 35894 `warning:` lines, the same as at 380cc9e1. `rocm_arch_list()` = `gfx942`, `_compiled_unsupported(cuda:0)` False. A second `_C` for gfx90a only, built from an export (`setup.py build_ext --inplace`), serves the missing-target runs.
+
+### Results
+| run | 2a75b282 | earlier on this GPU | difference |
+|---|---|---|---|
+| full unit runner, one process, pattern and exclusions of the 380cc9e1 validation | **Ran 17593 in 2324 s, failures=2, errors=0, skipped=203** | 380cc9e1: 17530 / 2 / 0 / 203 | +63 = `test_rocm_missing_target.py`, new since then, all passing |
+| `runner.py -p '^(test_set_determinism\|test_vis_gradcam)$'` | Ran 23, OK | 380cc9e1: same | none |
+| `test_handler_mlflow.py -k "not test_dataset_tracking"` | 22 passed, 1 deselected | 380cc9e1: same | none |
+| plan test list 1 | 686 passed, 0 skipped (filtering 119, GMM 5, spatial GPU support 24) | 380cc9e1: 686 | none; the new file is not in the list |
+| plan test list 2 | 98 passed, 8 skipped | 91bd2d0c: same | none; skips are nvImageCodec (7) and Kvikio (1) absent |
+| `MONAI_DICOM_READER=rocjpeg`, rocJPEG reader file | 18 passed, the 3 GPU integration tests ran | 91bd2d0c: same | none |
+| allowed-weight modules, network on | Ran 290, OK (skipped=1) | 91bd2d0c: same | none |
+| no-weight modules, downloads blocked | Ran 86, OK | 91bd2d0c: same | none |
+| excluded-weight modules, downloads blocked | Ran 375, errors=40, skipped=185 | 91bd2d0c: same | none; the 40 are blocked downloads: 23 test_perceptual_loss, 14 test_bundle_download, 1 each test_text_encoding, test_senet, test_swin_unetr |
+
+- The 2 unit failures are the known `TestCuCIM.test_read_malformats_2/_3` (`(RuntimeError, ValueError, OpenSlideError) not raised`): hipCIM behavior, untouched by the port. `test_set_determinism` ran before the Grad-CAM module in that process.
+- The telemetry row of the unit run says exit 0 because the wrapper did not pass the code on; the runner's own exit code was 1, from those 2 failures.
+- List 2, the weight groups and the integration suite were not rerun at 380cc9e1 (its delta was one test file). They were rerun here because rounds 4 to 6 change library code.
+- Weights as ruled on 2026-12-21: the 22 modules and `test_dataset_tracking` stayed out of the unit run. The allowed group used the licence table of the 91bd2d0c validation and fetched torchvision, lukemelas and `bert-base-uncased` weights plus the four Generative fixtures. Untested with their pretrained weights: test_flexible_unet, test_resnet, test_perceptual_loss, test_senet, test_swin_unetr, test_text_encoding, test_bundle_download.
+
+### Missing target on hardware (`_C` built for gfx90a only)
+One process per entry: fixed input, forward, backward where there is one, then one more kernel launch. "Off by": maximum absolute difference from the gfx942 `_C` at 380cc9e1, forward / backward.
+
+| entry | gfx90a `_C`, 380cc9e1: forward off by | gfx90a `_C`, 2a75b282 | gfx942 `_C`, 2a75b282: off by | two runs of 380cc9e1 differ by |
+|---|---|---|---|---|
+| grid_pull | 0.92, no error | raises | 0 / 9.5e-7 | 0 / 9.5e-7 |
+| grid_push | 2.7, no error | raises | 2.4e-7 / 1.1e-6 | 2.4e-7 / 9.5e-7 |
+| grid_count | 4.4, no error | raises | 4.8e-7 / 1.9e-6 | 9.5e-7 / 2.9e-6 |
+| grid_grad | 0.93, no error | raises | 0 / 9.5e-7 | 0 / 9.5e-7 |
+| BilateralFilter, approximate | 0.63, no error | raises | 1.8e-7 / 3.6e-7 | 1.2e-7 / 2.4e-7 |
+| BilateralFilter, exact | 0.63, no error | raises | 0 / 0 | 0 / 0 |
+| PHLFilter | 0.52, no error | raises | 1.8e-7 / - | 3.6e-7 / - |
+| CRF | `invalid argument` from a later operation | raises | 3.6e-7 / - | 3.6e-7 / - |
+| TrainableBilateralFilter | 0.67, no error | raises | 0 / 0 | 0 / 0 |
+| TrainableJointBilateralFilter | 0.64, no error | raises | 0 / 0 | 0 / 0 |
+| LLTM | 0.38, no error | raises | 0 / 0 | 0 / 0 |
+
+- Every raise is `monai._C has no code for cuda:0 (gfx942:sramecc+:xnack-), it was compiled for: gfx90a. ...`, and the next launch works. At 380cc9e1 the launch after the kernel fails instead.
+- The 18 call paths of the port's own test table (10 forward, 8 backward) called with real GPU tensors and the real gfx90a `_C`: **18 of 18 raise**, next launch fine each time.
+- Fallback, gfx90a `_C`: Resample, SpatialResample and Warp each call `grid_sample` once and `grid_pull` never, and `torch.equal` the native result. With the gfx942 `_C` each calls `grid_pull` once and is within 4.8e-7 / 6.0e-8 / 8.3e-7 of native. Same behavior as at 91bd2d0c.
+- `GaussianMixtureModel` is not in `_C`; it compiles when created, for `PYTORCH_ROCM_ARCH`. A gfx90a-only `_C` therefore does not affect it: with the variable unset it gives the right result (sum 256). What decides is the variable:
+
+| `PYTORCH_ROCM_ARCH` | 380cc9e1 | 2a75b282 |
+|---|---|---|
+| unset, `gfx942`, `gfx90a,gfx942`, `gfx9-4-generic` | sum 256 | sum 256 |
+| `gfx90a`, `gfx942:xnack+`, `" "`, `";"` | sum 0, no error; next launch `invalid device function` | raises, nothing compiled, next launch works |
+
+- `test_rocm_missing_target.py` with `test_spatial_gpu_support.py`: 87 passed with the gfx942 `_C` and with the gfx90a one; 86 passed, 1 skipped without `_C`; 85 passed, 2 skipped without a GPU. `test_gmm.py` with `PYTORCH_ROCM_ARCH=gfx90a`: all 5 fail with the new error, as they should.
+- Trap for a run without `_C`: deleting `_C.so` from the export is not enough when MONAI is also installed editable, because the editable finder then supplies `monai._C` from the clone (the first try passed 87 that way). Remove that finder from `sys.meta_path` and assert `find_spec("monai._C") is None`.
+
+### Integration suite (`tests/integration/*.py`, one process each, 5 at a time)
+29 of the 36 files (`__init__.py` included) pass. The seven that fail are the seven of the 91bd2d0c validation, with the same errors. Four were also run on a 380cc9e1 export with the same `_C.so`, and fail there too:
+
+| file | 2a75b282 | 380cc9e1, today | class |
+|---|---|---|---|
+| test_auto3dseg_ensemble, test_integration_gpu_customization | MLflow "filesystem tracking backend ... maintenance mode" | not run | dependency (MLflow 3.19.0) |
+| test_integration_lazy_samples | `KeyError: 'filename_or_obj'` | not run | upstream (same at upstream b4dce70e, 91bd2d0c validation) |
+| test_integration_unet_2d | 20 s `TimedCall` timeout, 3 of 3, also with a filled MIOpen cache | same | environment: with the timer removed it passes in 59 s |
+| test_integration_segmentation_3d | stored values match; repeatability off by rel 2.5e-3, rerun 7.5e-5 | rel 1.9e-4 | ROCm (`miopen-conv3d-wrw-nondeterministic`) |
+| test_integration_classification_2d | stored values match; repeatability off by rel 2.7e-3, rerun 1.6e-2 | rel 9.4e-3 | ROCm (non-deterministic 2-D convolution backward) |
+| test_integration_workflows | `no matched results ... output_sums_2`, first value 0.1422429, rerun 0.1422205 | same error, 0.1422310 | environment, as at 91bd2d0c |
+
+- Correction to the 91bd2d0c validation: it calls the `output_sums_2` values deterministic across runs. The first run here reproduced its 0.1422429 and 0.1516595, but the two later runs, which shared the GPU with other trainings, differ from it by up to 3.6e-5 (one run on each commit). The stored value is 0.1423349, so the conclusion stands.
+- The 91bd2d0c validation says "28 of 35 files". The tree has 36 `.py` files there and here, so it is 29 of 36 with the same seven failures.
+
+### CUDA gate
+Not rerun and not owed: `git diff 380cc9e1..2a75b282 -- setup.py monai/csrc pyproject.toml` is empty, and `monai/_extensions` changes only `loader.py`, so the CUDA 12.8 compile check at 91bd2d0c (linux-gfx950) still describes the compiled code. The run on a CUDA GPU listed there is still owed. No CUDA toolkit on this host.
+
+### Content checks
+`python3 utils/jargon.py --port MONAI`: clean. The ROCm build, the new errors and `PYTORCH_ROCM_ARCH` are documented in `docs/source/installation.md`, and what it says matches the behavior measured above. The `src` tree has no modified tracked file.
+
+### Questions for Jeff (one per item, each with a recommendation; nothing acted on)
+None is new from this run; these are still open and do not block this record.
+1. Error text of `load_module`, `monai/utils/rocm.py` (round-6 review, question 2). With `PYTORCH_ROCM_ARCH=gfx942:xnack+` on this `xnack-` GPU it advises "or add this GPU's target to it", and the reviewer measured that `gfx942:xnack+,gfx942` is a build error. "Unset" and the printed example both work. Recommendation: leave it for the next round that changes code; a round now would cost both platforms another validation.
+2. Leave `PYTORCH_ROCM_ARCH` lists containing `native` or `amdgcnspirv` unchecked (rounds 5 and 6, question 1)? Recommendation: yes. They work on this GPU, and raising would break working setups. What remains is a build directory shared between machines with different GPUs, which nobody has measured.
+3. Do the four Generative fixtures in MONAI's `testing_data` (test_autoencoderkl, test_controlnet, test_diffusion_model_unet, test_transformer) count as allowed weights? The 2026-12-21 ruling asks for a licence per file, and the dataset card gives Apache-2.0 for the whole dataset only. gfx942 ran them, gfx1100 did not. Recommendation: yes, accept the card for these four MONAI-made files so both platforms run the same set, and keep the re-hosted SENet and Swin UNETR files excluded.
