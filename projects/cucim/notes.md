@@ -2476,7 +2476,7 @@ Verdict: `completed`. First validation of this project on this platform. No port
 
 Host: Radeon Pro W7800 48GB (gfx1100, warp 32), one GPU pinned with `HIP_VISIBLE_DEVICES=3`, amdgpu 7.1.9, kernel 6.8.0-149, ROCm 10.2.0 wheels, CuPy 14.2.0 ROCm release wheel by URL, Python 3.12.3, NumPy 2.5.5, SciPy 1.18.1, scikit-image 0.26.0, GCC 13.3.
 
-**`GPU_PINNED_MIN_XFER_SIZE=100000` was exported for every GPU test process**, because this host's amdgpu driver has the KFD SVM copy race (`hip-d2h-pageable-copy-holes`, plan `rocm-mi300x-host-copy-partial-write.md`). The only exception is the rocJPEG capability query, which copies no data. So nothing here says how the suites behave with default settings.
+**`GPU_PINNED_MIN_XFER_SIZE=100000` was exported for every GPU process**, because this host's amdgpu driver has the KFD SVM copy race (`hip-d2h-pageable-copy-holes`, plan `rocm-mi300x-host-copy-partial-write.md`). So nothing here says how the suites behave with default settings.
 
 ### Results
 
