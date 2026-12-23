@@ -54,6 +54,7 @@ Added by the linux-gfx1100 two-GPU session of 2026-12-23:
 Added by the linux-gfx942 validation at `e52e8c16` (2026-12-23): `TestTileOOB.test_cuda_shared_tile_oob_reports_tile_index_cuda_*` is a load intermittent of the same kind as the texture trap test: its child can hit the 120 s limit when a pool of 8 workers shares the GPU. Rerun it alone (about 1 s) before calling a failure.
 Added by the linux-gfx1100 validation of 2026-12-23 at `e52e8c16`:
 - The radix bit-range intermittents also occur on gfx1100: one failure in each of two one-GPU full suites on `43:00.0`, none alone or under sort-only load. Rerun alone, and record the subtest, the count and the card.
+- The released 1.17.0 has the same radix bit-range failure (1 of 6 suites, on `46:00.0`): "Radix-sort intermittent, 1.17.0 vs 1.18 (linux-gfx1100)". It is neither new in 1.18 nor tied to one card.
 - Never run two full suites at once from one installed package, not even on different cards (`test_module_aot.py` writes into it). If a suite drops to about 100 cases a minute, stop it, let the cards idle, and time `test_streams.py` until it takes about 5 to 10 s before restarting.
 
 ## Intake screen and planning (2026-12-17, windows-gfx1151 host, intake and planner)
@@ -4949,3 +4950,275 @@ python -m build --wheel -C--build-option=-Plinux-x86_64 -o /w/out
 - Copy: `/var/lib/jenkins/fleet/shared/warp118-release/warp_lang-1.18.0+rocm10.2.amd0-py3-none-manylinux_2_28_x86_64.whl` with `SHA256SUMS` (`sha256sum -c` OK), in this fleet container on the MI355X host. 1.17's `warp117-release` directory is no longer in this container. No copies went to other hosts, and no "Release wheel suite" runs were dispatched.
 
 No question for jeff from this job.
+## Radix-sort intermittent, 1.17.0 vs 1.18 (linux-gfx1100)
+
+2026-12-23, evidence session requested on behalf of jeff Daily (away until 2027-01-04). It answers the question of "Validation 2026-12-23 (linux-gfx1100, validator), e52e8c16": are the radix-sort bit-range failures new in 1.18, and do they follow the card? Fleet job `rx7900-20261223-103404-warp118-radix-gfx1100-prompt`, two AMD Radeon Pro W7800 48GB, dispatcher pin `HIP_VISIBLE_DEVICES=0,1`: HIP 0 is `43:00.0`, HIP 1 is `46:00.0`. No lock, no platform state change, no source edit, no fork push, no GitHub write.
+
+**Not new in 1.18:** the released 1.17.0 failed the same float bit-range test in 1 of its 6 suites. 1.18 failed in 0 of 6 here (2 of 3 in the validation). **Not tied to one card:** the 1.17.0 failure was on HIP 1, the validation's two were on HIP 0. The counts are too small to compare rates between versions or cards. The failure did not reproduce in any narrowing run, so the cause is still unknown.
+
+### Environment and build
+- Job venv (Python 3.11.18), `rocm` and `rocm-sdk-devel` 10.2.0 already present (`python -m rocm_sdk version`), so not installed again. Added usd-core 26.11 and nlopt 2.11.0, then numpy 1.26.4 again.
+- One clone, push URL `DISABLED`, two detached worktrees: `v1.17.0-amd0` (`015433477f221ca798ea0d8608a981a6c0f31249`) and `e52e8c16fc25dbf1348823e1792c98b4789a32ca`. `git lfs pull`, `git lfs fsck` OK. No modified tracked files after the builds.
+- Both built with `build.sh` below, 40 warning lines each. gfx1100-only development wheels, not the release files.
+
+| wheel | bytes | wheel sha256 | `warp.so` sha256 |
+|---|---|---|---|
+| `warp_lang-1.17.0+rocm10.2.amd0-py3-none-manylinux_2_28_x86_64.whl` | 36,927,539 | `050504d79faae530ace317e16e62abcca468dc05a60d114b3acefd23bc2575c6` | `bdc155f8f9a9db036d641dcc9495d479d3a0ba4bef407a2e4f77c78bee7b48a6` |
+| `warp_lang-1.18.0+rocm10.2.amd0-py3-none-manylinux_2_28_x86_64.whl` | 37,219,838 | `74031ac7243f2521106de382a68702da0c0de092747760859e2fe12a2fe0cc2b` | `8f66f7b6b58821e1808aff9879ee02bcd1eb5d22d4525a6e6f8defc3418169d2` |
+
+- Each wheel unpacked with `pip install --no-deps --target agent_space/pkg/<tree>`, which is the whole `PYTHONPATH` of its runs. The unpacked `warp.so` equals the build's; `warp.__file__` and the banner (`ROCm 10.2, HIP runtime 7.17`) checked for both.
+
+### One-GPU full default suite, 3 runs per version per card
+`python -m warp.tests -s autodetect --maxjobs 8 --junit-report-xml <file>` through `run.sh`: one card visible, `ulimit -c 0`, `timeout -k 60 2400`, fresh `WARP_CACHE_PATH`, cwd `/tmp`. One suite at a time, nothing else of this job on either card, in the order of the table:
+```
+bash agent_space/series.sh 01 w117 0  02 w118 1  03 w117 1  04 w118 0  05 w118 0  06 w117 1  07 w118 1  08 w117 0  09 w117 0  10 w118 1  11 w117 1  12 w118 0
+```
+
+| run | version | card | tests, time | result | radix-sort failures: tests (subtests) | other failures |
+|---|---|---|---|---|---|---|
+| 1 | 1.17.0 | HIP 0 | 8744, 805.7 s (cold compiler cache) | OK (skipped=139) | 0 | 0 |
+| 2 | 1.18 | HIP 1 | 9461, 861.4 s (cold compiler cache) | OK (skipped=148) | 0 | 0 |
+| 3 | 1.17.0 | HIP 1 | 8744, 310.8 s | OK (skipped=139) | 0 | 0 |
+| 4 | 1.18 | HIP 0 | 9461, 366.3 s | OK (skipped=148) | 0 | 0 |
+| 5 | 1.18 | HIP 0 | 9461, 353.2 s | OK (skipped=148) | 0 | 0 |
+| 6 | 1.17.0 | HIP 1 | 8744, 295.3 s | FAILED (failures=3, skipped=139) | **1 (2)** | 1 |
+| 7 | 1.18 | HIP 1 | 9461, 345.0 s | OK (skipped=148) | 0 | 0 |
+| 8 | 1.17.0 | HIP 0 | 8744, 310.5 s | OK (skipped=139) | 0 | 0 |
+| 9 | 1.17.0 | HIP 0 | 8744, 305.2 s | OK (skipped=139) | 0 | 0 |
+| 10 | 1.18 | HIP 1 | 9461, 334.4 s | OK (skipped=148) | 0 | 0 |
+| 11 | 1.17.0 | HIP 1 | 8744, 340.8 s | OK (skipped=139) | 0 | 0 |
+| 12 | 1.18 | HIP 0 | 9461, 354.8 s | OK (skipped=148) | 0 | 0 |
+
+- Every run had the expected 13 `Warp CUDA error` lines (7 x 906, 3 x 719, 2 x 1, 1 x 2).
+- Runs 1 and 2 were each version's first on this host's compiler cache (`~/.cache/comgr`): about 3300 to 3400 s of worker time went into GPU kernel compiles, against under 200 s in runs 3 and 4. They loaded the card differently from the rest, so 1.17.0 on HIP 0 and 1.18 on HIP 1 have two warm runs each, the other pairs three.
+- 1.18's 148 skips against the validation's 145: three `TestCopy.test_copy_large_stride_*` cases skipped for "Insufficient free memory" (compared by test id for run 4). Same ids otherwise.
+
+Failures of run 6 (1.17.0, HIP 1). The test uses a fixed seed (`np.random.default_rng(44)`; the key-width test uses 42), so the input is the same in every run:
+
+| test, subtest | first wrong comparison |
+|---|---|
+| `TestUtils.test_radix_sort_pairs_float_bit_range_cuda_0`, float64, `count=2097155, begin_bit=63, end_bit=64` | values right, **192 of 2097155 keys wrong** (0.00916 %), max difference 4732709917836861147 in the bit patterns |
+| the same test, float64, `count=2097155, begin_bit=3, end_bit=32` | 192 of 2097155 values wrong (0.00916 %), max difference 532415306; keys not compared (the values assertion comes first) |
+| `TestCoreExamples.test_core.example_mesh_cuda_0` | the example's subprocess ended with return code -11 (segmentation fault) after it had started stepping |
+
+- The "values right, keys wrong" pattern of the validation therefore also occurs with 1.17.0. The second subtest's largest difference is far above any valid index, so some of the wrong values are not indices at all: data was lost or overwritten, not just misordered. The validation's case was the full key range; both of these are partial ranges, which use the port's float path. So the failure is not limited to one of the two paths.
+- `sort.cu` differs between the two versions only in the segmented sort; the radix sort code is the same.
+- `example_mesh` ran alone 10 times on HIP 1 with 1.17.0 (`run.sh mesh<i> w117 1 60 -m warp.examples.core.example_mesh --device cuda:0 --stage-path <file> --num-frames 100`): 10 of 10 OK. Whether the segmentation fault is related to the sort failure is not known; the two tests overlapped in time.
+
+### With the validation's suites added
+Suites with at least one radix-sort failure, one GPU, at `e52e8c16` or 1.17.0:
+
+| | HIP 0 | HIP 1 | total |
+|---|---|---|---|
+| 1.17.0 | 0 of 3 | 1 of 3 | 1 of 6 |
+| 1.18 (this session) | 0 of 3 | 0 of 3 | 0 of 6 |
+| 1.18 (validation; one of its HIP 0 suites had 12 workers) | 2 of 2 | 0 of 1 | 2 of 3 |
+| total | 2 of 8 | 1 of 7 | 3 of 15 |
+
+Fisher's exact test finds no difference between versions (1 of 6 against 2 of 9) or cards (2 of 8 against 1 of 7), p = 1 for both. That means the sample cannot show one, not that the rates are equal. 0 of 6 still allows a per-suite rate of up to 39 % (95 %, one-sided), so it does not show that 1.18 is better.
+
+### Narrowing: not reproduced
+Each row ran on one card, with everything in the row on that same card.
+
+| label | version, card | what looped | load beside it | result |
+|---|---|---|---|---|
+| n1_alone | 1.17.0, HIP 1 | `probe.py`, 50 s | none | 5056 sorts, 0 wrong |
+| n2_probes | 1.17.0, HIP 1 | `probe.py`, 50 s | three more probes | 10272 sorts in all, 0 wrong |
+| n3_suite | 1.17.0, HIP 1 | `probe.py`, 290 s | full suite, 8 workers | 9680 sorts, 0 wrong; suite 438.7 s, OK (skipped=139) |
+| n4_suite | 1.18, HIP 0 | `probe.py`, 330 s | full suite, 8 workers | 11632 sorts, 0 wrong; suite stopped (below) |
+| u1_alone | 1.17.0, HIP 1 | the whole `TestUtils` class, 50 s | none | 5 rounds of 94 tests, 0 failures |
+| u2_suite | 1.17.0, HIP 1 | the whole `TestUtils` class, 270 s | full suite, 7 workers | 21 rounds, 0 failures; suite 382.2 s, OK (skipped=139) |
+| u3_suite | 1.18, HIP 0 | the whole `TestUtils` class, 270 s | full suite, 7 workers | 21 rounds of 115 tests, 0 failures; suite stopped (below) |
+| f1 | 1.17.0, HIP 1 | the three bit-range tests, two processes, 90 s | `test_fem*.py`, 6 workers | 38 rounds, 0 failures; 117 FEM tests OK |
+| f2 | 1.18, HIP 0 | same, 75 s | same | 30 rounds, 0 failures; 156 FEM tests OK |
+| f3 | 1.18, HIP 1 | same, 75 s | same | 30 rounds, 0 failures; 156 FEM tests OK |
+| f4 | 1.17.0, HIP 0 | same, 75 s | same | 31 rounds, 0 failures; 117 FEM tests OK |
+
+- `probe.py` uses the same data recipe as the two tests, at `1 << 20` and `(1 << 21) + 3` elements (the sizes that failed), with 16 key-type and bit-range cases; it does not include run 6's two ranges (63 to 64, 3 to 32). The `TestUtils` and FEM rows run the tests themselves, so they do. On a failure the probe would have re-read the arrays to tell a bad readback from a bad sort; it never fired, so that question is open.
+- The failing tests ran many more times beside a suite here than inside the 12 suites, without a failure. So a separate process on the same loaded card is not enough to trigger it at a rate these runs can see. A plausible reason is that the state of the suite's own worker process matters (what ran earlier in it), but this is not tested.
+- **Two suites stopped, not counted:** the n4 and u3 suites (both 1.18 on HIP 0, with an extra process) did not finish in time. n4 had dropped to about 86 cases a minute, the host slowdown of porting session 6, and was stopped at 5369 passed cases. u3 was stopped after about 10 minutes at 7324 passed cases; its pace was not measured, so the same cause is only likely. No failure in either. Their probe and `TestUtils` loops had already finished. The slowdown stayed on the card: right after n4, `test_streams.py` took 40.7 s on HIP 0 and 4.2 s on HIP 1, then 4.3 s on HIP 0 about 15 s later. The two such suites with 1.17.0 on HIP 1 finished; version and card were not varied separately, so this does not say which matters.
+
+### For jeff (none blocks the record)
+1. The released 1.17.0 has this failure too, so it gives no reason to hold 1.18 as a regression. It is still a wrong result from a plain sort under load, on gfx942 and gfx1100. Do you want it chased as its own item? The next step I would take is to repeat full suites with a test-side check that re-reads the arrays on a mismatch, because only full suites have shown it (about 6 minutes each here, 3 failures in 15).
+2. Should the `example_mesh` segmentation fault (once, 1.17.0) be tracked? I registered no deferral for either.
+
+### Scripts
+`agent_space/build.sh`:
+```bash
+#!/bin/bash
+# build.sh <tree>: library, then wheel
+set -e
+P=$FLEET_VENV/bin/python; R=$($P -m rocm_sdk path --root)
+unset PYTHONPATH
+cd "$(dirname "$0")/$1"
+$P build_lib.py --rocm-path "$R" --hip-arch gfx1100 -j 32 --no-rocm-rpath
+$P -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64
+```
+
+`agent_space/run.sh`:
+```bash
+#!/bin/bash
+# run.sh <label> <w117|w118> <card> <seconds> <python args...>: unpacked wheel, cwd outside the trees, fresh kernel cache.
+label=$1; w=$2; card=$3; secs=$4; shift 4
+A=$(cd "$(dirname "$0")" && pwd)
+ulimit -c 0
+export PYTHONPATH=$A/pkg/$w HIP_VISIBLE_DEVICES=$card
+export WARP_CACHE_PATH=$(mktemp -d "$A/cache/$label.XXXX")
+cd /tmp
+{ date -Is; uptime; rocm-smi --showuse | grep 'use (%)'; amd-smi process; } > "$A/logs/$label.pre" 2>&1
+timeout -k 60 "$secs" "$FLEET_VENV/bin/python" "$@" > "$A/logs/$label.log" 2>&1
+rc=$?
+{ date -Is; uptime; rocm-smi --showuse | grep 'use (%)'; } > "$A/logs/$label.post" 2>&1
+rm -rf "$WARP_CACHE_PATH"
+echo "$label rc=$rc $(date +%T)"
+exit $rc
+```
+
+`agent_space/series.sh`:
+```bash
+#!/bin/bash
+# series.sh <run number> <w117|w118> <card> ...: one-GPU full default suites, one after the other.
+A=$(cd "$(dirname "$0")" && pwd)
+while [ $# -ge 3 ]; do
+  l=s$1_$2_g$3
+  bash $A/run.sh $l $2 $3 2400 -m warp.tests -s autodetect --maxjobs 8 --junit-report-xml $A/logs/$l.xml
+  python3 -I $A/fails.py $A/logs/$l
+  shift 3
+done
+```
+
+`agent_space/fails.py`:
+```python
+# fails.py <log prefix>...: summary line, error-line counts and every failure entry of a suite log.
+import re, sys, collections
+for p in sys.argv[1:]:
+    t = open(p + ".log", errors="replace").read()
+    print("==", p.split("/")[-1], re.findall(r"^Ran .*$", t, re.M)[-1:], re.findall(r"^(?:OK|FAILED).*$", t, re.M)[-1:],
+          dict(collections.Counter(re.findall(r"Warp CUDA error (\d+)", t))))
+    for b in t.split("=" * 70 + "\n")[1:]:
+        head = b.split("\n", 1)[0]
+        info = [l.strip() for l in b.split("\n") if re.match(r"(Mismatched|Max abs|AssertionError|\w*Error:|.*test_\w+\.py\", line)", l.strip())]
+        nxt = re.findall(r"test_utils\.py\", line \d+.*\n\s*(.*)", b)
+        print("  FAIL", head[:330]); print("      ", " | ".join(info)[:500]); print("      ", nxt[-1:])
+```
+
+`agent_space/probe.py`:
+```python
+# probe.py <seconds> <outdir>: the data and bit ranges of the two bit-range tests at their two largest sizes, in a loop.
+# A wrong sort is classified before anything else touches the arrays: read back again (a lost readback turns right),
+# compare the key multiset with the input (a lost upload or pass changes it), and check that values is a permutation.
+import json, os, sys, time
+import numpy as np
+import warp as wp
+from warp.tests.test_utils import _radix_sort_bits as radix_bits
+
+secs, out = float(sys.argv[1]), sys.argv[2]
+wp.init()
+dev = wp.get_device("cuda:0")
+cases = []
+rng = np.random.default_rng(42)
+for kt, nt, w in ((wp.int32, np.int32, 32), (wp.uint32, np.uint32, 32), (wp.int64, np.int64, 64), (wp.uint64, np.uint64, 64)):
+    n = 1 << 20
+    info = np.iinfo(nt)
+    k = rng.integers(info.min, info.max, n, dtype=nt, endpoint=True)
+    k[rng.integers(0, n, n // 8)] = k[0]
+    cases += [(kt, k, w, b, w) for b in (1, w // 2)]
+rng = np.random.default_rng(44)
+for kt, nt, w in ((wp.float32, np.float32, 32), (wp.float64, np.float64, 64)):
+    for n in (1 << 20, (1 << 21) + 3):
+        k = (rng.standard_normal(n) * 10.0 ** rng.integers(-6, 6, n)).astype(nt)
+        k[rng.integers(0, n, n // 8)] = k[0]
+        cases += [(kt, k, w, 0, w), (kt, k, w, w // 2, w)]
+prep = []
+for kt, k, w, b, e in cases:
+    u = np.uint32 if w == 32 else np.uint64
+    o = np.argsort((radix_bits(k, w, negative_zero_is_zero=True) >> u(b)) & u((1 << (e - b)) - 1), kind="stable").astype(np.int32)
+    prep.append((kt, k, u, b, e, o, k[o].view(u)))
+print("READY", len(prep), "cases", flush=True)
+
+def runs(bad):
+    i = np.flatnonzero(bad)
+    if not i.size: return None
+    r = np.split(i, np.flatnonzero(np.diff(i) > 64) + 1)
+    return {"wrong": int(i.size), "first": int(i[0]), "last": int(i[-1]), "runs": len(r), "largest_run": int(max(len(x) for x in r))}
+
+sorts = bad = 0
+end = time.time() + secs
+while time.time() < end:
+    for kt, k, u, b, e, o, ks in prep:
+        n = k.size
+        a = np.zeros(2 * n, dtype=k.dtype); a[:n] = k
+        v = np.zeros(2 * n, dtype=np.int32); v[:n] = np.arange(n, dtype=np.int32)
+        wk, wv = wp.array(a, dtype=kt, device=dev), wp.array(v, dtype=int, device=dev)
+        wp.utils.radix_sort_pairs(wk, wv, n, begin_bit=b, end_bit=e)
+        gv = wv.numpy()[:n].copy(); gk = wk.numpy()[:n].view(u).copy()
+        sorts += 1
+        if np.array_equal(gv, o) and np.array_equal(gk, ks): continue
+        bad += 1
+        gv2 = wv.numpy()[:n].copy(); gk2 = wk.numpy()[:n].view(u).copy()
+        ok = (gv >= 0) & (gv < n)
+        rec = dict(t=time.strftime("%T"), key=kt.__name__, count=n, begin=b, end=e, values=runs(gv != o), keys=runs(gk != ks),
+                   reread_values=runs(gv2 != o), reread_keys=runs(gk2 != ks), values_is_permutation=bool(np.array_equal(np.sort(gv), np.arange(n))),
+                   keys_multiset_same=bool(np.array_equal(np.sort(gk), np.sort(ks))), keys_follow_values=bool(ok.all() and np.array_equal(k[gv].view(u), gk)))
+        print("BAD", json.dumps(rec), flush=True)
+        np.savez_compressed(os.path.join(out, f"bad_{os.getpid()}_{bad}.npz"), gv=gv, gk=gk, o=o, ks=ks)
+print("PROBE sorts", sorts, "bad", bad, flush=True)
+```
+
+`agent_space/narrow.sh`:
+```bash
+#!/bin/bash
+# narrow.sh <label> <w117|w118> <card> <probe seconds> <load: none|probes|suite>: the probe on one card, under a chosen load on the same card.
+A=$(cd "$(dirname "$0")" && pwd); l=$1; w=$2; c=$3; s=$4
+mkdir -p $A/bad/$l
+case $5 in
+  suite) bash $A/run.sh ${l}_suite $w $c 2400 -m warp.tests -s autodetect --maxjobs 8 --junit-report-xml $A/logs/${l}_suite.xml & ;;
+  probes) for i in 1 2 3; do bash $A/run.sh ${l}_p$i $w $c $((s+120)) $A/probe.py $s $A/bad/$l & done ;;
+esac
+bash $A/run.sh ${l}_p0 $w $c $((s+120)) $A/probe.py $s $A/bad/$l
+wait
+grep -hE '^(BAD|PROBE)' $A/logs/${l}_p?.log
+[ $5 = suite ] && python3 -I $A/fails.py $A/logs/${l}_suite
+true
+```
+
+`agent_space/utilsloop.py`:
+```python
+# utilsloop.py <seconds>: the whole TestUtils class in one process, in the suite's order, again and again.
+import re, sys, time, unittest
+import warp.tests.test_utils as m
+end = time.time() + float(sys.argv[1]); n = bad = 0
+while time.time() < end:
+    r = unittest.TextTestRunner(verbosity=0, stream=open("/dev/null", "w")).run(unittest.defaultTestLoader.loadTestsFromTestCase(m.TestUtils))
+    n += 1; bad += not r.wasSuccessful()
+    for t, e in r.failures + r.errors:
+        print("BAD", time.strftime("%T"), "round", n, str(t).replace("\n", " ")[-200:], re.findall(r"assert_array_equal.*|Mismatched.*|\w+Error: .+", e), flush=True)
+print("UTILS rounds", n, "bad rounds", bad, "tests per round", r.testsRun, flush=True)
+```
+
+`agent_space/bitload.py`:
+```python
+# bitload.py <seconds>: loop the bit-range sort tests of cuda:0 in one process, printing every failure.
+import re, sys, time, unittest
+import warp.tests.test_utils as m
+names = [n for n in unittest.defaultTestLoader.getTestCaseNames(m.TestUtils) if "bit_range" in n and n.endswith("cuda_0") and "error" not in n]
+end = time.time() + float(sys.argv[1]); n = bad = 0
+while time.time() < end:
+    r = unittest.TextTestRunner(verbosity=0, stream=open("/dev/null", "w")).run(unittest.TestSuite(map(m.TestUtils, names)))
+    n += 1; bad += not r.wasSuccessful()
+    for t, e in r.failures + r.errors:
+        print("BAD", time.strftime("%T"), "round", n, str(t).replace("\n", " ")[-200:], re.findall(r"assert_array_equal.*|Mismatched.*|\w+Error: .+", e), flush=True)
+print("BITLOAD rounds", n, "bad rounds", bad, len(names), "tests", flush=True)
+```
+
+`agent_space/femload.sh`:
+```bash
+#!/bin/bash
+# femload.sh <label> <w117|w118> <card> <seconds>: two processes loop the bit-range tests beside the FEM test files (6 workers), same card.
+A=$(cd "$(dirname "$0")" && pwd)
+bash $A/run.sh $1_fem $2 $3 400 -m warp.tests -s autodetect -p "test_fem*.py" --maxjobs 6 --junit-report-xml $A/logs/$1_fem.xml &
+for i in 1 2; do bash $A/run.sh $1_b$i $2 $3 $(($4+100)) $A/bitload.py $4 & done; wait
+grep -hE '^(BAD|BITLOAD)' $A/logs/$1_b?.log; python3 -I $A/fails.py $A/logs/$1_fem
+```
+
+`narrowu.sh` is `narrow.sh` with `utilsloop.py $s` in place of `probe.py $s $A/bad/$l` and `--maxjobs 7`. Rows n1 to n4 are `narrow.sh <label> <tree> <card> <seconds> <none|probes|suite>`, u1 to u3 the same with `narrowu.sh`, f1 to f4 `femload.sh <label> <tree> <card> <seconds>`.
