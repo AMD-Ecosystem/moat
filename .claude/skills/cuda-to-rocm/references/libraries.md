@@ -99,6 +99,20 @@ rejects `HIPBLAS_COMPUTE_16F` and hipSPARSE rejects `HIP_R_16F` as an SpMM compu
 both call sites kept passing `half` scalars, and the hipBLASLt one survived review and three
 platform validations because the assertion that would have caught it was never reached.)
 
+**A cuBLAS handle cast to `cublasLtHandle_t` is not a hipBLASLt handle.** cuBLAS documents
+that a `cublasHandle_t` may be cast to `cublasLtHandle_t`, and CUDA code does it to share one
+handle (`(cublasLtHandle_t) cublas_handle`). hipBLAS and hipBLASLt handles are not
+interchangeable: through a compat header the cast becomes a `hipblasHandle_t` (a rocBLAS
+object) reinterpreted as `hipblasLtHandle_t`. It compiles, no error status comes back, and
+hipBLASLt reads the rocBLAS object as its own. PyTorch already draws this line: on ROCm
+`getCurrentCUDABlasLtHandle()` creates its own hipBLASLt handle pool instead of reusing the
+BLAS handle. Grep every port for casts to `cublasLtHandle_t` (and wrappers that return the
+BLAS handle as an Lt handle) and give the HIP build a per-device `hipblasLtCreate` handle,
+keeping the cast on CUDA. The failure can hide per arch: an FP16 GEMM with FP32 compute was
+exact on gfx90a and gfx1100 but came back as FP32 results stored into the FP16 output (garbage
+and NaN) from M = 32 on gfx950, which looked like a heuristic or library bug until a
+standalone program with a real handle was exact on every candidate. (ZhiLight)
+
 **`hipblasGemmEx` rejects `HIPBLAS_COMPUTE_32F_FAST_16F` for FP16 inputs.** A shim that maps
 `CUBLAS_COMPUTE_32F_FAST_16F` to `HIPBLAS_COMPUTE_32F_FAST_16F` (the natural spelling since
 `hipblasComputeType_t` arrived) gets `HIPBLAS_STATUS_NOT_SUPPORTED` (7) on an FP16 x FP16 -> FP32
@@ -116,6 +130,59 @@ sized for a mask. Probe availability with `hipblasLtMatmulAlgoGetHeuristic` per 
 back to a plain GEMM plus a small kernel. hipBLASLt cannot read a layout's TYPE back
 (`hipblasLtMatrixLayoutGetAttribute` returns invalid attribute) and fixes the compute type at
 descriptor creation, so a shim has to remember both. (oneflow)
+
+**rocBLAS hands some GEMMs to hipBLASLt (`ROCBLAS_USE_HIPBLASLT`), and which ones depends on
+the card and the release.** A program that calls only `hipblasSgemm`, `hipblasGemmEx` or
+`hipblasGemmStridedBatchedEx` can be running hipBLASLt kernels: the routing is on by default on
+gfx12, gfx950 and parts of gfx942, and rocBLAS runs the first result of hipBLASLt's heuristic.
+Two symptoms come from it.
+
+- A ROCm upgrade changes results and start-up time under one binary. From ROCm 10.1 to 10.2 on
+  gfx942, rocBLAS began handing its half-precision GEMMs (f16 and bf16 operands, single and
+  batched) to hipBLASLt, so the same calls ran other kernels (another rounding order) and
+  hipBLASLt loaded its kernel libraries at first use (1 to 4 s a process). Swapping in the
+  older hipBLASLt alone, rocBLAS alone, hipBLAS alone, the HIP runtime alone or ROCr alone
+  changed nothing, bit for bit; only the three math libraries together restored the old
+  result. Single-library swaps are the wrong tool for a routing change.
+- Results differ between processes although every kernel is deterministic. On gfx1201
+  (hipBLASLt 1.3.2) the f32 heuristic returned a different first solution from process to
+  process, while the f16 heuristics were stable. Each hipBLASLt solution is deterministic, but
+  two solutions round differently, so a per-process choice looks like a two- or three-state
+  nondeterminism with every hand-written kernel innocent.
+
+Test the routing variable first: `ROCBLAS_USE_HIPBLASLT=0` on the untouched stack is a one-run
+discriminator (on gfx942 it reproduced the ROCm 10.1 libraries' bytes on 26 of 26 outputs).
+`HIPBLASLT_LOG_MASK=32 HIPBLASLT_LOG_FILE=<file>` prints every hipBLASLt product as a
+`hipblaslt-bench` line with its operand types and `--solution_index`: lines in the log of a
+program that calls hipBLASLt nowhere itself are the rerouted GEMMs (2425 in one process, 0 with
+the variable at 0), and a `diff` of two runs' logs with the index stripped, against one with it
+kept, tells whether the problems or only the choices differ. A direct probe (call
+`hipblasLtMatmulAlgoGetHeuristic` in several processes and print
+`hipblaslt_ext::getIndexFromAlgo` for each result) can come back stable where rocBLAS's routed
+path is not (12 single-threaded processes stable against 4 of 4 routed runs differing), so
+judge by the log of the route the program actually takes.
+
+rocBLAS reads the variable inside `hipblasCreate` / `rocblas_create_handle` and keeps that
+choice for the handle's life (verified on ROCm 10.1, rocBLAS 5.7: a handle created with the
+variable at `0` stays on rocBLAS's kernels after the variable changes). So a port can pin the
+routing from inside (`setenv` before the first handle, never overwriting the user's own
+setting), or route by type when only one type family misbehaves and rocBLAS's own kernels are
+too slow for the rest (its f16 kernels were 5x slower on one large input): a compatibility
+header creates a twin handle under `setenv(..., "0")`, mirrors `SetStream`, `SetWorkspace` and
+`SetMathMode` onto it, and sends that family's calls (`Sgemm*`, `GemmEx` with an f32 A type) to
+the twin; no twin when the user has set the variable. (colabfold-cuda)
+
+**A second GEMM layout can load another hipBLASLt kernel library at first use.** A second
+transpose pair can trigger a separate kernel module load even with identical matrix dimensions
+and data types, and indirect calls count: `hipblasGemmStridedBatchedEx` can reach hipBLASLt
+through rocBLAS (previous entry). On an MI355X (gfx950) a bf16 TN contraction first loaded its
+own module in about 1 s; the file was 7.6 MiB compressed and 480.7 MiB unbundled. Match the
+actual file to the GPU, not just to the architecture: several gfx950 variants ship together.
+Trace `hipModuleLoad` and kernel launches in a fresh process. If first use dominates, try
+writing transposed operands in the producer so that both directions use the same layout; then
+check the operand order, verify the results and time the whole run, because the producer can
+slow down and another call may still load the same module. With both directions on NT the
+separate bf16 TN load disappeared from the measured runs. (colabfold-cuda, TheRock ROCm 10.1.0)
 
 **PyTorch's ROCm MX GEMM wants unswizzled scales, M, N and K in multiples of 32, and no
 bias.** `torch.nn.functional.scaled_mm(..., ScalingType.BlockWise1x32, ...)` on ROCm (gfx950,
@@ -137,6 +204,21 @@ for the OCP types; gfx950 and gfx12 take OCP; gfx90a and gfx11 have none. Try a 
 works", not on the compute-capability number, which on ROCm is an AMD architecture number.
 Keep fp8 data exchanged between ranks in the OCP formats so it does not depend on the GPU.
 (ColossalAI)
+
+**Split "the library has FP8 GEMMs" from "the hand-written e4m3 tensor-core kernels compile
+here".** A CUDA project usually has one predicate for FP8 ("the card has FP8 tensor cores"),
+and both its cuBLASLt e4m3 GEMMs and its hand-written `mma.sync ... e4m3` kernels hang off it.
+On AMD the two arrive at different times: hipBLASLt's e4m3 GEMMs work on gfx942 (FNUZ), gfx950
+and gfx12 (OCP) as soon as the data type and the scale maximum (240 on FNUZ, 448 otherwise) are
+right, while the inline-PTX kernels stay compiled out until they get MFMA/WMMA forms. Give the
+hand kernels their own predicate (true on CUDA exactly when the old one is, so nothing changes
+there; false on HIP until the kernels exist) and let every caller fall back to the form it
+already has for cards without the kernel. Then check which library forms the host paths
+actually reach: capability tests elsewhere in the same code (a compute-capability major of 8
+or more, a shared-memory fit) can keep an FP8 GEMM out of a run although the predicate says FP8
+is on, and the only proof is the library's own log (`HIPBLASLT_LOG_MASK=32`) or a counter at
+the GEMM entry point. In one port, of five e4m3 GEMM sites one was reached on gfx942.
+(colabfold-cuda)
 
 **Generic GEMM on CK device operations.** For CUTLASS-style row-major GEMMs with fused
 epilogues: `DeviceGemmMultipleD_Xdl_CShuffle` on CDNA (FP16/BF16/FP32),
@@ -319,7 +401,7 @@ non-exhaustive Find there into the output buffer the run is about to overwrite. 
 descriptor's (cuDNN returns what it has), and MIOpen pooling reads alpha/beta as float and has
 no double. Key the "Find ran here" record on the live handle and drop it in the destroy wrapper:
 `miopenCreate` hands out a destroyed handle's address again (about once in 60 create/destroy
-cycles on an MI250X with ROCm 10.1), and a record keyed on the bare address then skips the Find
+cycles on an MI250 with ROCm 10.1), and a record keyed on the bare address then skips the Find
 on a handle that never ran one. (oneflow)
 
 **MIOpen 3.6 (ROCm 10.1) lacks several cuDNN operations outright.** Measured on gfx90a:
@@ -424,13 +506,13 @@ translation unit that includes `<complex.h>` before a hipCUB shim fails deep ins
 `rocprim/types/tuple.hpp` with `expected ')'` and `_Complex float` conversion errors. If the
 translation unit does not use `I`, `#undef I` in the shim before including hipCUB. (gpu4pyscf)
 
-**Three rocPRIM radix sort defects give a wrong order or a broken permutation where CUB is
-correct.** They are the next three entries: float keys that mix signaling and quiet NaNs, a bit
-range that ends at the key width and starts above bit 0, and the choice of workaround for
-that bit range. All three are silent, so when a port's results go wrong after a `DeviceRadixSort`
-(or `torch.sort` on ROCm, which inherits the first), check the sort's output directly before looking
-further. A fourth difference is loud: a partial bit range on floating-point keys is refused (the
-entry after them).
+**rocPRIM radix sort has silent defects that give a wrong order or a broken permutation where
+CUB is correct.** They are the entries on float keys that mix signaling and quiet NaNs and on a
+bit range that ends at the key width and starts above bit 0, with the choice of workaround for
+that bit range. All are silent, so when a port's results go wrong after a `DeviceRadixSort`
+(or `torch.sort` on ROCm, which inherits the NaN defect), check the sort's output directly before
+looking further. A difference that is loud is covered separately: a partial bit range on
+floating-point keys is refused.
 
 **rocPRIM radix sort corrupts float keys that mix signaling and quiet NaNs.** hipCUB/rocPRIM
 `DeviceRadixSort::SortPairs` on float keys that contain both signaling and quiet NaNs returns a
@@ -712,7 +794,7 @@ stream parameters (H.264/HEVC VUI values are right). Validate a port's decode ag
 software decoder frame by frame, not by eye. (LichtFeld-Studio)
 
 **A rocDecode success status does not mean right pixels: check a reference clip once per
-process before trusting a codec.** On gfx90a (MI250X, amdgpu-dkms 6.16.6), rocDecode 1.10
+process before trusting a codec.** On gfx90a (MI250, amdgpu-dkms 6.16.6), rocDecode 1.10
 from TheRock SDK 10.1 loads the SDK's bundled Mesa VA-API driver
 (`rocm_sysdeps/lib/radeonsi_drv_video.so`), and through it every H.264, HEVC and VP9 frame,
 8- and 10-bit, is wrong in nearly every byte while `rocDecGetDecodeStatus` says success;
@@ -726,7 +808,7 @@ row padding, the layout `av_image_copy_to_buffer(..., 1)` gives a host copy). A 
 refuses that codec for the process with a named CPU reason. Key the result by device,
 codec and bit depth under a mutex, run it inside the capability query (lazily, not at
 start-up), and do not cache a decode error (that is an error, not a verdict). Cost on
-MI250X: 40-46 ms for the first codec (includes loading the VA driver), 7-18 ms per further
+MI250: 40-46 ms for the first codec (includes loading the VA driver), 7-18 ms per further
 codec. Even the intra frame was wrong, and 10-bit failed with 8-bit, but check each codec
 and depth: one codec's result is not evidence for another. Test it without a broken driver
 by injecting a wrong digest, and add a test that the verdict agrees with a full decode of

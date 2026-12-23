@@ -20,6 +20,7 @@ would hand everything back anyway -- and the round trip costs more than doing it
 ## The checkup, in order
 
     gh issue list --repo AMD-Ecosystem/moat --label opt-out --state open   # anyone who asked us to stop
+    python3 utils/port_request.py list           # ports people asked for (section 9)
     MOAT_ALLOW_TRUNK=1 bash utils/orient.sh      # approved ports, fork releases, next work
     python3 utils/upstream.py --review           # finished ports with no review PR open
     python3 utils/upstream.py --attention        # who is waiting on us
@@ -89,6 +90,13 @@ the same repository, every commit of ours among theirs); a rewrite of the work n
 the work in a commit with no pull request (MMseqs2 #1174, synced from their own source
 repository), pass that commit's URL instead: it must be on the default branch of the same
 repository, and `--content-differs` is then always required.
+
+A port the maintainers asked for in pieces (gpu4pyscf: ten PRs tracked in an issue)
+has no single PR of ours to record. Once a person has compared the port branch with
+upstream and rules that the pieces carry it, `moatlib.py set-landed-split <name>
+<PR URL>... --by <who>` checks each PR is merged in the upstream repository, records
+them in `pr_split`, makes the latest one `pr_url` with `pr_state` merged, and sets
+`published_sha` to the head, so nothing is outstanding.
 
 ## The gate is the approval, and it covers exactly what was approved
 
@@ -548,6 +556,13 @@ and on a failed git step it stops and returns the checkout to the branch it star
 on. Without this, every
 upstream merge needs a hand-made PR and the table silently rots.
 
+`--apply --direct` skips the PR and commits the same verified corrections straight to
+the trunk (the pre-push gates still run). It is the maintainer's override while he is
+MOAT's only developer: the tool refuses it unless `gh` is authenticated as an account
+in `DIRECT_RECORD_SYNC` (`utils/upstream.py`), and always in a fleet job. Agents run on
+his token, so an agent uses it only when he asks in that session, after reading the
+drift lines against GitHub. Emptying that tuple restores the PR for everyone.
+
 A port branch that falls behind the trunk's tooling is synced by `orient.sh`, or on
 demand with `moatlib.py branch-sync --apply`. `branch-sync --all --apply` sweeps
 every port branch; it skips one whose local copy holds commits the remote lacks
@@ -682,6 +697,28 @@ review found wrong is not promoted; note why under the heading instead.
 `ORPHANED` rows are older: skill or tooling edits made on a port branch before branches
 were limited to their own folder, on a port that is now finished. Read each diff and land
 what is still true when the branch merges to `main`.
+
+## 9. Ports people asked for
+
+    python3 utils/port_request.py list
+    python3 utils/port_request.py check <owner/repo>
+
+Anyone can ask for a port through the issue form, which files an issue here with the
+`port-request` label; a port that finds it needs an unported dependency files the same
+kind of issue (`port_request.py file`). The form can only apply a label the repository
+has, so an issue titled `[port] <owner/repo>` without it is a request that `list`
+cannot see: label it (`gh issue edit <n> --repo AMD-Ecosystem/moat --add-label
+port-request`) and it joins the list.
+
+For each open request, `check` says whether MOAT already knows the repository -- adopted,
+dispositioned, or requested in another issue -- by name, by its old names and by
+repository id. A repository MOAT does not know is screened by the intake role
+(`.claude/agents/intake.md`), whose recommendation joins the intake queue (the
+`intake-queue` skill); the fork or the decline stays a person's call there. A request for
+a repository already adopted or dispositioned needs no screen: tell the person where it
+stands, and draft any reply on the issue for their approval like every other
+GitHub-visible post. A duplicate request names the issue it duplicates. Close a request
+only once the person has decided it (adopted or declined), with a reply they approved.
 
 ## Stop and ask
 
