@@ -2,13 +2,13 @@
   "schema_version": 3,
   "name": "Clair3",
   "upstream_url": "https://github.com/HKU-BAL/Clair3",
-  "fork_url": null,
+  "fork_url": "https://github.com/AMD-Ecosystem/Clair3",
   "fork_default_branch": "main",
   "priority": 0.0,
   "ext_type": "unknown",
-  "stage": "unclaimed",
+  "stage": "awaiting-fork",
   "adopted_at": "2026-11-11T20:58:46Z",
-  "updated_at": "2026-11-11T23:09:17Z",
+  "updated_at": "2026-12-23T17:44:48Z",
   "head_sha": null,
   "depends_on": [],
   "porting": null,
@@ -35,6 +35,22 @@
     "duplicate_effort": "upstream PR #480 merged (AMD-Ecosystem amd-develop, Instinct gfx942/gfx950); fork main is a stale superseded commit",
     "viable": true,
     "summary": "Clair3 variant caller (torch only, no CUDA source); AMD ROCm support already merged upstream (#480, v2.0.5) for Instinct Linux; residual is Radeon validation + docs; Windows not an upstream platform (waiver)",
-    "at": "2026-11-11T21:24:06Z"
+    "at": "2026-11-11T21:24:06Z",
+    "decided": {
+      "choice": "fork",
+      "by": "jeffdaily",
+      "at": "2026-12-23T17:44:47Z",
+      "recorded_as": {
+        "login": "jeffdaily",
+        "gh_host": "github.com"
+      }
+    }
+  },
+  "fork_url_ruling": {
+    "url": "https://github.com/AMD-Ecosystem/Clair3",
+    "previous": null,
+    "by": "jeffdaily",
+    "at": "2026-12-23T17:44:33Z",
+    "reason": "jeff's 2026-12-22 ruling: keep Clair3, release once push access is granted; push became true 2026-12-23"
   }
 }
