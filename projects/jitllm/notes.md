@@ -5840,3 +5840,101 @@ Copied (`cp -a`) from job `mi300b-20261222-162029-rccl17-jitllm-prompt`, which w
 1. **Should jitllm's launcher set `-XX:MetaspaceSize=256m`?** It removes the 72 ms pause, and it is one JVM flag. It is not ROCm-specific, so it does not belong in the port. Recommendation: not in this PR; offer it to upstream separately once the NVIDIA run shows whether CUDA benefits.
 2. **Should the NVIDIA run above be scheduled?** Recommendation: yes. Start with step 3, which needs one GPU and is the clearer TornadoVM defect; add the NCCL steps when two NVIDIA GPUs are free.
 3. **Does this change the ruling asked for on the upstream PR (addendum question 1)?** Recommendation: no, do not hold the PR. The port causes none of it, RCCL is not slower, and most of the loss is paid once per process.
+
+## Validation 2026-12-23 (linux-gfx1100, Radeon Pro W7800; full rerun at fork `moat-port` 75feda8c)
+
+Requested by Jeff Daily: repeat the full validation of the section "Validation 2026-12-22 (linux-gfx1100, Radeon Pro W7800; fork `moat-port` 75feda8c)", because that job overlapped a host corruption event (2026-12-22, about 23:35 to 00:10 UTC). "Overlapped run" below means that section; commands and models are the same unless stated. "Baseline" is a9ce8676 on TornadoVM 8.3.0, run again in this job.
+
+Every GPU process ran with `GPU_PINNED_MIN_XFER_SIZE=100000`, which the overlapped run did not set. Also `HIP_VISIBLE_DEVICES=1` (the dispatcher's), `ulimit -c 0`, and a timeout around every GPU run. Nothing pushed to the fork.
+
+**Result: passed, `completed` at 75feda8c.** Every test outcome, every printed parity figure and all generated text equal the overlapped run. **I found no sign that the corruption touched the jitllm results.** One limit on that: the two runs differ in the transfer setting above, so this is not a repeat under identical settings.
+
+### CPU suites and device test (tests / failures / errors / skipped)
+
+| run | this run | overlapped run | a9ce8676 |
+|---|---|---|---|
+| default route | **1279 / 0 / 0 / 1** | 1279 / 0 / 0 / 4 | 1234 / 0 / 0 / 4 |
+| SDK route | **1279 / 0 / 0 / 1** | 1279 / 0 / 0 / 4 | 1234 / 0 / 0 / 4 |
+| `TornadoDevicesTest` | **15 / 0 / 0 / 0** | the same | the same |
+| `scripts/tests` | 177 OK (14 skipped) | the same | the same |
+| spotless | BUILD SUCCESS | the same | the same |
+
+- Three fewer skips because the fixtures were already present; the overlapped run saw the same three pass in a rerun. The 45 extra tests against a9ce8676 come with upstream 3.3.0.
+- The first default-route run had one error, 1279 / 0 / 1 / 4: `ModelDescriptionTest.qwen2MoE...` opened a model file that I was still copying. My ordering mistake. The whole suite was rerun after the copy, and that is the row above.
+
+### Accelerator classes
+
+101 classes, 362 cases: 248 pass, 26 fail, 24 error, 64 skipped. **The 85 parity classes: 268 / 18 / 24 / 56, as in the overlapped run.**
+
+- Outcomes and failure texts are equal case by case. The only four differences in text are the job path inside "environment absent" skip messages. All 442 printed figure lines are equal at full precision, so the digits listed in the overlapped section stand and are not repeated here.
+- The failures are the recorded ones: 18 in the parity classes and 8 in `Lfm2BatchKernel` (17 / 8 / 0 / 0, upstream's Metal-only kernels; the same when rerun alone). The 24 errors are `Glm5NextDecode` 22 and Gemma 4 NativePrefill 2.
+- **`Gemma4Q4_0Parity` gives 1219659 violations again**, against 1219683 at a9ce8676. The gfx950 section traces this to upstream's `f1dffb28`; not retested here.
+- `MuseGlimmerCpuGpuParity`: both cases pass with `-Daccel.device.memory=40GB`, run as two processes (2591 s and 2613 s). Figures 0.0238034 and 0.00979964, as before.
+- `ConversationAccelTest` 11 / 0 / 0 / 1, `Lfm2Kernel` 13 / 0 / 0 / 0. Run alone on the GPU: `TurnBudget` 4 / 0 / 0 / 0, `MemoryPlanAccuracy` 4 / 0 / 0 / 1.
+
+### Generated text and native image
+
+All six models give the baseline's text on the JVM, and the overlapped run's: Llama 1B Q8_0 `624ce16f789ff963`, Qwen3 F16 `b27b59dc24e3911d`, Qwen3.5 Q8_0 `b27cc08afe74afc1`, Qwen3.5 Q4_0 `9f43960ed0bbf90b`, Gemma 4 Q8_0 `c427a45cffb43c8e`, Gemma 4 Q4_0 `3e569059c299d560`.
+
+- **The native image gives the same text for all six**, exit 0. Gemma 4 Q4_0 is new here; the overlapped run did not run it. All with `-Dtornado.enable.mathOptimizations=false`, as the launcher passes, and `-Dtornado.device.memory=14GB`.
+- Image build: 98.68 MiB and 63 downcalls, as before; 2m 2s, peak RSS 24.90 GiB.
+
+### Throughput
+
+Median tok/s of 5, pp512 / tg128, head and baseline alternating, nothing else of this job running.
+
+| model | 75feda8c | baseline | head against baseline | overlapped run, head |
+|---|---|---|---|---|
+| Llama-3.2-1B Q8_0 | 4412 / 260.4 | 4352 / 261.2 | +1.4% / -0.3% | 4358 / 260.1 |
+| Qwen3.5-0.8B Q8_0 | 14774 / 178.1 | 15053 / 178.8 | -1.9% / -0.4% | 14473 / 182.8 |
+| Gemma-4-E2B Q8_0 | 7821 / 99.8 | 7928 / 101.7 | -1.3% / -1.9% | 7728 / 101.5 |
+| Qwen3-4B Q8_0 | 1155 / 84.5 | 1146 / 84.7 | +0.8% / -0.2% | 1157 / 84.3 |
+| Llama-3.1-8B Q8_0 | 571 / 61.5 | 569 / 61.8 | +0.4% / -0.5% | 570 / 61.4 |
+| Qwen3-0.6B F16 | 7563 / 262.3 | 7774 / 264.9 | -2.7% / -1.0% | 7589 / 265.7 |
+
+Everything is within 3% of the baseline and of the overlapped run. One process per cell, so differences this small show no change. Granite 3.2 2B F16: same text, decode 60.9 and prefill 430.3 tok/s (59.8 and 430.4 before).
+
+### What was compared for the corruption
+
+- **Model files:** the 53 files were copied from the overlapped job, and each matches the sha256 on the Hub, so that job's fixtures were intact.
+- **Toolchain:** JDK, GraalVM and Maven repositories were copied from job cf16, which finished before the event. TornadoVM 8.3.1 `2eee6c26` was built fresh. Of 9681 jar entries, only `libtornado-ck.so` differs from the overlapped job's. It embeds the build path, so whether its code is equal is undetermined.
+- **Compiled GPU kernels:** each run's cache held 2115. 2098 were common and byte-identical. **The other 17 on each side are not corruption:**
+  - All are Q5_K kernels (`matrixVectorGeneric`, its `WithResidual` form, `fusedFFNGateUpSiLU`), and the overlapped run wrote its 17 between 23:02 and 23:29 UTC, before the event.
+  - The two sets contain the same ten instruction streams. Only how often two of them occur differs, by one.
+  - The generated kernel source varies from one JVM run to the next. Rerunning the Q5_K cases of `LlamaCpuGpuParity`, `LlamaBatchedPrefillParity`, `Qwen3CpuGpuParity` and `Qwen3BatchedPrefillParity` twice today added new kernels both times and produced 9 of the overlapped run's 17, byte for byte. All 7 cases passed both times with the full run's figures.
+  - Why TornadoVM's code generation varies was not investigated.
+- No log contains `hipError`, `HW Exception`, `Unknown Event` or `GPU Memory Error`.
+
+### Host trouble during this run
+
+**Host memory was 100 to 250 times too slow, on and off, from about 04:13 to 05:58 UTC on 2026-12-23. The cause is unknown.** A single-thread copy ran at 0.03 to 0.09 GB/s, against 13 to 25 when healthy, and stayed at 0.09 with all of this job's processes paused. The kernel's memory error counters read 0. The overlapped run recorded the same symptom around 23:15 UTC on 2026-12-22. It ended as another job's test process exited, but that process had also run through healthy periods, so it does not explain the slowdown by itself.
+
+It cost time and failed attempts, not results:
+
+- The first text runs of Llama 1B and Qwen3 timed out at 300 s with no output, on the head and on the baseline. Rerun later, all pass.
+- The native image build failed twice with GraalVM's "Compilation exceeded 300.000 seconds". I stopped a third attempt that stalled. The fourth, with default options on the healthy host, is the one above.
+- The benchmarks ran after recovery, with a memory copy at 24.8 GB/s before and after.
+
+Another session reported resetting a different GPU of this host at 04:46 UTC. `Lfm2BatchKernel` and both Muse Glimmer cases were running on this one. They logged no error, and their figures equal the overlapped run's.
+
+### Differences from the recipe
+
+- Several classes ran at once on the GPU, each in its own copy of the tree and with a fixed set of CPU threads. The benchmarks and the two memory-planning classes ran alone.
+- **Not run:** whole LFM2 models (22 cases skipped, no LFM2.5-24B bench; the license question below), the four nemochonk parity classes (no fixture), and the CUDA compile check (no CUDA toolkit here; it passed at this head on the gfx950 host, see that section).
+
+### Gates
+
+`jargon.py --port jitllm` clean. `audit-clean jitllm` OK. `audit-commits jitllm`: only the `HIPCOMP_LIBRARY` false positive the review ruled on. Fork clone clean at 75feda8c.
+
+This job also repaired this file (0b3d419f): the `union` merge had interleaved the three 75feda8c sections, which put MI355X numbers under the gfx1100 heading. Order only; no line was lost.
+
+### Questions for Jeff
+
+1. **Do we stop using the LFM2 weights?** Still open from the overlapped section. The LFM Open License v1.0 grants no commercial use to a company of AMD's size. Recommendation: yes, on all hosts, unless AMD obtains a license from Liquid AI. For this head, accept the LFM2 kernel tests as the coverage.
+2. **Should someone with access to the host look into the memory slowdown?** It has happened on two days, and neither job could see the kernel log. Recommendation: yes, before the next benchmark on this host. Until then, measure a memory copy before and after any timing there.
+3. **Should MOAT stop the `union` merge from interleaving notes sections?** Two hosts that append at the same time can silently put one GPU's numbers under another's heading. Recommendation: yes, with a check that refuses a merge which splits a section.
+4. **Should the port update the launcher options that TornadoVM 8.3.1 ignores or deprecates?** Still open from the overlapped section. Recommendation: no, leave them to upstream. They affect every backend, and the text is unchanged.
+
+## Lesson for moat-porting: a union merge can interleave notes sections that two hosts append at once
+
+`notes.md` merges with git's `union` driver, which keeps the lines of both sides but not their grouping. When three hosts each appended a validation section for the same head, shared headings and table rows lined up and the sections were woven together. Nothing conflicted and nothing was lost, but one GPU's throughput ended up under another GPU's heading. After a merge that brings in another host's section, read the end of the file before pushing, and rebuild damaged sections from the commits that added them (`git log -p -- projects/<name>/notes.md`).
