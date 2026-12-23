@@ -617,3 +617,83 @@ The baseline of the new tests ran the kernels of 89e46bb from `git archive` and 
 - `RocJpegProcessor::request`: after every return, the first `gpu_batch_size_` queued tasks must have their tiles in the cache. That is the argument against a hang.
 - The new JPEG tests are skipped on CUDA: by reading, nvJPEG would hang in them, and the pixel limits were not measured there.
 - Owed by later rounds, unchanged: packaging with the README, then cuslide2. Not tested: a second GPU, real Aperio or Philips slides, a corrupt tile on the GPU.
+
+## Review 2 2026-12-23 (linux-gfx942, fork f8daea5)
+
+Verdict: `review-passed`. Range 89e46bb..f8daea5. No finding blocks. A child agent checked the findings against the code. Both commits were built from fresh clones (`./run build_local all release`, `CUCIM_ENABLE_HIP=ON`, rc 0). Nothing was pushed to the fork.
+
+### The three CUDA-side findings
+
+None changes a result on a CUDA version that cuCIM supports, and the packaging and cuslide2 rounds come before any upstream PR. So none blocks, but **1 and 2 are code changes and go first in the next porter round**; a squash or a note does not fix them.
+
+1. `gds/src/cufile_stub.cpp:16-19`: fix in the next round. `name` is expanded before `CUFILE_SYMBOL` applies `#`, so CUDA looks up `cuFileDriverClose_v2`. It is the only one of the 13 names that `cufile.h` (cu13) redefines, and that package's library exports both. Give the CUDA branch its own `IMPORT_FUNCTION` with `#name`; that restores upstream's string exactly.
+2. `cpp/include/cucim/dynlib/helper.h:23,27,46-49`: fix in the next round. It is an installed header. Take `const std::vector<const char*>&` again, treat mode -1 as `RTLD_LAZY` (now -1 goes straight to `dlopen`), and guard `unload_library` against null. The one in-tree list call compiles with the vector signature, as it did upstream.
+3. `cpp/src/filesystem/cufile_driver.cpp:318-325`: closed by cb7f544. The message is back on CUDA. The 128 MiB default stays: the old value of 0 made staged reads copy nothing.
+
+The extra `convert<B>()` call in `cast()` on CUDA needs no change: same meaning, no floating-point opcode count differs.
+
+### For the next porter round, not blocking
+
+- `python/cucim/tests/unit/clara/test_rocjpeg_decoding.py`: no test asserts that the hardware decoder ran. If rocJPEG reports no decoder, the plugin uses libjpeg-turbo with a warning, and the pixel tests compare the CPU decoder with itself. Assert that the warning is absent. On this host the hardware did run: the memory test fails on 89e46bb, and GPU and CPU pixels differ by up to 3.
+- `test_gpu_memory_follows_batch_size` measures the whole device, so it needs the GPU alone. Run `tests` serially.
+
+### Found in upstream code, not touched by the port
+
+- **A file with one bad tile size hangs `read_region(device="cuda")`.** JPEG TIFF, last `TileByteCounts` entry set to 2^31-1, `[(0,0),(W-64,H-64)]`, 64x64 patches, `batch_size=1, num_workers=1`: rc 124 after 40 s on both commits; `device="cpu"` raises "exceeds file size". `ThreadBatchDataLoader::request` (`thread_batch_data_loader.cpp`) throws out of `load_func_` before the batch processor is asked to decode, and the destructor then waits for tasks whose tiles nobody decodes, because it calls `shutdown()` after `wait_batch()`. By reading, nvJPEG has the same problem. Registered as `cuda-read-hangs-on-bad-tile-size`.
+- **Patches that cross the image border keep one unfilled row per empty tile with `device="cuda"`.** `ifd.cpp:1269-1270` passes the height `ey - sy`; the other `cudaMemset2D` calls add 1. The row holds old GPU memory instead of the background value; the CPU path is right. The line is the same in 529796fc. Registered as `cuda-border-patch-unfilled-row`.
+
+### Results
+
+| check | 89e46bb | f8daea5 |
+|---|---|---|
+| new int64 tests | 16 failed, 48 passed | 64 passed |
+| new JPEG tests | 8 failed (7 hangs, memory), 11 passed | 19 passed |
+| peak GPU memory for one 256x256 patch, two runs, tiles of 256 | 180, 182 MiB | 180, 138 MiB |
+| tiles of 512 | 228, 230 MiB | 136, 142 MiB |
+| tiles of 2048 | 1668, 1668 MiB | 184, 176 MiB |
+| tiles of 4096 | 6276, 6280 MiB | 324, 328 MiB |
+
+| check at f8daea5 | result |
+|---|---|
+| skimage, core, tests/unit/core, `GPU_PINNED_MIN_XFER_SIZE=100000` | 17505 passed, 0 failed, 245 skipped |
+| same, defaults | 17494 passed, 9 failed, 247 skipped (the two extra skips are the 4 GB tests; both passed in the row above) |
+| reader tests, serial, GPU otherwise idle | 182 passed, 19 skipped, rc 0 |
+| `cucim_tests` | rc 1: 16 of 17 cases, 1150 of 1151 assertions; private `philips_tiff_000.tif` |
+| `cuslide_tests` | rc 1: 2 of 3 cases, 1252 of 1253 assertions; same file |
+| random reads, 12 runs of 50 or 55 s | 4587 reads, 124743 patches: no hang, no wrong pixel inside the image |
+| `jargon.py --port cucim`, titles, trailers, ASCII | clean |
+
+The random reads used patches of 1 to 1100 pixels, batches of 1 to 8, 1 to 8 workers, prefetch 0 to 5, tiles of 64, 256, 512 and 2048 in YCbCr, RGB and shared-table files, dropped iterators, and patches across the border. One file has 4096 tiles, so its whole-image read needs more than one GPU batch of 1024. They were compared with the whole-image GPU read, which is at most 3 from the CPU read.
+
+`RocJpegProcessor::request`: the claim holds by reading. After each return, each of the first `gpu_batch_size_` tasks that needs a tile has it, and at most that many tasks are waited for before the next call. It relies on the thread pool starting tasks in order, which Taskflow 3.2.0 does; check that if Taskflow is upgraded.
+
+### The 9 failures with default settings
+
+All nine are attributed to `hip-d2h-pageable-copy-holes`. They pass alone, 3 of 3 times, and none fails with the setting.
+
+- `test_mean_intensity[4-*-float32-2-*]` (4): cuCIM's value, -59641.88, is right; the scikit-image side was wrong. It is computed from host copies.
+- `test_area_convex_and_solidity[blob_kwargs1-*-3]` (3): here cuCIM's value was wrong, 310257 against 306758. `convex_hull.py:273` copies the hull points to the host. Setting 32 to 768 bytes of that copy to zero gives exactly 310257 in most positions tried.
+- `test_distance_transform_edt_additional_shapes` (2): `[2-shape33]` has 192 wrong values and `[98-shape24]` 2611; the wrong values shown are about 1e-43, not distances.
+
+Several tests in one process fail with the same wrong value because a hole can stay in place. With a plugin that copies each array three times, two default runs logged 77 disagreements, 35 of them at the same bytes (81680 to 81928), and two runs with the setting logged none. Each run covered about 3270 tests and was cut by its time limit near the end. An earlier attempt with 60 workers beside the full suites was discarded: it exhausted the GPU (`hipErrorLaunchOutOfResources`).
+
+This also means a user can get a wrong `area_convex` or `solidity` from cuCIM on an affected driver, not only a wrong test reference.
+
+### Squash list
+
+Porter round 3's list stands. Nothing to add.
+
+### Owed
+
+- gfx1100: the new JPEG tests (serial), the int64 tests and `test_ndimage_cache.py`.
+- nvcc compile of the CUDA path after the next round's fixes.
+- Not tested: a second GPU, real Aperio or Philips slides, a corrupt JPEG stream on the GPU.
+
+### Commands
+
+    CONDA_PREFIX=<openslide prefix> CUCIM_ENABLE_HIP=ON ./run build_local all release
+    cd python/cucim
+    GPU_PINNED_MIN_XFER_SIZE=100000 PYTHONPATH=src python -m pytest -q -n <w> --dist=worksteal <shard paths>   # and once without the variable
+    PYTHONPATH=src python -m pytest -q tests --ignore=tests/unit/core      # serial
+
+The suites ran from `git archive` copies. The environment is a `cp -al` copy of the porter's; paths in scripts and symlinks were rewritten in the copy, and a search found nothing left that points at the old job.

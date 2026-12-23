@@ -101,6 +101,32 @@
       "upstream_issue": null,
       "created_at": "2026-12-23T00:47:55Z",
       "decided": null
+    },
+    {
+      "id": "cuda-read-hangs-on-bad-tile-size",
+      "kind": "other",
+      "component": null,
+      "summary": "read_region(device='cuda') with several patches never returns when a later patch touches a tile whose offset+size exceeds the file size; device='cpu' raises. ThreadBatchDataLoader::request throws before the batch processor decodes, and the destructor waits for the queued tasks before shutdown(). Upstream code, unchanged by the port; reproduced on ROCm at 89e46bb and f8daea5, not run on NVIDIA. Reviewer recommends fixing it in the next porter round.",
+      "refs": [
+        "projects/cucim/notes.md: Review 2 2026-12-23"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-23T01:50:57Z",
+      "decided": null
+    },
+    {
+      "id": "cuda-border-patch-unfilled-row",
+      "kind": "other",
+      "component": null,
+      "summary": "read_region(device='cuda') leaves one row per empty tile unfilled in patches that cross the image border: cudaMemset2D height misses + 1 (ifd.cpp:1270 at f8daea5, 1260 at 529796fc). The row holds old GPU memory instead of the background value. Upstream code, unchanged by the port; reproduced on ROCm, not run on NVIDIA. Reviewer recommends the one-line fix in the next porter round.",
+      "refs": [
+        "projects/cucim/notes.md: Review 2 2026-12-23"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-23T01:50:57Z",
+      "decided": null
     }
   ]
 }
