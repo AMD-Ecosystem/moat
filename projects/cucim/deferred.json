@@ -43,14 +43,22 @@
       "id": "hip-d2h-pageable-copy-holes",
       "kind": "rocm-bug-report",
       "component": "HIP",
-      "summary": "ROCm 10.2.0: a synchronous device-to-host copy into pageable memory (cupy.asnumpy) now and then leaves 64 to about 1200 consecutive values unwritten while the device data is right; a second copy is correct. Seen under parallel load on MI300X (gfx942, amdgpu 6.16.13) and Radeon Pro W7800 (gfx1100, amdgpu 7.1.9). GPU_PINNED_MIN_XFER_SIZE=100000 (no pinning of pageable memory) removes it. No standalone reproducer yet; seen only inside cuCIM's test files.",
+      "summary": "A synchronous device-to-host copy into pageable memory now and then leaves part of the host buffer unwritten while the device data is right. Cause, reproduced standalone in HIP C++ on MI300X (amdgpu-dkms 6.16.13): two KFD SVM races in kfd_svm.c, reached because pageable copies over 64 KiB are pinned through the SVM API and a page migrates mid-copy (mapped_to_gpu set too late, fixed upstream in b96f26104946; a second invalidation returning early, fixed upstream in d443bd2512c0). User-space ROCm 10.2.0, 10.3.0rc1 and the 10.4 nightly all fail. Also seen on Radeon PRO W7800 (gfx1100, amdgpu 7.1.9) in cuCIM's tests, not yet confirmed there with the reproducer. Workarounds: GPU_PINNED_MIN_XFER_SIZE=100000 or hipHostMalloc buffers; hipHostRegister memory still fails. Draft rocm-systems issue held for Jeff.",
       "refs": [
         "projects/cucim/notes.md: Porter round 1, Open: device-to-host copies; Porter round 2"
       ],
       "status": "open",
       "upstream_issue": null,
       "created_at": "2026-12-22T23:56:48Z",
-      "decided": null
+      "decided": null,
+      "summary_history": [
+        {
+          "summary": "ROCm 10.2.0: a synchronous device-to-host copy into pageable memory (cupy.asnumpy) now and then leaves 64 to about 1200 consecutive values unwritten while the device data is right; a second copy is correct. Seen under parallel load on MI300X (gfx942, amdgpu 6.16.13) and Radeon Pro W7800 (gfx1100, amdgpu 7.1.9). GPU_PINNED_MIN_XFER_SIZE=100000 (no pinning of pageable memory) removes it. No standalone reproducer yet; seen only inside cuCIM's test files.",
+          "by": "moat-port-next-2026-11-20",
+          "at": "2026-12-23T00:26:54Z",
+          "reason": "a standalone reproducer now exists and the cause is known (plan rocm-mi300x-host-copy-partial-write.md, 2026-12-22)"
+        }
+      ]
     }
   ]
 }
