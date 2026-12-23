@@ -46,6 +46,8 @@ Added by porter session 6 (2026-12-17/18, gfx1100):
 
 Added by the linux-gfx942 validation of 2026-12-23: run GPU suites one at a time per GPU. Two 8-worker tile runs side by side on one MI300X stalled in module load (queue oversubscription), in default mode too. `TestHipAllocCache.test_no_reuse_across_streams_cuda_0` failed once in an overloaded run (128 elements), unexplained; alone 10 of 10. Rerun it alone and record any new sighting.
 
+Added by the two-GPU session of 2026-12-23 (gfx942): expect the two-GPU full suite on MI300X to fail a few known intermittents (7 tests, then 2, in two runs; up to 6 of them #16355 pool-off copies). In a `d2d` case the lost block can also show up in the source readback. The debug tile suite passes on two GPUs with `GPU_MAX_HW_QUEUES=1`. The log is silent for up to about 3 minutes near the end of the full suite (`test_large_launch_very_large_kernel`); that is not a stall.
+
 ## Intake screen and planning (2026-12-17, windows-gfx1151 host, intake and planner)
 
 Intake: a release line of an already-adopted fork, so the screen is a formality. `set-intake warp-1.18 fork` (duplicate effort: the previous line `release/1.17.0.amd0`, this project's dependency; viable yes), then `screened` (the fork exists). `utils/licenses.py scan-nvidia warp-1.18` on the fork clone: the same 4 license-notice files as 1.14-1.17 (`README.md`, `licenses/cuda-LICENSE.txt`, `licenses/libmathdx-LICENSE.txt`, `licenses/nanovdb-LICENSE.txt`), no proprietary source. Git LFS: the clone carried LFS's `pre-push`; moved to `.git/hooks/pre-push.lfs-original`, then `protect-fork warp-1.18` installed the fork guard.
@@ -4061,3 +4063,77 @@ The GPU was busy with work from outside this container. Whose is it, and when is
 - gfx1250: the MI450 host still has two host-wide GPU users (`/sys/class/kfd/kfd/proc`) and 75% busy; the evidence session is not re-dispatched yet.
 - Slurm login node still in maintenance; V100 segsort parity still pending.
 - Laptop: still in use by another session (catboost-1.2 Windows release build); Windows validation at be309f82 waits for it.
+## Two-GPU session (linux-gfx942), be309f82
+
+2026-12-23, requested by jeff Daily (away until 2027-01-04). It answers question 1 of "Validation 2026-12-23 (linux-gfx942, validator), be309f82". Fleet job `mi300-20261223-060624-warp118-val2gpu-prompt`, two MI300X (`AMD Instinct MI300X HF`, 192 GiB, `gfx942:sramecc+:xnack-`, SPX/NPS1), dispatcher pin `HIP_VISIBLE_DEVICES=0,1` kept, `amd-smi process -g 0 1` empty at the start and end. No lock, no platform state change, no fork edit or push.
+
+**Verdict: no regression found; the `completed` record at `be309f82` stands, now with two-GPU evidence.** The 15-file session with p2p forced and the two-GPU debug tile suite pass with 0 failures. The two-GPU full suite ran twice and was not clean either time: 7 tests failed in the first run and 2 others in the second. All 9 are on the plan's known-intermittent list, none failed in both runs, and each passes alone 3 of 3.
+
+### Environment and build
+- Job venv (Python 3.11): ROCm 10.2.0 was already there (`python -m rocm_sdk version`), so it was not installed again. Added usd-core 26.11, nlopt 2.11.0, `build` and py-spy, then numpy 1.26.4 again.
+- Fork clone detached at `be309f82c72ee5ee18ff7337397c6ff4f03783bc` (the tip of `release/1.18.0.amd0`), `git lfs pull`, `git lfs fsck` OK, `protect-fork` installed, push URL `DISABLED`.
+- `python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx942 -j 112 --no-rocm-rpath` -> "Warp build succeeded", 40 warning lines (the known `nodiscard` kind). `warp.so` sha256 `e9c34262877d3aceb2baa2297355cff357a44ca79e793831d857820bcccf5083`.
+- `python -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64` -> `warp_lang-1.18.0+rocm10.2.amd0-py3-none-manylinux_2_28_x86_64.whl`, 37,196,304 bytes, sha256 `5b1dcaed830fd682e123ca0899febacdf89457d2677b9c82df26a40b509f714c` (one target, a development wheel). Installed in the job venv without dependencies; its `warp.so` equals the build's. **Every test ran from this installed wheel.**
+- Banner: both GPUs, mempool enabled, `CUDA peer access: Supported fully (all-directional)`. `check_p2p()` returns False on this host although peer access works, hence the override.
+- Every GPU run: `ulimit -c 0`, `timeout -k 30`, a fresh `WARP_CACHE_PATH`, cwd outside the tree, `HSA_ENABLE_SDMA` unset, one run at a time (`flock`).
+
+### Two-GPU files, p2p forced
+`python -m warp.tests -s autodetect -p <file>.py --maxjobs 6`, one file per process, with a `sitecustomize.py` on `PYTHONPATH` that sets `warp._src.utils.check_p2p = lambda: True` (1.17's method; it reaches the worker processes too).
+
+| file | result | `cuda_1` ok | error lines |
+|---|---|---|---|
+| test_peer | 5, OK (skipped=1) | 1 | 0 |
+| test_mempool | 12, OK (skipped=2) | 3 | 0 |
+| test_multigpu | 5, OK | (multi-device) | 0 |
+| test_streams | 56, OK (skipped=4) | 24 | 15 (14 x 906, 1 x 900) |
+| test_graph | 78, OK (skipped=12) | 26 | 0 |
+| test_ipc | 8, OK | 4 | 0 |
+| test_sparse | 103, OK (skipped=1) | 36 | 0 |
+| test_async | 6317, OK (skipped=2784), 210.0 s | (cross-device) | 0 |
+| test_hip_alloc_cache | 24, OK (skipped=2) | 10 | 2 (out of memory, `test_oom_failure`) |
+| test_unified_memory | 54, OK (skipped=10) | 17 | 0 |
+| test_array_fill_capture | 8, OK | 4 | 0 |
+| test_capture_mode | 6, OK | 3 | 0 |
+| test_utils | 169, OK (skipped=6) | 51 | 0 |
+| test_kernel_attributes | 39, OK (skipped=2) | 17 | 0 |
+| test_devices | 20, OK | 6 | 0 |
+
+**6904 tests, 0 failures, 2824 skipped.** Against warp-1.17's session on gfx942 (6867 tests): the same skip count in every file; the 37 more tests are 1.18's in `test_sparse` (97 -> 103) and `test_utils` (138 -> 169). There is no "Peer-to-Peer transfers not supported" skip, so the override took. 2791 skips are "HIP cannot revoke memory pool peer access"; the rest are the recorded capability gates.
+
+### Suites on both GPUs
+| run | result |
+|---|---|
+| full suite, run 1: `python -m warp.tests -s autodetect --maxjobs 16` | Ran 13767 in 669.4 s, **FAILED (failures=7, skipped=206)**, 27 error lines |
+| full suite, run 2: the same command | Ran 13767 in 680.9 s, **FAILED (failures=3, skipped=206)** (2 tests, one with 2 failing subtests), 27 error lines |
+| debug tiles: `GPU_MAX_HW_QUEUES=1 python suite.py -s autodetect --warp-debug -p "test_tile*.py" --maxjobs 8` | Ran 1481 in 339.8 s, **OK (skipped=33)**, 0 error lines |
+
+- Run 2 was added because run 1 had more copy failures than recent runs. p2p was not forced in either, as in 1.17's. Both runs hold the same 13767 test ids, and only the tests in the next table differ in status.
+- Error lines, each full suite: 14 x 906, 6 x 719, 4 x 1, 2 x 2, 1 x 900, the usual two-GPU set.
+- `suite.py` is the script in "Release-notes check (linux-gfx942), 67342f9f"; it leaves out `test_tile_struct_constructor_assign_stack_cpu`. The debug run did not hang and equals the two `GPU_MAX_HW_QUEUES=1` runs at `67342f9f` (1481, skipped=33, 340 and 342 s). Skips: 24 MathDx, 8 of the 64 KiB budget, 1 NVRTC. The hang reproducer was not run, as instructed.
+- The kernel logged "Runlist is getting oversubscribed due to too many queues" once per GPU for each full suite, and not during the debug run.
+- The log goes silent for two to three minutes near the end of the full suite. That is `test_large_launch_very_large_kernel_cuda_*` (up to 280 s each), seen in a Python stack, not a stall.
+
+### The failures, each rerun alone 3 times (`python -m unittest -v <id>`, both GPUs visible)
+| run | test | wrong | alone |
+|---|---|---|---|
+| 1 | `TestAsync.test_copy_f2s_d2d_SrcPoolOn_DstPoolOff_Stream1_NoGrad_Graph_AccessBoth` | 124928 of 1000000 | 3 of 3 OK |
+| 1 | `TestAsync.test_copy_fi2f_d2d_SrcPoolOff_DstPoolOff_Stream0_NoGrad_NoGraph_AccessSrcDst` | 124928 of 1000000 | 3 of 3 OK |
+| 1 | `TestAsync.test_copy_fi2s_d2d_SrcPoolOff_DstPoolOff_Stream1_NoGrad_Graph_AccessNone` | 124928 of 1000000 | 3 of 3 OK |
+| 1 | `TestAsync.test_copy_i2s_d2d_SrcPoolOn_DstPoolOff_Stream1_NoGrad_NoGraph_AccessDstSrc` | 125184 of 1000000 | 3 of 3 OK |
+| 1 | `TestAsync.test_copy_s2c_d2d_SrcPoolOff_DstPoolOff_Stream1_NoGrad_NoGraph_AccessSrcDst` | 124928 of 1000000 | 3 of 3 OK |
+| 1 | `TestAsync.test_copy_s2c_d2d_SrcPoolOn_DstPoolOff_Stream0_NoGrad_NoGraph_AccessBoth` | 124992 of 1000000 | 3 of 3 OK |
+| 1 | `TestDevices.test_devices_can_access_self_cuda_1` | `can_access` False, mempool access enabled True | 3 of 3 OK |
+| 2 | `TestAsync.test_copy_i2f_d2d_SrcPoolOn_DstPoolOff_Stream1_NoGrad_Graph_AccessNone` | 124928 of 1000000 | 3 of 3 OK |
+| 2 | `TestUtils.test_radix_sort_pairs_bit_range_to_key_width_cuda_0` (int64 keys, 1048576 pairs) | sorted values: 1006997 at `begin_bit` 32, 192 at `begin_bit` 63 | 3 of 3 OK |
+
+- **The 7 copies** have the ROCm/rocm-systems#16355 signature: about an eighth of the elements wrong with a pool-off destination. All 6317 `test_async` cases pass in the file run above. Six in one run is one more than warp-1.14's gfx942 validation, which had five; other recorded two-GPU suites had 3 (1.16) and 1 (1.17). There was no 1.17 control beside these runs, so they do not show whether the rate changed.
+- In the `i2s` case the zeros are in the *source* readback. It fits the same defect: `d2d` uses `cuda:0` on both sides, so the pool is off for both, and `src.numpy()` first copies an indexed array into a new temporary, which is then a pool-off allocation. This is read from the code (`copy_template`, `indexedarray.numpy`), not traced.
+- `can_access_self_cuda_1` was seen twice in 1.17's gfx942 rounds, and the radix case in this line's session 1 (uint64 keys then). The cause of neither is known.
+- The fork's change since `67342f9f` is 6 lines of the segmented sort in `sort.cu`, one line of `test_texture.py` and two documentation files. It does not touch the copies, the allocator, peer access or the radix sort.
+
+### Gates
+Modified tracked files in the clone: none. `jargon.py --port warp-1.18`: clean. `surface.py check warp-1.18`: fully accounted for; no entry moved. The CUDA compile was done at this head in porting session 10. Not repeated here: the CPU-only suite, the allocation-cache-off set, and the default-mode tile command on its own (the full suites include those tests).
+
+### For jeff (none blocks the record)
+1. Question 1 of the one-GPU validation is answered: the two-GPU session ran, and it changes nothing in the platform record.
+2. Do you want a failure-rate comparison of the #16355 copies, 1.17.0 wheel against 1.18 on one MI300X host, before the release? These runs cannot tell a higher rate from chance.
