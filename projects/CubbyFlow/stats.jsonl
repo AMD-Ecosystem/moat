@@ -207,3 +207,10 @@
 {"kind":"phase","ts":"2026-12-07T18:09:05Z","phase":"compile","seconds":30.496,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261207-095954-nvcc-cf-gpumd/moat/agent_space/scripts/build_cuda.sh /var/lib/jenkins/fleet/jobs/mi355-20261207-095954-nvcc-cf-gpumd/moat/agent_space/cf/cf-port /var/lib/jenkins/fleet/jobs/mi355-20261207-095954-nvcc-cf-gpumd/moat/agent_space/cf/port.log"}
 {"kind":"phase","ts":"2026-12-07T18:09:42Z","phase":"compile","seconds":17.991,"exit":0,"cmd":"cmake --build /var/lib/jenkins/fleet/jobs/mi355-20261207-095954-nvcc-cf-gpumd/moat/agent_space/cf/cf-up/build-cuda -j16"}
 {"kind":"phase","ts":"2026-12-07T18:10:00Z","phase":"compile","seconds":17.957,"exit":0,"cmd":"cmake --build /var/lib/jenkins/fleet/jobs/mi355-20261207-095954-nvcc-cf-gpumd/moat/agent_space/cf/cf-port/build-cuda -j16"}
+{"kind":"session","ts":"2026-12-23T08:46:11Z","epoch":1798015571.29313,"event":"start","platform":"linux-gfx950"}
+{"kind":"phase","ts":"2026-12-23T08:48:15Z","phase":"compile","seconds":92.084,"exit":1,"cmd":"bash agent_space/scripts/build_hip_val.sh"}
+{"kind":"phase","ts":"2026-12-23T08:55:39Z","phase":"compile","seconds":102.413,"exit":0,"cmd":"bash agent_space/scripts/build_hip_val.sh"}
+{"kind":"phase","ts":"2026-12-23T09:00:46Z","phase":"test","seconds":2.98,"exit":0,"cmd":"bash agent_space/scripts/run_tests_val.sh cuda"}
+{"kind":"phase","ts":"2026-12-23T09:00:48Z","phase":"test","seconds":1.709,"exit":0,"cmd":"bash agent_space/scripts/run_tests_val.sh sph"}
+{"kind":"phase","ts":"2026-12-23T09:02:39Z","phase":"test","seconds":110.545,"exit":0,"cmd":"bash agent_space/scripts/run_tests_val.sh unit"}
+{"kind":"session","ts":"2026-12-23T09:03:13Z","epoch":1798016593.201517,"event":"end","platform":"linux-gfx950"}

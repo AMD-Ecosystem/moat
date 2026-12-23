@@ -2322,3 +2322,48 @@ Verdict: the CUDA path builds with nvcc the same way on the port as on upstream 
 ## Ruling 2026-12-07 (jeff): no AMD HIP SDK installer in the Windows docs
 
 Question 4 of the 2026-12-04 docs review (whether Documents/Install.md should cover the AMD HIP SDK installer layout, clang at `%HIP_PATH%\bin\clang++.exe`): no. CubbyFlow has never been built or tested against the HIP SDK, so documenting it would claim an untested configuration. jeff: TheRock's ROCm wheel distribution is the only approved configuration. The Windows section stays as validated (ROCm SDK root, `%ROCM%/lib/llvm/bin/clang++.exe`, three DLLs next to the executables). No change to the fix round at d2075133.
+
+## Validation 2026-12-23 (linux-gfx950, validator): published head d2075133
+
+PASS at `d2075133886528e28ae01d6fd1f943a466c0758a` (`git ls-remote`: `moat-port` = d2075133, the tip of open PR #145; nothing pushed to any fork branch, nothing posted upstream). AMD Instinct MI355X (gfx950, wave64), `HIP_VISIBLE_DEVICES=3` (the dispatcher's pin), `ulimit -c 0`, a timeout around every GPU run, one GPU process at a time.
+
+`GPU_PINNED_MIN_XFER_SIZE=100000` was exported for every GPU process: this host's amdgpu driver (6.19.14.31400100, kernel 6.8.0-101) is treated as having the KFD SVM copy race that can leave part of a pageable host buffer unwritten (plan `rocm-mi300x-host-copy-partial-write.md`). The setting sends pageable copies through the runtime's staging buffer. These results therefore do not cover the runtime's default pinned-copy path on this host. The port's sources, tests and examples have no `hipHostRegister`/`cudaHostRegister` use (grep), the case the variable does not protect.
+
+Why a full run: `python3 utils/moatlib.py classify CubbyFlow aeb9540d6be87d4fcde76a00ded5f972b4615c35 d2075133886528e28ae01d6fd1f943a466c0758a` gives `class=mixed arch_independent=False inert=False`. The delta has upstream's MPM host C++, eight `Sources/Core/CUDA/*.cu` files, CompileOptions.cmake and the cnpy overlay, so `binary-equiv --host-checked` would have been a false statement. No carry-forward.
+
+Setup: fresh fork clone, detached at head_sha, `protect-fork` installed. TheRock ROCm 10.2.0, the image's own copy used read-only (`/opt/python-3.11-venv/bin/rocm-sdk path --root`), AMD clang 24.0.0git (ROCm/llvm-project bdc35841c97f, the compiler of the aeb9540d gfx950 run), CMake 3.31.6, Ninja, g++ 13.3, fresh vcpkg clone (b96df68c0580) with an empty job-local binary cache.
+
+### Build (fresh `build-val/`)
+
+```
+export ROCM=$(rocm-sdk path --root) VCPKG_ROOT=<job>/agent_space/vcpkg VCPKG_MAX_CONCURRENCY=42
+export VCPKG_DEFAULT_BINARY_CACHE=<job>/agent_space/vcpkg-cache
+export ACLOCAL_PATH=<job>/agent_space/aca/root/usr/share/aclocal    # see below
+cmake -B build-val -S . -G Ninja -DCMAKE_BUILD_TYPE=Release -DUSE_HIP=ON \
+  -DCMAKE_HIP_ARCHITECTURES=gfx950 \
+  -DCMAKE_HIP_COMPILER=$ROCM/lib/llvm/bin/clang++ \
+  -DCMAKE_PREFIX_PATH=$ROCM -DBUILD_TESTS=ON -DBUILD_EXAMPLES=ON
+cmake --build build-val -j42
+```
+
+- First configure FAILED in vcpkg's libb2: `libb2 currently requires the following programs from the system package manager: autoconf autoconf-archive automake libtoolize`. Only `autoconf-archive` was missing on the host. Host setup, not the port. Fixed without touching the image: `apt-get download autoconf-archive`, `dpkg -x` into the job directory, `ACLOCAL_PATH` pointing at its m4 files, build directory wiped.
+- Second run, `utils/timeit.sh CubbyFlow compile -- bash agent_space/scripts/build_hip_val.sh`: PASS, 421/421 steps, exit 0, 0 warnings, 0 errors under `-Werror`, all 14 executables.
+- 35 HIP objects, all with `--offload-arch=gfx950`, `-Werror`, `-std=c++23`; 406 `-std=` flags in build.ninja, all c++23. `-Wno-reorder-ctor` 0, `-Wno-unused-private-field` 35, `-Wno-unused-variable` 8 HIP objects, as on gfx90a and gfx1100. `_USE_MATH_DEFINES` 0. HipCxx23Shim inert (one mention in the configure log, no generated directory).
+- cnpy built from the overlay port in the first run and restored from the job-local cache in the second; `bin/ManualTests` defines the plain `cnpy::operator+=(std::vector<char>&, char const*)`.
+
+### Tests (`utils/timeit.sh CubbyFlow test -- bash agent_space/scripts/run_tests_val.sh cuda|sph|unit`)
+
+- `build-val/bin/CUDATests`: 35/35 test cases, 3170/3170 assertions PASS.
+- `build-val/bin/CUDASPHSim -f 5` (scratch dir): 13824 particles, 5 frames, exit 0, 0 non-finite values; mean z 0.25000, 0.23641, 0.21858, 0.20843, 0.20536, the same as every other platform validated at this head.
+- `build-val/bin/UnitTests` (CPU): 847/847 PASS in 171 suites.
+- `amd-smi process -g 3` after the runs: no processes.
+
+### Integrity, jargon, docs, CUDA
+
+- `git -C projects/CubbyFlow/src status --porcelain`: only untracked `build-val/`, `UnitTests.log`, `cuda_tests.log`; no modified tracked file.
+- `python3 utils/jargon.py --port CubbyFlow`: clean (fork clone's local `main` set to upstream aac2e6ac, not pushed). `Documents/Install.md` documents the `USE_HIP=ON` build.
+- CUDA gate: not repeated; the nvcc 12.8 compile check is recorded at this head above ("CUDA compile check 2026-12-04").
+
+### Verdict: PASS -> completed at `d2075133886528e28ae01d6fd1f943a466c0758a`
+
+Questions for jeff: none.
