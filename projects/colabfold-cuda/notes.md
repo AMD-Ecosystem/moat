@@ -9577,3 +9577,184 @@ Both pass: titles 62 and 60 characters, `[ROCm]` fits both, ASCII, "Authored wit
 1. **The tail of the two sequence-only 5CAJ oracle cases** (1 and 6 of 64 past 2e-2). I agree with the porter: give `data-5caj-seq` and `data-5caj-seq-model3` the 5e-2 atoms bound that `data-1brs` has, since the largest draw here is 3.54e-2 and the pair bound still guards the trunk. `af2/gate.py` is shared by hand with colabfold-metal, so this is a person's call.
 2. **Keep e281ecfc in this round?** Yes, with finding 1 fixed on top.
 3. **Order of work.** The gfx942 porter's two patches also wait for a porter. Finding 1 can go in the same round as its own commit, so one review and one revalidation cover all of it.
+
+## Porter round 2026-12-23 (linux-gfx942, MI300X, porter; e281ecfc -> 44edb02f): async frees and BLAS handle creation held during a capture, cf-af3 with `-ffp-contract=on`, half-precision GEMMs pinned to rocBLAS on gfx942; every gate passes under ROCm 10.2 except the ruled `data-test59`
+
+Porter (Claude Opus 5.6), fleet job on the MI300X host, GPU 0 pinned by the dispatcher (`HIP_VISIBLE_DEVICES=0`), GPU commands under `ulimit -c 0` and `timeout -s TERM -k 600`; no process hung, nothing on the GPU was killed. ROCm 10.2.0 throughout (the image's TheRock wheels, hipcc HIP 7.17.26434, AMD clang 24 `bdc35841`). Every table is from this job's card, an AMD Instinct MI300X (linux-gfx942). Weights: the cached AF2 five, boltz2, intellifold2, opendde (v1), openbind0, ef2-fast-600m with esmc_600m; no AlphaFold 3 weights (`af3am-af3` absent), no `--accept-model-terms`, every cf-af3 run with an explicit non-af3 `--model=`. Oracle data and the 1,208-token input: copied from the previous gfx942 porter job on this host.
+
+**Four commits on `moat-port`:**
+
+| commit | what | device code it changes |
+|---|---|---|
+| `d68b4009` [ROCm] Hold async frees and BLAS handles during a capture | `af3/src/common.cuh`, `__HIP__` only | none, on any card (host code of all three binaries, every AMD card) |
+| `22925e7` [ROCm] Build cf-af3 with -ffp-contract=on | `build.sh`, hipcc branch | cf-af3 on every AMD target; cf-af2 and cf-ef2 on none |
+| `8702fd4` [ROCm] Keep GEMMs on rocBLAS's own kernels on MI300 (gfx942) | `hip/cuda_to_hip.h` | none; host behaviour on gfx942 only |
+| `44edb02` [ROCm] Record cf-af2's MI300X gate baseline again | `af2/gate-baseline.mi300x.json` | none; only this card reads it |
+
+**For jeff, two things to look at on return:** the GEMM pin (section 3; it makes every case faster in wall time here, the only cost measured is 2% on cf-af2's large fold) and the rewritten MI300X af2 baseline file (section 4).
+
+### 1. The capture lock: the reviewer's finding, and one more of the same kind
+
+`hipFreeAsync` now takes `CAPTURE_MU` through the wrapper the review wrote out. The call-site check then found a second hole: **creating a hipBLASLt handle while another thread captures ends the process.** `hipblasLtCreate`, and `hipblasCreate` (which makes a hipBLASLt handle inside unless `ROCBLAS_USE_HIPBLASLT=0`), copy on the legacy stream; the library prints `Hip error: 'operation would make the legacy stream depend on a capturing blocking stream'(906) at .../hipblaslt.cpp:415` and exits. cf-af2 makes `LT` lazily at a lane's first hipBLASLt product (`af2/src/fast.cuh:50`, reached by every fold; also `fp8msa.cuh:143`, `tricontract.cuh:28,83,131`), when the other lane may be capturing. Both creations are now under the lock too, in the same `__HIP__` block.
+
+**What was checked.** Every HIP, hipBLAS and hipBLASLt function cf-af2 imports (`nm -D --undefined-only`, 78 names, 6 of them the compiler's own registration and launch entries), each called on thread B while thread A holds a `ThreadLocal` capture on its per-thread stream, built with the port's `-fgpu-default-stream=per-thread` (`agent_space/probe/probe.cu`; hipBLAS calls one a process, so each is a first use).
+
+Table: calls that fail or break the other thread's capture, MI300X (gfx942), ROCm 10.2.0; every other imported call succeeded and left the capture whole.
+
+| call on thread B | B's result | A's capture | under the lock |
+|---|---|---|---|
+| `hipMemcpy`, `hipMemset` | StreamCaptureImplicit | invalidated | since e281ecfc |
+| `hipDeviceSynchronize` | StreamCaptureUnsupported | invalidated | from the start |
+| `hipFreeAsync` (pool or `hipMalloc` block) | StreamCaptureUnsupported | intact | **now** |
+| `hipblasLtCreate` | the library exits the process | - | **now** |
+| `hipblasCreate`, routing at its default | the library exits the process | - | **now** |
+| `hipblasCreate` with `ROCBLAS_USE_HIPBLASLT=0` (what the pin does on gfx942) | success | intact | now (not needed there) |
+| `hipMemcpy2D` | StreamCaptureImplicit | invalidated | no: only `ef2/src/mgtrunk.cuh:433,622` call it, cf-ef2 has no `--multi` |
+
+Passed: the virtual memory calls (`hipMemCreate`, `Map`, `Unmap`, `SetAccess`, reserve and free), the pool calls, all `*Async` copies and memsets (pageable 4 KB and 32 MB, pinned, device, 2D), `hipGetSymbolAddress` first use, events, streams, graph instantiate, launch and destroy, first launch of a kernel, cooperative launch, function attributes, `hipGetErrorString`, a capture begun and ended on B's own stream, creating, setting and destroying hipBLASLt layouts, descriptors and preferences, `hipblasSetStream`/`SetWorkspace`/`SetMathMode`/`Destroy`, the first `hipblasSgemm`, `SgemmStridedBatched`, `GemmEx` (f16 into f16 and f32), `GemmStridedBatchedEx` (f16 into f32, bf16), and the first `hipblasLtMatmul` on e4m3.
+
+Read as well: the relax unit (`omm/relax`) has unlocked calls of its own, but `af2.cu:974` runs all of it under the lock. The frame-tap thread calls only `hipEventSynchronize`. cf-af3 and cf-ef2 captures (`af3.cu:707`, `diffusion.cuh:2027`, `ef2/src/sampler.cuh:109`) do not take the lock, so it protects them from nothing; no other thread of those processes makes a refused call during them: cf-af3's BLAS warm-up thread is joined before the first fold, and cf-ef2's background weight upload uses asynchronous copies (its one synchronous branch is for files under 64 MB, which the two weight files are not). Lock order: `CAPTURE_MU` then `lfBlasMutex`, the order GEMMs inside a capture already take.
+
+Table: `cf-af2 --multi` on the MI300X (gfx942), ROCm 10.2.0. "stress" is two lanes of 20 jobs, each job longer than the last (24 to 199 residues, 3 recycles; `agent_space/tools/stress.py`), "forced" holds one lane's `hipblasLtCreate` back until the other lane captures (`probe/shim.cpp`, preloaded). "-" is not run. Workers ran side by side, each on its own core or cores.
+
+| test | cores | e281ecfc | d68b4009 | final head |
+|---|---|---:|---:|---:|
+| `af2/gate.py --only=multi` | 1 | **13 / 36** | 0 / 36 | 0 / 36 |
+| `af2/gate.py --only=multi` | all | - | - | 0 / 32 |
+| stress | 1 | **24 / 24** | 0 / 40 | - |
+| stress | 2 | 0 / 30 | 0 / 30 | - |
+| forced handle creation | all | **6 / 6** | 0 / 6 | - |
+
+- The stress failures at e281ecfc name `common.cuh:370`. My two-core stress did not reproduce the reviewer's 2 in 60, so two cores show no before-and-after difference here.
+- The handle-creation failure was only seen forced, never in the gate or stress runs; it is a real hole with a small window.
+- "final head" is the tree of `8702fd4` (binaries identical to `44edb02`, which changes a JSON file).
+
+### 2. cf-af3 with `-ffp-contract=on`
+
+Patch 1 as recorded in the previous gfx942 section, unchanged; one sentence of its message now calls the routing "a separate change". Without the pin (this build is `d68b4009` + `22925e7`) the affinity case reads 227 tokens, -0.1749 / 0.3214, `8cb814d0`, the previous round's value.
+
+### 3. The GEMM pin on gfx942: what it costs and gains (for jeff's review)
+
+Table: wall s / the fold's own ms on the MI300X (gfx942), ROCm 10.2.0, medians of five fresh processes an arm after a discarded warm-up round, arms interleaved, nothing else of this job running, load average 13 to 20 on 384 threads. cf-ef2 prints no fold total.
+
+| case | without the pin | with the pin | wall | fold |
+|---|---|---|---:|---:|
+| cf-af2 6mrr | 4.84 / 113 | 3.66 / 109 | -24% | -3% |
+| cf-af2 6mrr-x12 | 8.90 / 3914 | 7.73 / 3991 | -13% | **+2%** |
+| cf-af3 6mrr (openbind0) | 6.09 / 2493 | 1.74 / 621 | -71% | -75% |
+| cf-af3 1,208 tokens (openbind0) | 14.88 / 10979 | 11.73 / 9652 | -21% | -12% |
+| cf-ef2 6mrr | 6.68 | 4.13 | -38% | - |
+
+- **No case costs more than 10%;** wall time falls everywhere, because hipBLASLt no longer loads a kernel library per problem type at first use.
+- **The trade.** For: the ROCm 10.2 libraries give the ROCm 10.1 libraries' bytes on all 26 gate folds (checked again in this round: af2 12 of 12, af3 6 of 6, ef2 8 of 8 against the previous job's 10.1-library folds), the affinity case has its whole tolerance as margin instead of 0.0009, and start-up is back. Against: on this card the handle no longer follows rocBLAS's routing, so a later ROCm with faster hipBLASLt kernels gains nothing here until someone measures again and lifts the pin; a long-lived server pays the library loads only once, so for it only the fold column counts, where cf-af2's large fold is 2% slower; and the variable is briefly set in the process environment while a handle is made (as on gfx120x).
+- **FP8 is untouched.** hipBLASLt's own log (`HIPBLASLT_LOG_MASK=32`) for cf-af2 on `data-test59` lists the same 52 e4m3 products, same shapes and same solution indices, with and without the pin; `data-test59` block 0 stays 3.09e-3 (default) and 2.70e-4 (`--no-fp8`).
+
+Table: hipBLASLt products in one process on the MI300X (gfx942), ROCm 10.2.0.
+
+| process | without the pin | with the pin | of which e4m3 (both) | moved off hipBLASLt by the pin |
+|---|---:|---:|---:|---|
+| cf-af2 `data-test59` | 764 | 660 | 52 | f16 into f32, batched 104 |
+| cf-af2 6mrr | 2288 | 1822 | 0 | f16 into f32 batched 320, f16 into f16 batched 146 |
+| cf-ef2 6mrr | 1130 | 784 | 0 | f16 into f32 344 (200 batched), bf16 2 |
+| cf-af3 6mrr (boltz2) | 2819 | 0 | 0 | f16 2259, bf16 batched 560 |
+
+The products that stay are the ones cf-af2 and cf-ef2 call hipBLASLt for themselves.
+
+### 4. Full check at the final head, MI300X (gfx942), ROCm 10.2.0
+
+README build (`bash build.sh`, rc 0, 234 s): cf-af2 `acdddef7`, cf-af3 `c97349b7`, cf-ef2 `288ff492`. The af3 gate, its served and batch arms and the affinity runs had the card alone (`amd-smi process`: none before or after). The rest ran several at a time on the card, so their printed fold times mean nothing.
+
+Table: gates on the MI300X (gfx942), ROCm 10.2.0, final head.
+
+| gate | result |
+|---|---|
+| af3 `--only=boltz2,intellifold2,opendde,openbind0,defaults` (A100 file) | exit 0: 6 of 6, `--defaults rows` ok |
+| af3 served and batch, the same four models | 10 served, 6 batched, every one rms 0.0000 A, affinity identical |
+| af2, new baseline file | exit 1 on the ruled `data-test59` fast alone (block 0 3.09e-3): 12 of 12 folds, oracle f32 8 of 8, fast 7 of 8, refusals, served, batch, multi ok |
+| af2, old baseline file | the same, and `6mrr-x12-monomer` MOVED (0.900 against 0.951 A, 0.05 allowed) |
+| af2 oracle arm `--f32` / `--no-fp8` | 16 of 16 / 16 of 16 |
+| af2 `multi` repeated | 32 of 32 on all cores, 36 of 36 on one core |
+| ef2 (`ef2/gate-baseline.mi300x.json`, not rewritten) | exit 0: 8 of 8, served, batch, samples, `--samples=3` served and batched ok |
+| `dev/test_trunk.py` af2 (model_1_ptm), af3 (boltz2), ef2 (ef2-fast-600m) | PASS, each with `--f32`, `--no-fp8` and default |
+| default against `--f32`, the gate's rule | af2 12 of 12, af3 6 of 6, ef2 8 of 8 |
+
+Table: `boltz2-5caj-atp-affinity` on the MI300X (gfx942), ROCm 10.2.0 (baseline -0.1421 / 0.3305; tolerances 0.05 / 0.01).
+
+| build | tokens kept (of 292) | log10 IC50 / binder | margin left | CA RMSD | PDB md5 |
+|---|---:|---|---|---:|---|
+| final head | 223 | -0.1421 / 0.3305 | 0.0500 / 0.0100 (all of it) | 1.734 | `7f98fed3` |
+| final head, `--f32` | 223 | -0.1421 / 0.3305 | all | 1.780 | `e7d4c1a0` |
+| without the pin | 227 | -0.1749 / 0.3214 | 0.0172 / 0.0009 | 1.761 | `8cb814d0` |
+
+Its RMSD sits 0.046 A from the `--f32` fold, inside the rule's 0.05 A but near it (0.019 without the pin); the gate itself holds it to the A100's 1.746 A, 0.012 away.
+
+Table: af2 oracle fast arm at the final head, MI300X (gfx942), ROCm 10.2.0 (atoms / pair / block 0; bounds 2e-2 / 5e-3 / 2e-3, data-1brs 5e-2 / 1e-2 / 2e-3).
+
+| case | default | `--no-fp8` |
+|---|---|---|
+| data-1brs | 1.31e-2 / 1.67e-3 / 2.22e-4 | same |
+| data-1brs-template | 7.04e-4 / 5.62e-4 / 2.96e-4 | same |
+| data-1brs-template-model5 | 1.13e-3 / 4.05e-4 / 3.32e-4 | same |
+| data-5caj-seq | 1.37e-2 / 1.53e-3 / 2.05e-4 | same |
+| data-5caj-seq-model3 | 7.86e-3 / 6.52e-4 / 1.93e-4 | same |
+| data-5caj-template | 3.20e-4 / 2.75e-4 / 1.66e-4 | same |
+| data-6mrr | 2.57e-3 / 2.43e-4 / 1.86e-4 | same |
+| data-test59 | 1.88e-3 / 7.17e-4 / **3.09e-3** (ruled) | 5.46e-4 / 2.20e-4 / 2.70e-4 |
+
+**The baseline file.** `6mrr-x12-monomer` moved out of tolerance with the pin (0.902 to 0.900 A; row 0.951) and agrees with `--f32` (0.902), the condition the brief set, so `python3 af2/gate.py --write --only=folds` wrote `af2/gate-baseline.mi300x.json` again. To be plain about it: the pin moved the fold by 0.002 A; the row had been 0.049 A off since before the gfx942 kernels. The other eleven rows were inside tolerance against the old file and moved by at most 0.043 A, 0.26 pLDDT and 0.0012 pTM.
+
+### 5. CUDA path
+
+This host has no system nvcc, but an nvcc 12.9.86 sits in a toolchain cache in the home directory. With NVIDIA's cuBLAS 12.9.1.4, runtime 12.9.79, CCCL and CUPTI wheels unpacked in the job directory for headers and libraries, `bash build.sh af2 af3 ef2 --archs="75 80 86 89 90 100 120"` on the final sources: rc 0, 100 s, `built ./cf-af2 ./cf-af3 ./cf-ef2`. Compile and link only, nothing run. By reading, none of the four commits reaches it: the lock block is under `__HIP__`, the flag is in the hipcc branch, the CUDA build does not include `hip/cuda_to_hip.h`.
+
+### 6. Device code
+
+Two builds with ROCm 10.2.0 of all three binaries for `gfx950 gfx942 gfx90a gfx1100 gfx1201`, compared with `utils/codeobj_diff.py` (device disassembly and exported symbols; it does not compare host code or constant data): e281ecfc with only commit `22925e7`'s `build.sh`, against the final sources. cf-af2, cf-af3 and cf-ef2: `verdict=identical` each, with all five targets present in every translation unit. So the lock (`d68b4009`) and the pin (`8702fd4`) change no device code on any card, only host code; the pin changes which library kernels run, on gfx942 alone.
+
+The flag (`22925e7`) is the only commit that recompiles kernels, and only cf-af3's. That comparison was not repeated here: the previous gfx942 round measured it (af3.cu's code object differs on all five targets, fp8pair.cu's on none), and cf-af2's and cf-ef2's compile lines do not carry the flag.
+
+### 7. Brief for the gfx1201 round (RX 9070 XT, `boltz2-5caj-atp-affinity` at -0.2102 / 0.3146)
+
+**Which path gfx12 takes, from the code.**
+- *Triangle multiplication (128 channels, 261 or more tokens).* Not the matrix-core block (`triBothGfx942`, gfx942 only). `ccOf()` returns 70 on HIP, so `bf16Tensor()` is false: no bf16 block and, although `fp8Tensor()` is true on gfx12, no FP8 one either (`f8 = bf16Tensor() && fp8Tensor()`, `pairtrack.cuh:1186`). If its 64 KB of LDS fits none of the fused narrow kernels, as on gfx942, it takes the streaming block: `triIn256K` with f16 operands, `contract()` = `cublasGemmStridedBatchedEx` f16 into float32, `triangleOutRun`.
+- *Where that GEMM runs.* On gfx120x `lfBlasCreate` makes two handles. Products with f32 operands go to the twin (rocBLAS's own kernels); **products with f16 or bf16 operands stay on the main handle, which rocBLAS hands to hipBLASLt.** So the contractions, and every other half-precision GEMM of the trunk, run on hipBLASLt there, under ROCm 10.1 and 10.2 alike. That fits the card's record, where the two versions give the same bytes, and it is the state gfx942 was in under 10.2 before the pin.
+- *Kernels.* The generic WMMA forms (`LF_WMMA12`, `lfWmma16816`) for the attention, the transition and the triangle stages; none of the `--no-mfma-*` switches selects anything.
+
+**What this round's commits can do there.** The lock: no numbers. The pin: nothing, it is keyed on gfx942. `-ffp-contract=on`: it recompiles cf-af3's gfx1201 device code, so the near-tie is drawn again and the case may land on any of 223, 224, 227 or 231 tokens. That cannot be predicted from here. The compiler *version* is not the cause on that card (10.1 and 10.2 builds are byte-identical without the flag), so there is no reason to expect the flag to fix it, only that the value may change.
+
+**Evidence from this card for the first experiment.** With all nine `--no-mfma-*` switches an MI300X takes the same generic triangle path (its own MFMA fragments in place of WMMA), and there the GEMM routing alone decides the crop:
+
+Table: the affinity case on the MI300X (gfx942), ROCm 10.2.0, all nine `--no-mfma-*` switches.
+
+| half-precision GEMMs on | tokens | log10 IC50 / binder | PDB md5 | with `--no-fp8` |
+|---|---:|---|---|---|
+| hipBLASLt (no pin) | 223 | -0.1421 / 0.3305 | `cd7c512e` | same bytes |
+| rocBLAS (pin) | 227 | -0.1749 / 0.3214 | `43b96459` | same bytes |
+
+The hipBLASLt log of the first run holds 2,425 products, all f16 (none e4m3, none f32), so FP8 plays no part on this path. The direction is the reverse of the default kernels' (there the pin gives 223): neither library is the more accurate one, the case is a tie.
+
+**Experiments on the RX 9070 XT, in this order, each one fresh process on an idle card; read `affinity: <n> of 292 tokens` as well as the values:**
+1. The new head as built. If it passes, record the token count and margins, and still run 2 and 4: a pass by one crop step is not a fix.
+2. `ROCBLAS_USE_HIPBLASLT=0 ./cf-af3 ...` on the same binary (no twin is made, every GEMM on rocBLAS's own kernels). If the tokens change, the f16 routing is what decides it there too. Do not adopt it on that evidence alone: rocBLAS's own gfx12 f16 kernels run a deep MSA's trunk 4x slower (the comment in `hip/cuda_to_hip.h`), so measure 5CAJ with its alignment and the 1,208-token fold with and without.
+3. If 2 changes nothing, the kernels: a scratch build with `LF_WMMA12` forced to 0 in `af3/src/arch.cuh` (shuffle emulation), then one family at a time (attention, transition, triangle stages). `--no-fp8` once, to confirm by identical bytes that no FP8 form runs.
+4. The spread: the first fold under relative input noise of 1e-6, 32 or more runs, histogram of the tokens kept, for the default and for `--f32`. If both spread over the same counts, no kernel is at fault and the case tests a coin toss.
+
+**Recommendation.** Expect 4 to be the answer: the crop cuts between two residues 0.003 A apart, four counts have been seen across cards, compilers and libraries, and the ones that fail are not further from `--f32` than the ones that pass (previous section). Then the fix belongs in the gate case (a fixed first-fold structure for the affinity pass, or a tolerance that spans the four values), not in a kernel. That is upstream's gate, so it is question 2 below.
+
+### Questions for a person (linux-gfx942 porter; nobody could be asked during the job)
+
+1. **Keep the pin on gfx942 (`8702fd4`)?** Recommendation: yes. It is faster in wall time on every case measured, restores the ROCm 10.1 results to the bit, and costs 2% on one large fold. Dropping it means reverting `8702fd4`; `44edb02`'s row (0.900) then still holds the unpinned fold (0.902).
+2. **The affinity gate case on gfx1201.** If the round above finds a tie, choose between holding the affinity pass to a fixed first-fold structure and widening this one case's tolerances to span the four crops (IC50 0.07, binder 0.02). Recommendation: the fixed structure, since it tests the head and not the tie.
+3. **gfx950 and the same routing.** The affinity case reads 227 tokens' values there under ROCm 10.2, and that card's half-precision GEMMs may be routed the same way. Recommendation: the gfx950 validator runs the affinity case and a cf-af3 6mrr once with `ROCBLAS_USE_HIPBLASLT=0`, before anyone extends the pin.
+
+### Not run, and closing checks
+
+- Not run: the af3-model cases and the served-seeds row (weights rule), the ef2 oracle arm (no data on this host), `--gpus=2`, the 4,967-token fold, a kernel trace, a ROCm 10.1 build of the final head, the 64-run input-noise distributions (the previous section's stand: this tree's af2 folds are byte-identical to that round's).
+- `python3 utils/jargon.py --port colabfold-cuda`: clean. Titles 57, 41, 60 and 49 characters.
+- Integrity: no modified tracked file in the clone; the oracle links were removed. The full af2 gate was run on the tree of `44edb02`.
+- README: no change needed; it describes neither compile flags nor the rocBLAS routing.
+- Revalidation owed: cf-af3 on every AMD card (`22925e7`); the af2 `multi` arm on every card, on one core too (`d68b4009`).
+
+## Lesson for cuda-to-rocm: creating a hipBLASLt handle while another thread captures a graph exits the process
+
+Belongs in `faults-memory-streams.md`, with the synchronous-copy capture entry, and completes it. In a process that captures graphs on several threads, a lock around captures must cover, on HIP: synchronous copies and memsets and `hipDeviceSynchronize` (they invalidate the other thread's capture), `hipFreeAsync` (refused on the calling thread, the capture survives), and the creation of BLAS handles: `hipblasLtCreate`, and `hipblasCreate` where rocBLAS may route to hipBLASLt, copy on the legacy stream, and the library itself prints error 906 ("operation would make the legacy stream depend on a capturing blocking stream") and calls exit, so no status reaches the caller. Handles made lazily at a thread's first GEMM are the exposed ones. Find the list by probing, not from failures seen: take the binary's imported symbols (`nm -D --undefined-only`), call each on one thread while another holds a capture, and give each hipBLAS call a process of its own, since only first use shows it. Then repeat the threaded test under `taskset` on one core: here it failed 24 of 24 there and 0 of 30 on two cores. (colabfold-cuda, ROCm 10.2.0, gfx942)
