@@ -5343,69 +5343,6 @@ The review counted 1279 with 4 skips. Here only the usual `ModelLoaderProviderBa
 64 greedy tokens, prompt "Explain in three sentences why the sky is blue.", sha256 of stdout. The image is built from 75feda8c with GraalVM (BUILD SUCCESS, 63 downcalls) and run with the launcher's `-Dtornado.enable.mathOptimizations=false`.
 
 | model | a9ce8676 JVM, 8.3.0 | 75feda8c JVM, 8.3.1 | 75feda8c image |
-## Validation 2026-12-22 (linux-gfx942, MI300X, validator; full run at fork `moat-port` 75feda8c)
-
-Requested by Jeff Daily: a full validation of the round 17 sync (upstream 3.3.0, TornadoVM 8.3.1), following "Validation 2026-12-21 (linux-gfx942 ...)" so the runs compare. One AMD Instinct MI300X, `HIP_VISIBLE_DEVICES=2` from the dispatcher (kept), `ulimit -c 0`, a timeout around every GPU run. No lock taken, nothing pushed to the fork.
-
-**Result: pass. Completed at 75feda8c**, with two gaps:
-
-- **The LFM2 classes did not run on real weights.** Their licence does not cover us (question 1). `Lfm2BatchKernelAccelTest` uses synthetic data and did run.
-- **RCCL on two GPUs did not run.** The dispatcher gave one GPU (question 2).
-
-The CUDA compile check was not run here (no toolkit on this host). It passed on the gfx950 host for this head; see the second "CUDA no-regression check at 75feda8c".
-
-### Toolchain
-
-- Copied (`cp -a`) from the review 17 job, which was only read: JDK Temurin 21.0.13.1, GraalVM CE 25.6.5.1, Maven repositories, TornadoVM 8.3.1 `2eee6c26` HIP-only (jdk21 and jdk22plus), and 8.3.0 for the a9ce8676 runs. TornadoVM was **not rebuilt** in this job.
-- 333 text files and 6 symlinks were repointed. No symlink or RUNPATH names another job. Compiled composable_kernel objects still hold old job names as strings, as before.
-- ROCm is the image's Python environment, read-only. `tornado --devices`: `0:0 (DEFAULT) HIP AMD Instinct MI300X`, 192 GB.
-- 45 fixtures (153 GB) were fetched anonymously from the repositories these notes name; every sha256 matches the Hub's. The 8B Llama is the SanctumAI file `ea19c8cc...`. Licences by model card: Apache-2.0, MIT or Llama community; Mistral-7B-v0.3 is Apache-2.0 at its base model; Qwen1.5-MoE is tongyi-qianwen, which allows commercial use below 100 million monthly users. The nemochonk weights were not fetched.
-- `granite-4.0-1b-F16.gguf` is not published. unsloth's BF16 file `ffe7afe7...` under that name reproduces round 11's digits exactly, so that is what this platform used before.
-
-### CPU side
-
-| run | result | before |
-|---|---|---|
-| `./mvnw -B -Dtornadovm.sdk clean install` | **1279 / 0 / 0 / 4** | review 17: the same |
-| `./mvnw -B clean install`, `TORNADOVM_HOME` unset | **1279 / 0 / 0 / 4** | the same |
-| `TornadoDevicesTest`, HIP SDK | **15 / 0 / 0 / 0** | the same |
-| `python3 -m unittest discover -s scripts/tests` | 177 OK (14 skipped) | the same |
-| `./mvnw -B -Pspotless spotless:check` | BUILD SUCCESS | the same |
-
-At a9ce8676 the suites were 1234 / 0 / 0 / 1. The extra 45 tests come with upstream's merge. Three of the four skips are absent fixtures: the suites ran with the 3-model directory, as in the review.
-
-### JVM generation and the HIP native image
-
-`./jitllm run --gpu --hip -v --temperature 0 --max-new-tokens 64`, prompt "Explain in three sentences why the sky is blue.", sha256 of stdout. The image ran with the launcher's `-Dtornado.enable.mathOptimizations=false`.
-
-| model | JVM a9ce8676 (8.3.0) | JVM 75feda8c (8.3.1) | native image 75feda8c |
-
-## Validation 2026-12-22 (linux-gfx1100, Radeon Pro W7800; fork `moat-port` 75feda8c)
-
-Requested by Jeff Daily: a full validation of the round 17 head on this GPU, following "Validation 2026-12-21 (linux-gfx1100 ...)" so the runs compare. One AMD Radeon Pro W7800 48GB (gfx1100, wave32), `HIP_VISIBLE_DEVICES=1` (the dispatcher's), `ulimit -c 0`, a timeout around every GPU run, `JAVA_TOOL_OPTIONS` unset. No lock taken, nothing pushed to the fork.
-
-**Result: passed, `completed` at 75feda8c.** Generated text is identical to the baseline for all six models on the JVM and for the five of them run through the native image. The parity classes fail exactly where they are recorded as failing, and throughput is within 3% of the baseline. One recorded figure differs (Gemma 4 Q4_0 parity, explained below). Not covered here: whole LFM2 models (weights not fetched, license) and the CUDA compile check.
-
-"Baseline" below is a9ce8676 on TornadoVM 8.3.0, built and run in this job on this GPU. The raw logs of the earlier gfx1100 jobs are gone, so everything else is compared with the figures in these notes.
-
-### CPU suites and device test (tests / failures / errors / skipped)
-
-| run | 75feda8c | earlier on this host |
-|---|---|---|
-| default route, `./mvnw -B clean install`, `TORNADOVM_HOME` unset | **1279 / 0 / 0 / 4** | 1234 / 0 / 0 / 4 at a9ce8676 |
-| SDK route, `./mvnw -B -Dtornadovm.sdk clean install` | **1279 / 0 / 0 / 4** | 1234 / 0 / 0 / 4 at a9ce8676 |
-| `TornadoDevicesTest`, HIP the default device | **15 / 0 / 0 / 0** | 15 / 0 / 0 / 0 |
-| `python3 -m unittest discover -s scripts/tests` | 177 OK (14 skipped) | 177 OK (14 skipped) |
-| spotless | BUILD SUCCESS | BUILD SUCCESS |
-
-- Both suites equal the review's. The 45 extra tests come with upstream 3.3.0 (upstream alone: 1278).
-- Three of the four skips were fixtures not yet downloaded. Rerun with them on the default route, `ModelDescriptionTest` and `Qwen35WeightFootprintTest` pass, which leaves the one skip the 0ecc2614 run had: the either/or assumption in `ModelLoaderProviderBackendTest`, the only test whose outcome differs between the routes.
-
-### Generated text (64 greedy tokens, sha256 of stdout)
-
-Prompt "Explain in three sentences why the sky is blue.", the commands of the a9ce8676 section. The image is started directly, so it is given two settings the launcher always passes: `-Dtornado.enable.mathOptimizations=false` and, for Gemma 4 Q8_0 and Qwen3.5 Q4_0, `-Dtornado.device.memory=14GB`.
-
-| model | baseline, JVM | 75feda8c, JVM | 75feda8c, native image |
 |---|---|---|---|
 | Llama-3.2-1B Q8_0 | `624ce16f789ff963` | same | same |
 | Qwen3-0.6B F16 | `b27b59dc24e3911d` | same | same |
@@ -5483,6 +5420,47 @@ Four passing Gemma 4 classes (CpuGpuParity, KQuantParity, KQuantBatchedPrefill, 
 ### Questions for Jeff
 
 1. **May we use the LFM2 weights for validation?** Their license excludes commercial use by a company of AMD's size, and four of the 80 classes need them. Recommendation: no. Leave those classes out on every platform and rely on `Lfm2BatchKernelAccelTest`, which needs no weights, unless AMD legal clears them. Copies that earlier jobs downloaded on other hosts would then be deleted.
+
+## Validation 2026-12-22 (linux-gfx942, MI300X, validator; full run at fork `moat-port` 75feda8c)
+
+Requested by Jeff Daily: a full validation of the round 17 sync (upstream 3.3.0, TornadoVM 8.3.1), following "Validation 2026-12-21 (linux-gfx942 ...)" so the runs compare. One AMD Instinct MI300X, `HIP_VISIBLE_DEVICES=2` from the dispatcher (kept), `ulimit -c 0`, a timeout around every GPU run. No lock taken, nothing pushed to the fork.
+
+**Result: pass. Completed at 75feda8c**, with two gaps:
+
+- **The LFM2 classes did not run on real weights.** Their licence does not cover us (question 1). `Lfm2BatchKernelAccelTest` uses synthetic data and did run.
+- **RCCL on two GPUs did not run.** The dispatcher gave one GPU (question 2).
+
+The CUDA compile check was not run here (no toolkit on this host). It passed on the gfx950 host for this head; see the second "CUDA no-regression check at 75feda8c".
+
+### Toolchain
+
+- Copied (`cp -a`) from the review 17 job, which was only read: JDK Temurin 21.0.13.1, GraalVM CE 25.6.5.1, Maven repositories, TornadoVM 8.3.1 `2eee6c26` HIP-only (jdk21 and jdk22plus), and 8.3.0 for the a9ce8676 runs. TornadoVM was **not rebuilt** in this job.
+- 333 text files and 6 symlinks were repointed. No symlink or RUNPATH names another job. Compiled composable_kernel objects still hold old job names as strings, as before.
+- ROCm is the image's Python environment, read-only. `tornado --devices`: `0:0 (DEFAULT) HIP AMD Instinct MI300X`, 192 GB.
+- 45 fixtures (153 GB) were fetched anonymously from the repositories these notes name; every sha256 matches the Hub's. The 8B Llama is the SanctumAI file `ea19c8cc...`. Licences by model card: Apache-2.0, MIT or Llama community; Mistral-7B-v0.3 is Apache-2.0 at its base model; Qwen1.5-MoE is tongyi-qianwen, which allows commercial use below 100 million monthly users. The nemochonk weights were not fetched.
+- `granite-4.0-1b-F16.gguf` is not published. unsloth's BF16 file `ffe7afe7...` under that name reproduces round 11's digits exactly, so that is what this platform used before.
+
+### CPU side
+
+| run | result | before |
+|---|---|---|
+| `./mvnw -B -Dtornadovm.sdk clean install` | **1279 / 0 / 0 / 4** | review 17: the same |
+| `./mvnw -B clean install`, `TORNADOVM_HOME` unset | **1279 / 0 / 0 / 4** | the same |
+| `TornadoDevicesTest`, HIP SDK | **15 / 0 / 0 / 0** | the same |
+| `python3 -m unittest discover -s scripts/tests` | 177 OK (14 skipped) | the same |
+| `./mvnw -B -Pspotless spotless:check` | BUILD SUCCESS | the same |
+
+At a9ce8676 the suites were 1234 / 0 / 0 / 1. The extra 45 tests come with upstream's merge. Three of the four skips are absent fixtures: the suites ran with the 3-model directory, as in the review.
+
+### JVM generation and the HIP native image
+
+`./jitllm run --gpu --hip -v --temperature 0 --max-new-tokens 64`, prompt "Explain in three sentences why the sky is blue.", sha256 of stdout. The image ran with the launcher's `-Dtornado.enable.mathOptimizations=false`.
+
+| model | JVM a9ce8676 (8.3.0) | JVM 75feda8c (8.3.1) | native image 75feda8c |
+|---|---|---|---|
+| Llama-3.2-1B Q8_0 | `624ce16f789ff963` | same | same |
+| Qwen3-0.6B F16 | `b27b59dc24e3911d` | same | same |
+| Qwen3.5-0.8B Q8_0 | `b27cc08afe74afc1` | same | same |
 | Qwen3.5-0.8B Q4_0 | `ca7028afcf6223ae` | same | not run |
 | Gemma-4-E2B Q8_0 | `c22d37cb526b4d50` | same | same |
 | Gemma-4-E2B Q4_0 | `3e569059c299d560` | same | not run |
@@ -5632,6 +5610,37 @@ Llama-3.2-1B, the `achieved tok/s` line of the command above, median of 4. Runs 
 
 1. **Should the slower RCCL layer split hold up the upstream PR?** Recommendation: no. Results are correct, the cause we could isolate is in TornadoVM 8.3.1, and the split exists for models too large for one GPU, where 1 ms per token matters less.
 2. **Should we find the TornadoVM change and report it?** Recommendation: yes, as a separate task: bisect TornadoVM 8.3.0 to 8.3.1 with `1f60963f`, and run the same pair with NCCL on two NVIDIA GPUs, to show whether it is HIP-only before drafting a report. Not recorded as a deferral.
+
+## Validation 2026-12-22 (linux-gfx1100, Radeon Pro W7800; fork `moat-port` 75feda8c)
+
+Requested by Jeff Daily: a full validation of the round 17 head on this GPU, following "Validation 2026-12-21 (linux-gfx1100 ...)" so the runs compare. One AMD Radeon Pro W7800 48GB (gfx1100, wave32), `HIP_VISIBLE_DEVICES=1` (the dispatcher's), `ulimit -c 0`, a timeout around every GPU run, `JAVA_TOOL_OPTIONS` unset. No lock taken, nothing pushed to the fork.
+
+**Result: passed, `completed` at 75feda8c.** Generated text is identical to the baseline for all six models on the JVM and for the five of them run through the native image. The parity classes fail exactly where they are recorded as failing, and throughput is within 3% of the baseline. One recorded figure differs (Gemma 4 Q4_0 parity, explained below). Not covered here: whole LFM2 models (weights not fetched, license) and the CUDA compile check.
+
+"Baseline" below is a9ce8676 on TornadoVM 8.3.0, built and run in this job on this GPU. The raw logs of the earlier gfx1100 jobs are gone, so everything else is compared with the figures in these notes.
+
+### CPU suites and device test (tests / failures / errors / skipped)
+
+| run | 75feda8c | earlier on this host |
+|---|---|---|
+| default route, `./mvnw -B clean install`, `TORNADOVM_HOME` unset | **1279 / 0 / 0 / 4** | 1234 / 0 / 0 / 4 at a9ce8676 |
+| SDK route, `./mvnw -B -Dtornadovm.sdk clean install` | **1279 / 0 / 0 / 4** | 1234 / 0 / 0 / 4 at a9ce8676 |
+| `TornadoDevicesTest`, HIP the default device | **15 / 0 / 0 / 0** | 15 / 0 / 0 / 0 |
+| `python3 -m unittest discover -s scripts/tests` | 177 OK (14 skipped) | 177 OK (14 skipped) |
+| spotless | BUILD SUCCESS | BUILD SUCCESS |
+
+- Both suites equal the review's. The 45 extra tests come with upstream 3.3.0 (upstream alone: 1278).
+- Three of the four skips were fixtures not yet downloaded. Rerun with them on the default route, `ModelDescriptionTest` and `Qwen35WeightFootprintTest` pass, which leaves the one skip the 0ecc2614 run had: the either/or assumption in `ModelLoaderProviderBackendTest`, the only test whose outcome differs between the routes.
+
+### Generated text (64 greedy tokens, sha256 of stdout)
+
+Prompt "Explain in three sentences why the sky is blue.", the commands of the a9ce8676 section. The image is started directly, so it is given two settings the launcher always passes: `-Dtornado.enable.mathOptimizations=false` and, for Gemma 4 Q8_0 and Qwen3.5 Q4_0, `-Dtornado.device.memory=14GB`.
+
+| model | baseline, JVM | 75feda8c, JVM | 75feda8c, native image |
+|---|---|---|---|
+| Llama-3.2-1B Q8_0 | `624ce16f789ff963` | same | same |
+| Qwen3-0.6B F16 | `b27b59dc24e3911d` | same | same |
+| Qwen3.5-0.8B Q8_0 | `b27cc08afe74afc1` | same | same |
 | Qwen3.5-0.8B Q4_0 | `9f43960ed0bbf90b` | same | same |
 | Gemma-4-E2B Q8_0 | `c427a45cffb43c8e` | same | same |
 | Gemma-4-E2B Q4_0 | `3e569059c299d560` | same | not run |

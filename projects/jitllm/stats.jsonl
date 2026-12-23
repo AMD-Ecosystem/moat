@@ -795,3 +795,8 @@
 {"kind":"phase","ts":"2026-12-22T22:33:21Z","phase":"test","seconds":45.023,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/rx7900-20261222-142749-val17-jitllm-gfx1100-prompt/tc/scripts/def.sh"}
 {"kind":"phase","ts":"2026-12-22T22:33:58Z","phase":"test","seconds":47.707,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/rx7900-20261222-142749-val17-jitllm-gfx1100-prompt/tc/scripts/sdk.sh"}
 {"kind":"session","ts":"2026-12-23T00:42:27Z","epoch":1797986547.787061,"event":"end","platform":"linux-gfx1100"}
+{"kind":"session","ts":"2026-12-23T04:09:17Z","epoch":1797998957.638625,"event":"start","platform":"linux-gfx1100"}
+{"kind":"phase","ts":"2026-12-23T04:10:49Z","phase":"test","seconds":47.044,"exit":1,"cmd":"bash /var/lib/jenkins/fleet/jobs/rx7900-20261222-200634-re-val17-jitllm-gfx1100-prompt/tc/scripts/def.sh"}
+{"kind":"phase","ts":"2026-12-23T04:12:26Z","phase":"compile","seconds":143.813,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/rx7900-20261222-200634-re-val17-jitllm-gfx1100-prompt/tc/scripts/tvm.sh 21"}
+{"kind":"phase","ts":"2026-12-23T04:13:28Z","phase":"test","seconds":45.978,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/rx7900-20261222-200634-re-val17-jitllm-gfx1100-prompt/tc/scripts/sdk.sh"}
+{"kind":"phase","ts":"2026-12-23T04:13:52Z","phase":"test","seconds":49.123,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/rx7900-20261222-200634-re-val17-jitllm-gfx1100-prompt/tc/scripts/def.sh"}
