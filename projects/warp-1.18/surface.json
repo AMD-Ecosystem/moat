@@ -754,6 +754,54 @@
     {
       "id": "test:render-opengl",
       "evidence": "test_render_opengl.py at 5daf7903: Ran 10, OK on linux-gfx1100 with a GLX display and without one (notes: Porting session 6, section 6), and in the linux-gfx1100 and linux-gfx950 full suites at 5daf7903"
+    },
+    {
+      "id": "example:02_apic_visualization",
+      "evidence": "HIP build of the C++ examples with CMake -DWARP_USE_HIP=ON -DCMAKE_HIP_ARCHITECTURES=gfx1151 on Windows (Warp::runtime via warp.lib), 27 of 27 targets, apic_visualization_smoke passed, at 67342f9f (notes: Porting session 9, windows-gfx1151)"
+    },
+    {
+      "id": "example:03_apic_visualization_cpu",
+      "evidence": "same build: warp.lib and warp-clang.lib linked, apic_visualization_cpu_smoke passed on windows-gfx1151 at 67342f9f (notes: Porting session 9, windows-gfx1151)"
+    },
+    {
+      "id": "library:glad",
+      "evidence": "built as part of the 27 example targets (glad-generate with the test venv's Python) on windows-gfx1151 at 67342f9f (notes: Porting session 9, windows-gfx1151)"
+    },
+    {
+      "id": "test:apic_visualization_cpu_smoke",
+      "evidence": "ctest passed (0.14-0.15 s) on windows-gfx1151 at 67342f9f (notes: Porting session 9, windows-gfx1151)"
+    },
+    {
+      "id": "test:apic_visualization_smoke",
+      "evidence": "ctest passed (0.21-0.24 s) on windows-gfx1151 at 67342f9f (notes: Porting session 9, windows-gfx1151)"
+    },
+    {
+      "id": "build_path:build_lib-hip-windows",
+      "evidence": "plan A.1, A.3, A.7: `python build_lib.py --hip-arch gfx1151 -j 8` through the vswhere path (VS 18, MSVC 14.50) with ROCm 10.2 auto-detected, strict link (no /FORCE), warp.dll exports the same 2311 wp_ functions as Linux and every name context.py binds, no dllimport redeclaration warning, warp.lib and warp-clang.lib produced by /IMPLIB, CPU-fiber sources compiled by clang-cl, banner 'ROCm 10.2, HIP runtime 7.17' on windows-gfx1151 at 67342f9f (notes: Porting session 9, windows-gfx1151)"
+    },
+    {
+      "id": "test:core-library-binary",
+      "evidence": "test_core_library_binary.py 4 OK (skipped=1, the Linux ELF case) from the wheel on windows-gfx1151 at 67342f9f, PE TLS warp.dll 480 bytes, warp-clang.dll 353 (notes: Porting session 9, windows-gfx1151); Linux 4 OK (skipped=1, the Windows case) on linux-gfx942 (notes: Porting session 2)"
+    },
+    {
+      "id": "executable:windows_import_library_smoke",
+      "evidence": "plan A.3: upstream CI's cmake commands against the installed gfx1151 wheel at 67342f9f: configured and built with MSVC 19.44, linking warp.lib and warp-clang.lib (notes: Porting session 9, windows-gfx1151)"
+    },
+    {
+      "id": "test:windows_import_library_smoke",
+      "evidence": "plan A.3: ctest 1 of 1 passed with the HIP runtime DLLs beside the executable or the ROCm bin directory on PATH (exit 0xc0000135 without, documented in 078091a5) on windows-gfx1151 at 67342f9f (notes: Porting session 9, windows-gfx1151)"
+    },
+    {
+      "id": "packaging:native-api-header",
+      "evidence": "plan A.1: Linux half (warp.so exports, -DWP_BUILD_DLL in hip_opts; notes: Porting session 2) and Windows half: warp.dll dllexports 2311 wp_ functions, warp.lib carries them, the import-library smoke program compiles the wheel's headers with MSVC and runs on windows-gfx1151 at 67342f9f (notes: Porting session 9, windows-gfx1151)"
+    },
+    {
+      "id": "feature:cpu-blocks",
+      "evidence": "plan A.7: Linux (notes: Porting sessions 2 and 3) and Windows: cpu_fiber.cpp and cpu_block_runtime.cpp compiled by ROCm's clang-cl, test_cpu_block_codegen.py 3 OK, test_cpu_block_dim.py 17 OK, tile print CPU blocks 3 OK in the windows-gfx1151 suite at 67342f9f (notes: Porting session 9, windows-gfx1151)"
+    },
+    {
+      "id": "test:cpu-blocks",
+      "evidence": "test_cpu_block_codegen.py 3 OK and test_cpu_block_dim.py 17 OK on linux-gfx942 (notes: Porting session 2) and windows-gfx1151 at 67342f9f (notes: Porting session 9, windows-gfx1151)"
     }
   ],
   "scoped_out": [
@@ -804,26 +852,6 @@
   ],
   "owed": [
     {
-      "id": "example:02_apic_visualization",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "example:03_apic_visualization_cpu",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "library:glad",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "test:apic_visualization_cpu_smoke",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "test:apic_visualization_smoke",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
       "id": "test:test_package",
       "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
     },
@@ -833,10 +861,6 @@
     },
     {
       "id": "build_path:build_lib-hip-linux",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "build_path:build_lib-hip-windows",
       "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
     },
     {
@@ -1064,10 +1088,6 @@
       "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
     },
     {
-      "id": "test:core-library-binary",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
       "id": "test:kernel-attributes",
       "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
     },
@@ -1080,27 +1100,7 @@
       "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
     },
     {
-      "id": "executable:windows_import_library_smoke",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "test:windows_import_library_smoke",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "packaging:native-api-header",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "feature:cpu-blocks",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
       "id": "test:module-variants",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "test:cpu-blocks",
       "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
     },
     {

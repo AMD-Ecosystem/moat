@@ -288,3 +288,8 @@
 {"kind":"session","ts":"2026-12-23T10:36:08Z","epoch":1798022168.920923,"event":"start","platform":"windows-gfx1151"}
 {"kind":"phase","ts":"2026-12-23T10:38:07Z","phase":"compile","seconds":6.864,"exit":0,"cmd":"bash /d/Develop/moat/agent_space/w118win/wheel.sh"}
 {"kind":"phase","ts":"2026-12-23T10:39:47Z","phase":"test","seconds":7.339,"exit":8,"cmd":"bash /d/Develop/moat/agent_space/w118win/smoke.sh"}
+{"kind":"phase","ts":"2026-12-23T10:45:00Z","phase":"test","seconds":15.324,"exit":0,"cmd":"bash /d/Develop/moat/agent_space/w118win/runfiles.sh"}
+{"kind":"phase","ts":"2026-12-23T12:12:18Z","phase":"test","seconds":5187.47,"exit":0,"cmd":"bash /d/Develop/moat/agent_space/w118win/runfiles.sh"}
+{"kind":"phase","ts":"2026-12-23T12:20:31Z","phase":"test","seconds":451.415,"exit":0,"cmd":"bash /d/Develop/moat/agent_space/w118win/heldrun.sh"}
+{"kind":"phase","ts":"2026-12-23T12:22:44Z","phase":"test","seconds":43.091,"exit":0,"cmd":"bash /d/Develop/moat/agent_space/w118win/cppex.sh"}
+{"kind":"session","ts":"2026-12-23T12:24:51Z","epoch":1798028691.973423,"event":"end","platform":"windows-gfx1151"}
