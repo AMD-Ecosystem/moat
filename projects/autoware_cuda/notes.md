@@ -2860,3 +2860,95 @@ The colcon command recorded at 139e197 (`w/scripts/cuda_ws.sh <commit>`), with `
 
 - Run time on an NVIDIA GPU (`cuda-not-validated`), `colcon test` and the lint tests, and TensorRT versions other than 10.8.
 - The earlier jobs' build trees are gone, so nothing was compared with them byte for byte. The `.text` hashes of the test executables differ from the ones recorded at 139e197 (`7c83a9785260` and `12aef8fb6abf` here, at both commits); the job path and the toolkit package differ, and the cause was not investigated.
+## Validation 2026-12-22 (linux-gfx1100, wave32) (validator, fleet job rx7900-20261222-130446-val9-autoware-cuda-gfx1100-prompt, at 33e27ec9e678656a126d30749b83c00bdb03629e on `moat-fix-14`, built with `-DCMAKE_BUILD_TYPE=Release -DAUTOWARE_HIP=ON` and, in a second workspace, with no options)
+
+Requested by Jeff Daily: validate fix round 9 for PR #14 (`moat-fix-14` at 33e27ec = 139e197 + the console mutex, `review-passed`) with the recipe of "Validation 2026-12-22 (linux-gfx1100, wave32)" at 139e197, then the autoware_universe consumers (c8e5850f) over it. No lock was taken. Nothing was pushed to any fork or posted anywhere: the clone's push URL is `DISABLED` and `protect-fork` is installed. `ls-remote` at the end: `moat-fix-14` 33e27ec, `moat-port` 139e197, `main` 7e5aea3. `git status --porcelain` of the clone is empty. `classify 139e197 33e27ec`: mixed, not arch-independent, so everything was run in full.
+
+**Verdict: linux-gfx1100 (wave32) completed at 33e27ec.** Both configurations give 153 tests, 0 errors, 0 failures, 28 skipped (all ament_cppcheck). The MIGraphX binary run alone passes 44/44 in **385.6 s** against its 600 s limit. The new two-thread test passes 10 of 10. The fp16 models agree with CPU ONNX Runtime as at 139e197, and the CenterPoint voxel encoder keeps its 18726d6 cache key. The autoware_universe stage 1 and stage 2 checks reproduce c8e5850f's results over 139e197.
+
+**Device.** `HIP_VISIBLE_DEVICES=2` (pinned by the dispatcher). `val/devq`: `AMD Radeon Pro W7800 48GB arch=gfx1100 CUs=35 totalGlobalMem=48301604864 warpSize=32 pci=23:00.0`, `kernel ok`. No process on the GPU at the start. Every GPU run under `ulimit -c 0` and `timeout`. `df -h /`: 2.4T free at the start, 2.2T at the end.
+
+**Toolchain, built from nothing in the job directory** (the earlier job directories are gone from this host). The image's TheRock ROCm 10.2.0 SDK (`/opt/python-3.11-venv/.../_rocm_sdk_devel`) was used read-only, as the porter and reviewer did; hipconfig 7.17.26434-0000000, AMD clang 24.0.0git bdc35841c97f, g++ 13.3.0, CMake 3.31.6, cppcheck 2.13.0. MIGraphX 2.19.0.f0239c9 built for gfx1100 by `harness/env_r6/build_mgx.sh` (about 21 min at `-j16`); `migraphx-driver verify` on `dummy_network.onnx` passes. ROS 2 Jazzy from 1020 unpacked debs. onnxruntime 1.32.0, onnx 1.23.2. 392 ELF files under the workspaces, the underlay, `env/deps` and `w/ws_h/install`: none names another job.
+
+### autoware_cuda
+
+- **Builds, empty workspaces.** Release `-DAUTOWARE_HIP=ON`: rc 0, 6 packages, 30.2 s, 0 `warning:`, both `AUTOWARE_HIP is ON` lines (HIP 7.17.26434, MIGraphX 2.19.0). No options: rc 0, 6 packages, 20.0 s, 0 warnings, both `cuda is not found` lines, cache `AUTOWARE_HIP=OFF` and an empty build type. 5 TUs by the SDK clang++ with `--offload-arch=gfx1100`, 3 + 9 by `/usr/bin/c++`.
+- **Full test set** (`acu_test.sh`, `utils/timeit.sh`), the two suites at the same time, each with its own `TMPDIR`:
+
+| build | tests / errors / failures / skipped | cuda_utils | tensorrt_common_test | migraphx_test |
+|---|---|---|---|---|
+| Release, HIP ON | **153 / 0 / 0 / 28** | 17/17 | 14/14 | **44/44**, 461.7 s |
+| no options | **153 / 0 / 0 / 28** | 17/17 | 14/14 | **44/44**, 463.7 s |
+
+  Skips: 9 (cuda_utils) + 19 (tensorrt_common), all `cppcheck.xunit.xml`. 0 `failed to set the handler`. +1 test against 139e197 (152, 43): the two-thread test.
+- **A first pass of the same two suites had one failure, caused by how I ran it, not by the port.** In the no-options suite `TrtCommonIOTest.BuildingAnEngineLeavesTheConfiguredEnginePathUntouched` failed (`directory iterator cannot open directory ... /tmp/autoware_tensorrt_common_test_BuildingAnEngine...`), so colcon counted 153 / 0 / 2 / 28; the Release suite passed. `tensorrt_common_test.cpp:97` uses a fixed directory name under the temp directory and `TearDown` removes it; the two copies had started 77 ms apart. Control: that test in pairs, 3 of 4 pairs fail with a shared `TMPDIR`, 0 of 4 with separate ones. The test is upstream's (#7, 9bd2275) and round 9 does not touch it; the MIGraphX tests use `mkdtemp`. Both suites were then rerun in full from cleared results (the table).
+- **MIGraphX binary alone:** no other work of this job, load average 8.2 falling to 0.1 during the run: rc 0, **44/44 in 385.6 s wall**, 214 s under the CTest limit of 600 s. The new test took 10.7 s of it.
+- **Two-thread test, 10 runs** (`--gtest_filter='*LogsOfOtherThreadsStayOutOfTheListing*'`, a fresh process each, `timeout 300`): **10 of 10 rc 0**, 10.8 to 19.6 s, 0 "is not an operation" or "Fail to list" lines.
+- **Hang test, 10 runs** (`AMD_LOG_LEVEL=1`, `*WaitsReturn*`): **10 of 10**, 5.2 to 5.3 s in seven runs; 11 to 21 s in the first three, which shared the host with several MIGraphX compiles.
+
+**fp16 through `TrtCommon`, fresh program caches, against fp32 CPU ONNX Runtime** (`fp/`, probe and inputs rewritten here from the 139e197 section, so compare magnitudes, not digits):
+
+| model | 33e27ec | 139e197 here | key `fp16-excluded` |
+|---|---|---|---|
+| bevfusion_image_backbone fp16 (fp32) | **1.92e-3** (9.9e-6) | 1.79e-3 (1.08e-5) | `reduce_mean` |
+| diffusion_planner_encoder fp16, `MIGRAPHX_DISABLE_MLIR=1` | **2.13e-3** | 2.24e-3 | `reduce_mean rsqrt sqdiff` |
+| StreamPETR frame-0 head fp16, `all_cls_scores`, `FX_EXCLUDE=sigmoid,softmax` (fp32) | **3.54e-3** (3.2e-6) | 3.17e-3 (2.8e-6) | `reduce_mean rsqrt sigmoid softmax sqdiff` |
+| the same at 18726d6 (control) | 0.716 | 0.715 | `sigmoid softmax` |
+
+- **CenterPoint voxel encoder keeps its 18726d6 key** (fp16, [40000, 32, 9], counting shim): built by 18726d6 (2 parses, 1 `quantize_fp16`), loaded by 18726d6 (1 parse), loaded by 33e27ec with **1 parse, no quantize, no rebuild line, `.mxr` mtime and size unchanged, key file identical (`cmp`), no `fp16-excluded` line**. `pillar_features` 1.68e-3 at all three steps.
+
+### autoware_universe c8e5850f over 33e27ec
+
+Underlay `env/aw_ws` from `git archive 33e27ec` (`diff -r` identical), cuda_blackboard 2a121244: rc 0; `libautoware_tensorrt_common.so` exports `autoware::tensorrt_common::consoleMutex()` and has 0 `hipSetDeviceFlags`. Consumers in Release, `-DAUTOWARE_HIP=ON`, empty workspace: **29 packages, rc 0** (5 in 7 min 4 s, the rest in 15 min 32 s). The header logger calls the mutex, so every consumer was rebuilt.
+
+**Stage 1**, equal to the c8e5850f record except where said:
+- Preprocessor gtests 20 x 8 and 20 x 20, 0 failed. Ground segmentation 60 of 60 runs with 0 mismatches, hashes 04516cba11e18f95 / 7cd4bb48f4483e7f / 957f6d786c501316. Occupancy grid tests `until-fail:20`: rc 0 (without `test_synchronized_grid_map_fusion_node`, upstream race).
+- Probes: p1 4096/4096, 4.77e-7, 19713; p2 56582 / 56586 / 56582; p4 69382 / 69054 / 69187 and p5 68676 / 68580 / 68501; p6 exact; p7 as recorded; p8 wall, behind-wall and side pass and the stale 5.25 m assertion prints FAIL, as always. p3 stationary and p2 vx0 differ from the reference by 3.81e-6 m where earlier gfx1100 records say 0 m; those used the README-form build, this one Release, and gfx942 records the same 3.81e-6. Build type is the likely reason; I did not isolate it.
+- Noise-filter SIGINT (upstream deferral `autoware-cuda-noise-filter-sigint-crash`, not gated): 7 of 7 segfault at shutdown here, against 6 clean and 1 hang at c8e5850f and 6 of 7 segfaults at 6dadb250.
+- p9 container (CenterPoint first, then the preprocessor): 3 of 3 load both, 5 reference boxes, 56582 / 56586, 0 handler lines.
+
+**Stage 2 tests** (`test_s2.sh`, no cached program): **379 results, 0 errors, 0 failures, 2 skipped**, as at 139e197. The first pass had 6 failures, all ctest TIMEOUT kills while MIGraphX compiled under load (my own parallel runs, later another job's builds): `test_model_inference` and `test_calibration_status_classifier` (60 s limit), `test_tensorrt_yolox_node`, `test_tensorrt_yolox_detector`, `test_cnn_classifier` and `test_traffic_light_recognition_node` (600 s). The 139e197 run had 3 of the same kind. Run directly without the limit all six passed (2, 2, 1, 3, 10 and 1 tests; 58 s, 3 s, 5 s, 324 s, about 44 min and 81 min, nearly all of it compiling), and with the programs cached the four packages pass under `colcon test` in 13 s and 26 s.
+
+**Stage 2 nodes against CPU references** (0 handler lines in every log):
+
+| node | result over 33e27ec | over 139e197 |
+|---|---|---|
+| lidar_centerpoint fp32 | **10 of 10 runs, 20 of 20 messages with the 5 reference boxes**, spread 4.8e-6; `/proc/<pid>/maps` names this underlay | 10/10, 4.8e-6 |
+| pointpainting fp32 | 5 of 5, TRUCK 0.490 at (-8.15, -5.91) | 5/5 |
+| lidar_transfusion fp32 | 4 of 4 runs, 4 and 5 objects, labels equal, worst score 2.9e-4, xy 8.8e-4 m, z 2.5e-3 m | 4/4, 9.2e-4 / 7.1e-4 / 1.1e-3 |
+| lidar_transfusion fp16 | 5 / 5 objects with the recorded extra true positive, 3.7e-2, 7.7e-2 m, yaw 0.115 | the same |
+| yolox seg16cls fp32 / fp16 (contracted replica) | 14/14 x 3, 0 px, 2.7e-7, mask 0 px / 14/14 x 3, 2 px, 1.4e-3, 416 px | the same / 422 px |
+| yolox car_ped_tl fp32 | 4/4 x 15, 0 px, 1.8e-7 | the same |
+| traffic_light_fine_detector fp32, fp16 | every ROI 0 px | the same |
+| traffic_light_classifier CNN fp32 / fp16 | 36/36 classes, 1.2e-6 / 24/24 classes, 4.2e-6 on the scene and 8.2e-3 on the photo (one undecided region, below) | 1.2e-7 / 2.3e-6 |
+| lidar_apollo_instance_segmentation fp32 | 5/5 clusters x 3 frames, identical point sets, 4.1e-8 | 3.2e-8 |
+| the same, fp16 | 5/5 x 2 frames, 6.8e-4; one cluster has 1138 points against 1134 | identical sets, 1.5e-4 |
+| calibration_status_classifier | same decisions, logits within 0.025 (fp32) and 0.028 (fp16) of CPU | the same |
+| simpl_prediction fp32 / fp16 | 161/161 paths, 6.0e-6, 9.2e-5 m / 162 paths, 1.5e-2, 0.275 m, 1 agent at the 0.15 threshold | 4.8e-6, 1.0e-4 m / 1.65e-2, 0.27 m, 2 agents |
+| camera_streampetr fp32 | 1720/1720 both ways, frame-0 head 3.0e-6 | 2269/2269 |
+| camera_streampetr fp16 | 3 of 3 runs, 99.1% to 99.5% of the published boxes matched (98.8% to 98.9% the other way), frame-0 head 3.2e-3 to 3.3e-3, the four memory inputs zero and one timestamp | 98.7% to 99.5% |
+
+- **The apollo fp16 difference is not round 9's.** The regenerated input cloud differs from the earlier job's (reference clusters 1027/797/1102/1134/1155 against 1030/827/1105/1140/1174). On this cloud the node loaded with 139e197's library (`LD_LIBRARY_PATH`, plus a preloaded `consoleMutex()` because the node's header code calls it) gives the same scores and point counts as with 33e27ec, each from a fresh compile.
+- **Classifier:** the 8.2e-3 (and the 1.2e-6 in fp32) is one region that I placed by hand on an LED sign, where the model is undecided (CPU top scores 0.41, 0.22, 0.16). The class is the same, and the other five regions are within 7.2e-7 in fp16 and 1.2e-7 in fp32.
+- **One discarded run:** TransFusion fp32 run 4 answered the first cloud and not the second within 900 s while several MIGraphX compiles of mine ran together (load average up to 108). Its rerun is the fourth run in the table. The compiling nodes that I looked at went on printing the 5 s progress line, which takes the new mutex, so they were slow and not blocked on it.
+
+### Not run
+
+The 22-model census and the cuda_blackboard consumer matrix (their scripts and reference files are gone from this host; round 9 changes neither what is compiled nor autoware_cuda_utils), StreamPETR's three models outside the node, the 0xFF fill runs of StreamPETR, and the README-form build and non-GPU lint tests of autoware_universe.
+
+### Gates
+
+`python3 utils/jargon.py --port autoware_cuda`: clean. The ROCm build is documented in both package READMEs. **CUDA:** not run here (no nvcc). At 33e27ec only the partial check exists ("CUDA 12.8 + TensorRT 10.8 compile check at 33e27ec ... PARTIAL"), without the real TensorRT.
+
+### Cleanup
+
+Deleted: the autoware_cuda workspaces, the consumer workspaces, the underlay's build and install, the source trees, every compiled MIGraphX program, dumps and probe engines. Kept in the job directory: `env/` (ROS tree, MIGraphX prefix, sources, models), `scripts/`, `fp/` sources and logs, `w/s2nodes`, `w/sp/reports` and `logs/`. No process of this job is left running.
+
+### Questions for Jeff (one per item, each with a recommendation)
+
+1. **The CUDA check with the real TensorRT is still missing at 33e27ec.** Should it be done before the round goes to you for approval? Recommended: yes. Have the TensorRT 10.8 archive placed on the nvcc host by a person, since the automated download was denied there, and rerun that check. `logger.hpp` is the only file a CUDA build sees, and its new lines are all under the MIGraphX `#ifdef`, so I expect no change.
+2. **Upstream's `tensorrt_common_test` cannot run twice at once on a machine**, because it uses a fixed directory under the temp directory. Fix it in PR #14 or leave it? Recommended: leave it out of PR #14; it is upstream's test, it is not specific to ROCm, and colcon does not run two copies in one workspace. A two-line `mkdtemp` change could go upstream on its own later.
+
+## Lesson for moat-porting: two test suites at once need their own TMPDIR
+
+Two workspaces of one project can be tested at the same time to save time, but tests often use a fixed name under the temp directory, and then one copy deletes the other's files. Give each suite its own `TMPDIR`. Limit fresh MIGraphX compiles to about three at a time: each one starts a thread per CPU, and starting many more turned compiles of 1 to 2 minutes into more than 15 and pushed tests over their CTest limits. (autoware_cuda, linux-gfx1100, 33e27ec.)

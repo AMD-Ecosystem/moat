@@ -618,3 +618,11 @@
 {"kind":"phase","ts":"2026-12-22T21:41:58Z","phase":"test","seconds":407.283,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261222-130438-val9-autoware-cuda-gfx950-prompt/w/scripts/gt_alone.sh /var/lib/jenkins/fleet/jobs/mi355-20261222-130438-val9-autoware-cuda-gfx950-prompt/w/ws-val * 1 595"}
 {"kind":"phase","ts":"2026-12-22T21:45:59Z","phase":"test","seconds":141.395,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261222-130438-val9-autoware-cuda-gfx950-prompt/w/scripts/s2_all.sh"}
 {"kind":"session","ts":"2026-12-22T21:48:44Z","epoch":1797976124.98153,"event":"end","platform":"linux-gfx950"}
+{"kind":"session","ts":"2026-12-22T21:06:53Z","epoch":1797973613.377722,"event":"start","platform":"linux-gfx1100"}
+{"kind":"phase","ts":"2026-12-22T21:28:59Z","phase":"compile","seconds":20.227,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/rx7900-20261222-130446-val9-autoware-cuda-gfx1100-prompt/scripts/acu_build.sh ws-default default"}
+{"kind":"phase","ts":"2026-12-22T21:29:09Z","phase":"compile","seconds":30.443,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/rx7900-20261222-130446-val9-autoware-cuda-gfx1100-prompt/scripts/acu_build.sh ws-val on"}
+{"kind":"phase","ts":"2026-12-22T21:38:00Z","phase":"test","seconds":484.404,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/rx7900-20261222-130446-val9-autoware-cuda-gfx1100-prompt/scripts/acu_test.sh ws-default 62"}
+{"kind":"phase","ts":"2026-12-22T21:38:00Z","phase":"test","seconds":484.479,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/rx7900-20261222-130446-val9-autoware-cuda-gfx1100-prompt/scripts/acu_test.sh ws-val 61"}
+{"kind":"phase","ts":"2026-12-22T21:46:40Z","phase":"test","seconds":490.711,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/rx7900-20261222-130446-val9-autoware-cuda-gfx1100-prompt/scripts/acu_test.sh ws-val 61"}
+{"kind":"phase","ts":"2026-12-22T21:46:42Z","phase":"test","seconds":492.724,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/rx7900-20261222-130446-val9-autoware-cuda-gfx1100-prompt/scripts/acu_test.sh ws-default 62"}
+{"kind":"session","ts":"2026-12-23T00:28:17Z","epoch":1797985697.180228,"event":"end","platform":"linux-gfx1100"}
