@@ -52,6 +52,9 @@ Added by the linux-gfx1100 two-GPU session of 2026-12-23:
 - With both W7800 cards visible, run one pool of 8 workers. Six pools with 24 workers in all stalled for about 8 minutes.
 
 Added by the linux-gfx942 validation at `e52e8c16` (2026-12-23): `TestTileOOB.test_cuda_shared_tile_oob_reports_tile_index_cuda_*` is a load intermittent of the same kind as the texture trap test: its child can hit the 120 s limit when a pool of 8 workers shares the GPU. Rerun it alone (about 1 s) before calling a failure.
+Added by the linux-gfx1100 validation of 2026-12-23 at `e52e8c16`:
+- The radix bit-range intermittents also occur on gfx1100: one failure in each of two one-GPU full suites on `43:00.0`, none alone or under sort-only load. Rerun alone, and record the subtest, the count and the card.
+- Never run two full suites at once from one installed package, not even on different cards (`test_module_aot.py` writes into it). If a suite drops to about 100 cases a minute, stop it, let the cards idle, and time `test_streams.py` until it takes about 5 to 10 s before restarting.
 
 ## Intake screen and planning (2026-12-17, windows-gfx1151 host, intake and planner)
 
@@ -4597,6 +4600,51 @@ Allocation cache off (`WARP_ENABLE_HIP_ALLOC_CACHE=0`, GPU 1, `--maxjobs 6`), al
 
 ### Two-GPU session: the 15 files, p2p forced
 `python -m warp.tests -s autodetect -p <file>.py`, `check_p2p()` forced True through `sitecustomize.py`, SDMA on. test_mempool, test_hip_alloc_cache and test_async ran alone with `--maxjobs 6`. The other twelve ran four at a time with `--maxjobs 2` (the last review's way), where the `be309f82` session ran them one at a time; the driver logged queue oversubscription during that part and nothing failed.
+## Validation 2026-12-23 (linux-gfx1100, validator), e52e8c16
+
+Requested by jeff Daily (away until 2027-01-04): revalidation of `e52e8c16fc25dbf1348823e1792c98b4789a32ca` (review passed at that head) on wave32, one-GPU and two-GPU. The delta from `be309f82` is one test file, `warp/tests/cuda/test_hip_alloc_cache.py` +3/-0. Fleet job `rx7900-20261223-091530-warp118-reval-gfx1100-prompt`, dispatcher pin `HIP_VISIBLE_DEVICES=0,1` kept (one-GPU runs use 0 or 1 of that pair): two AMD Radeon Pro W7800 48GB (gfx1100, wave32, 45 GiB usable), `CUDA peer access: Supported fully (all-directional)`. `amd-smi process` was empty on every card before the first run and at the end. No lock (validation), no fork edit or push, no GitHub write. Every GPU run under `ulimit -c 0`, `timeout -k 60`, a fresh `WARP_CACHE_PATH`, no `PYTHONPATH`, cwd `/tmp`; the planned runs through `utils/timeit.sh warp-1.18 test`.
+
+**Verdict: completed, with one open observation.** The two-GPU full default suite, the two-GPU session and the tile tests in both modes pass with 0 failures, and `TestDevices.test_devices_can_access_self_cuda_1`, the one failure at `be309f82`, now passes. The one-GPU full suite passes on HIP 1 (`46:00.0`), but **both one-GPU suites on HIP 0 (`43:00.0`) had one radix-sort failure each**, in two different bit-range tests. Both tests are on the plan's list of load intermittents and pass alone, so by its rerun rule they are not findings against this head, but these are the first recorded on gfx1100 (see "The failures" below).
+
+### Environment and build
+- Job venv `$FLEET_VENV` (Python 3.11.18), `rocm` and `rocm-sdk-devel` 10.2.0 already present (`python -m rocm_sdk version` 10.2.0). Added `usd-core==26.11`, `nlopt==2.11.0`, then `numpy==1.26.4`. No torch, no matplotlib.
+- Fresh clone at `e52e8c16`, push URL `DISABLED`, `git lfs pull` (72 files, `git lfs fsck` OK, git-lfs 3.4.1), LFS `pre-push` moved to `pre-push.lfs-original`, `protect-fork warp-1.18`.
+```
+python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx1100 -j 32 --no-rocm-rpath
+python -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64
+python -m pip install --no-deps --force-reinstall dist/warp_lang-1.18.0+rocm10.2.amd0-py3-none-manylinux_2_28_x86_64.whl
+```
+- "Warp build succeeded", 40 warnings, the known `hipError_t` `nodiscard` set (20 `warp.cu`, 16 `apic.cu`, 4 `cuBQL/builder/cuda.h`). Wheel 37,220,723 bytes, sha256 `8b2cd581e9f69e003e54a278bdc13927f0069ab339e60f6cf75b6d23e4cedbb1` (gfx1100 only: a validation wheel, not the release file). Installed `warp.so` (`3615d4fb...14b3`) and `warp-clang.so` (`460fe925...cab5`) equal the wheel members; RUNPATH `$ORIGIN` only; `Requires-Dist: rocm<10.3,>=10.2`; banner `Warp 1.18.0+rocm10.2.amd0`, `ROCm 10.2, HIP runtime 7.17`. The installed `warp/tests` equals the clone's. Every run imports the wheel from site-packages.
+- Wall times are shorter than in the `be309f82` sections and not comparable with them: ROCm's compiler cache (`~/.cache/comgr`, shared by the jobs on this host) was warm, and some runs went side by side. A fresh `WARP_CACHE_PATH` does not empty it. The debug tile run shows it: 34 s against 372 s, with the same 426 modules compiled and debug sections in the code objects.
+
+### One GPU (`python -m warp.tests -s autodetect ...`)
+| run | card | result |
+|---|---|---|
+| full default suite, `--maxjobs 12`, beside the tile runs on the other card | HIP 0 | **Ran 9461 in 539.4 s, FAILED (failures=1, skipped=145)**, 13 error lines |
+| full default suite, `--maxjobs 8`, alone | HIP 0 | **Ran 9461 in 349.5 s, FAILED (failures=1, skipped=145)**, 13 error lines |
+| full default suite, `--maxjobs 8`, alone | HIP 1 | **Ran 9461 in 333.6 s, OK (skipped=145)**, 13 error lines |
+| `-p "test_tile*.py" --maxjobs 6` | HIP 1 | **Ran 1021 in 270.5 s, OK (skipped=17)**, 0 error lines |
+| `--warp-debug -p "test_tile*.py" --maxjobs 6`, one `-k warp.tests.tile.<file>.` for each of the 32 files other than `test_tile_struct.py` | HIP 1 | **Ran 992 in 417.4 s, OK (skipped=17)**, 0 error lines |
+| `test_tile_struct.py`, debug mode, without `test_tile_struct_constructor_assign_stack_cpu` (deferral `warp-cpu-blocks-debug-broadcast-assert`) | HIP 1 | **Ran 28, OK** |
+
+- Per test against "Validation 2026-12-23 (linux-gfx1100, validator), be309f82" (junit, id by id): the same ids in every run; both tile runs have the same status for every test; the two full suites on HIP 0 differ in one test each (below), and the one on HIP 1 in none.
+- Error lines of the full suites: 7 x 906, 3 x 719, 2 x 1, 1 x 2, the expected one-GPU set.
+- WMMA: 16 `v_wmma` in each of the two `test_tile_matmul_strides` modules `_2e88d2e` and `_2ef67ca`, as before.
+- Segmented sort: `segsort_many.py`, int and float keys, at 1,048,576, 67,108,860, 67,108,861, 67,109,864 and 100,000,000 segments: 0 wrong in all 10 rows. `segsort_gaps.py cuda:0`: 20 of 20.
+- The two-GPU file list was not repeated on one GPU; the session below runs it on two.
+
+### Two-GPU session
+| run | result | against "Two-GPU session (linux-gfx1100), be309f82" |
+|---|---|---|
+| full default suite, alone, `--maxjobs 8` | **Ran 13779 in 459.3 s, OK (skipped=198)**, 27 error lines (14 x 906, 6 x 719, 4 x 1, 2 x 2, 1 x 900) | same ids; one status differs: `TestDevices.test_devices_can_access_self_cuda_1` fail -> **pass** |
+| 15 files, one runner per file | **4120 tests, 0 failures** | same status for every test |
+| forced p2p (`p2p_forced.py`, the same five modules) | **Ran 6510 in 110.0 s, OK (skipped=2810)**, 15 error lines (14 x 906, 1 x 900) | same counts |
+| debug tiles, `GPU_MAX_HW_QUEUES=1`, `--maxjobs 7`, the 32 files | **Ran 1436 in 34.4 s, OK (skipped=33)**, 0 error lines, no hang | same status for every test |
+| debug `test_tile_struct.py` without the left-out case, `GPU_MAX_HW_QUEUES=1` | **Ran 45, OK** | same counts |
+
+- The first row ran with nothing else on the cards. Unlike the earlier session, the debug tiles ran beside the 15 files and forced p2p, 16 workers in all, with no stall. `test_mempool` and `test_hip_alloc_cache` ran afterwards, each alone, `--maxjobs 8`.
+- **The delta does what it says.** `test_peer_access` passes and `test_devices_can_access_self_cuda_1` passes in the full suite. In one process (`python -m unittest -v <test_peer_access> <test_devices_can_access_self_cuda_1>`), which failed 3 of 3 at `be309f82` in session 11, the pair passes 3 of 3.
+- `test_texture_sample_rejects_32bit_int_{cpu,cuda_0,cuda_1}`, the 8 zero-step cases, `test_no_reuse_across_streams_cuda_{0,1}`, the pool-off copies and all 12 radix bit-range cases pass in the two-GPU suite.
 
 | file | result | file | result |
 |---|---|---|---|
@@ -4637,3 +4685,34 @@ Not run: a separate one-GPU full suite (the two-GPU suite contains all 9459 of i
 
 ### For jeff
 No question; nothing blocks this record. Porting session 11's question (carry-forward or rerun) needs no answer for gfx942: it was rerun.
+| test_mempool | 12 OK (skipped=2) | test_unified_memory | 54 OK (skipped=12) |
+| test_multigpu | 5 OK (skipped=2) | test_array_fill_capture | 8 OK |
+| test_streams | 56 OK (skipped=4), 15 error lines | test_capture_mode | 6 OK |
+| test_graph | 78 OK (skipped=13) | test_utils | 169 OK (skipped=6) |
+| test_ipc | 8 OK | test_kernel_attributes | 39 OK (skipped=2) |
+| test_sparse | 103 OK (skipped=1) | test_devices | 20 OK |
+| test_async | 3533 OK | | |
+
+### The failures: two radix bit-range tests, HIP 0, under suite load
+| suite | test, subtest | wrong |
+|---|---|---|
+| HIP 0, 12 workers | `TestUtils.test_radix_sort_pairs_float_bit_range_cuda_0`, float32, `count=2097155, begin_bit=0, end_bit=32` | 2624 of 2097155 **keys** (0.125 %), max difference 948018239 in the bit patterns |
+| HIP 0, 8 workers, alone | `TestUtils.test_radix_sort_pairs_bit_range_to_key_width_cuda_0`, uint64, `count=1048576, begin_bit=32` | 1026550 of 1048576 values (97.9 %) |
+
+- The second is the recorded gfx942 signature (1.18's session 1 has the same subtest; 1.16 has int64, `begin_bit=32`, 1027285 wrong).
+- The first has a pattern these notes do not describe: the test compares the sorted values first, and they were right, so only the keys, or their readback, were wrong. It is also the full key range, which goes straight to hipCUB's `SortPairs` and not through the port's partial-range float path (`radix_sort_pairs_float_range_device`).
+- Alone (`python -m unittest -v`): the float test 3 of 3 on HIP 1 and 3 of 3 on HIP 0, the key-width test 3 of 3 on HIP 0. Under sort-only load, four processes per card looping the four `*bit_range*` `cuda_0` cases for 45 s: 72 rounds on HIP 1 and 32 on HIP 0, 0 failures. All 12 bit-range cases pass in the two-GPU suite.
+- **The delta cannot be the cause:** no library source changed, and the changed test is skipped when one GPU is visible. `be309f82` had no such failure in one one-GPU suite (on this same card, `43:00.0`) and one two-GPU suite.
+- **Not known:** the cause, and whether it follows the card. Two of two one-GPU suites on HIP 0 against none in one on HIP 1 is too few to tell. No 1.17.0 control was run.
+
+### Void attempts (validator's mistake, then a slow host)
+1. The one-GPU full suite was started on both cards at once from the one installed package, against the plan's rule. `test_module_aot.py` writes into the package directory, and `TestModuleAOT.test_disable_hashing_cpu` failed in one of them. Both were stopped, and the wheel was reinstalled.
+2. Those two suites had also slowed to about 90 cases a minute, and so did one suite alone right after them. It was the host slowdown of porting session 6: `test_streams.py` on the idle card did not finish in 100 s. With everything stopped it took 53 s and 22 s (HIP 0, then HIP 1), and 4 s on each card about 20 s later. The suites above then ran at full speed. This time no other job had a process on any card, so load from another job is not needed to trigger it.
+
+Nothing from these three stopped runs is counted. `test_disable_hashing_cpu` passes in all four completed full suites.
+
+### Gates
+`jargon.py --port warp-1.18` clean (it needs a local `release-1.18` branch in a fresh clone). `surface.py check warp-1.18` fully accounted for. Documentation: the ROCm install and build are in `docs/user_guide/installation.rst` beside the CUDA build. Integrity: `git -C projects/warp-1.18/src status --porcelain` empty after the build and at the end; `audit-clean` OK. CUDA compile gate: not repeated, because the delta is Python test code only and changes nothing nvcc compiles; the record at `be309f82` (porting session 10, section 3) covers the native sources of this head.
+
+### Question for jeff (not blocking)
+Should the radix-sort failures be chased before the release, for example with repeated full suites on both cards of this host, 1.17.0 against 1.18, as was done on gfx942 for the copies? They are wrong results from a plain sort under load, now on gfx1100 too. I recorded the platform by the plan's rerun rule. No deferral was registered.
