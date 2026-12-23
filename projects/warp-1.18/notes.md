@@ -4882,3 +4882,10 @@ Before posting: check whether the newest packaged amdgpu driver already has the 
 1. Post the draft report? A reproducer without Warp and the newer-ROCm runs, which question 2 of the validation above asked for, are now done.
 2. Release-note caveat for 1.18? The failure needs a kernel driver without the v6.18 change and a non-position-independent Python, and it hits allocations during graph capture. It is not a defect in the port, and earlier release lines may be exposed too (not tested).
 3. May this host get a kernel or amdgpu driver with the fix? That would confirm the fix and end these suite failures.
+
+## Heartbeat 2026-12-23, evening (primary)
+
+- Windows validation at e52e8c16 is running on the laptop (released to this line by the other session).
+- gfx1201 false out-of-memory investigation collected (section above); the radix-sort comparison on gfx1100 is still running.
+- gfx1250: the MI450 host still has one host-wide GPU process at about 50% busy; not dispatched.
+- Slurm login node still in maintenance.

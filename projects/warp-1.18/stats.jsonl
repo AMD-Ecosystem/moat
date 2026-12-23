@@ -730,3 +730,9 @@
 {"kind":"phase","ts":"2026-12-23T18:30:35Z","phase":"test","seconds":33.178,"exit":1,"cmd":"bash agent_space/slice.sh hlog2  --maxjobs 2"}
 {"kind":"phase","ts":"2026-12-23T18:31:09Z","phase":"test","seconds":33.165,"exit":0,"cmd":"bash agent_space/slice.sh hlog3  --maxjobs 2"}
 {"kind":"session","ts":"2026-12-23T18:32:08Z","epoch":1798050728.103817,"event":"end","platform":"linux-gfx1201"}
+{"kind":"session","ts":"2026-12-23T19:28:21Z","epoch":1798054101.266376,"event":"start","platform":"windows-gfx1151"}
+{"kind":"phase","ts":"2026-12-23T19:35:02Z","phase":"compile","seconds":98.316,"exit":0,"cmd":"bash D:/Develop/moat/agent_space/w118win/build_novs.sh"}
+{"kind":"phase","ts":"2026-12-23T19:36:57Z","phase":"compile","seconds":6.39,"exit":0,"cmd":"bash D:/Develop/moat/agent_space/w118win/wheel.sh"}
+{"kind":"phase","ts":"2026-12-23T19:37:20Z","phase":"test","seconds":7.23,"exit":8,"cmd":"bash D:/Develop/moat/agent_space/w118win/smoke.sh"}
+{"kind":"phase","ts":"2026-12-23T20:17:55Z","phase":"test","seconds":2425.189,"exit":0,"cmd":"bash D:/Develop/moat/agent_space/w118win/runfiles.sh"}
+{"kind":"phase","ts":"2026-12-23T20:23:42Z","phase":"test","seconds":303.271,"exit":0,"cmd":"bash D:/Develop/moat/agent_space/w118win/heldrun2.sh"}
