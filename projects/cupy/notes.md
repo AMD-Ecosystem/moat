@@ -1952,7 +1952,7 @@ MI300X, ROCm 10.2 Python packages, numpy 2.0.2, scipy 1.17.1, on a copy of the p
 
 ### Not covered
 
-- **CUDA.** Nothing ran or compiled for CUDA here (no toolkit on this host). The porter's item 1 is still open: compile the six bodies of `test_xsf.py` with NVRTC on the mi355 host. The guard is plain preprocessor text, so no problem is expected.
+- **CUDA run time.** Nothing ran on CUDA. The section "CUDA 12.8 compile check at 736e805b4", pushed by the linux-gfx950 host during this review, answers the porter's item 1: all six bodies of `test_xsf.py` compile at 736e805b4 with NVRTC, and there is no build or code-generation regression. It also found the missing newline (item 2 above). Running the tests needs an NVIDIA GPU.
 - Wave32 and Windows have not run any commit of this audit round.
 
 ### Squash list
@@ -1961,7 +1961,7 @@ No addition. The porter's list and the list of the review of 761155aac both hold
 
 ### Questions for jeff
 
-1. Merge upstream `main` into `moat-fix-10467` before the platforms validate? Recommended: yes, as the next porter round, keeping the int64 checks (finding 2 of the review of 761155aac). The CUDA compile check should then run on the merged commit. Validating first means doing every platform twice.
+1. Merge upstream `main` into `moat-fix-10467` before the platforms validate? Recommended: yes, as the next porter round, keeping the int64 checks (finding 2 of the review of 761155aac). The CUDA compile check, clean at 736e805b4, then has to be repeated on the merged commit. Validating first means doing every platform twice.
 2. Fix the older fusion failures (repeated names, missing newlines) in this pull request? Recommended: no. They affect CUDA too and have nothing to do with ROCm; a separate small upstream pull request fits better.
 3. Record `AMD-Ecosystem/cupy` as `fork_url`? Recommended: yes. Pushes to `ROCm/cupy` work only through GitHub's redirect.
 4. Report the texture limits that vary between processes to ROCm? Recommended: yes, if the newest ROCm still shows them. Not checked in this review.
