@@ -417,3 +417,83 @@ The suite ran as six parallel shards from an exported copy of 89e46bb. `./run` h
 The porter's `py312`, `openslide` and `yasm` were hard-link copied with `cp -al`; launcher shebangs and three symlinks were rewritten in the copy only, and nothing in it refers to the old job. No tracked file in the fork clone was changed, and nothing was pushed to the fork.
 
 Not tested: a second GPU, real Aperio or Philips slides, a runtime-only install, use in one process with torch.
+
+## CUDA 12.8 compile check at 89e46bb (2026-12-22, linux-gfx950, no NVIDIA GPU)
+
+Fork `moat-port` 89e46bb against upstream 529796fc. nvcc and NVRTC 12.8.93, GCC 13.3, CMake 4.4.5, Python 3.12.3. Run time: **`cuda-not-validated`** (no NVIDIA GPU; no kernel ran). Records only: no state, lock or fork change.
+
+**Result: no compile or link regression. One unintended CUDA change for the reviewer (item 1): the port looks up a different cuFile symbol. It is harmless with every libcufile that CUDA 12 or 13 ships, as far as checked.**
+
+### Differences that reach a CUDA user
+
+1. **`gds/src/cufile_stub.cpp` now looks up `cuFileDriverClose_v2` instead of `cuFileDriverClose`.** `cufile.h` has `#define cuFileDriverClose cuFileDriverClose_v2`. Upstream's `IMPORT_FUNCTION` uses `#name` directly, which does not expand the macro. The port passes `name` through a second macro, `CUFILE_SYMBOL(name)`, which does. The other 12 names are unchanged. libcufile 1.4.0 (CUDA 11.8), 1.5.1, 1.6.1, 1.7.2, 1.8.1, 1.9.1 and 1.13.1 (12.8) export both names, and the old one only calls the new one, so nothing changes there. libcufile 1.0.0, 1.1.1, 1.2.1 and 1.3.1 do not have `_v2`: the lookup would give null and the driver would not be closed. cuCIM supports CUDA 12 and 13 only. Suggested fix: use `#name` directly in the CUDA branch of `IMPORT_FUNCTION`.
+2. **`cufile_driver.cpp`: when `cuFileDriverGetProperties` fails**, the cache sizes become 128 MiB and nothing is printed; upstream printed a message and left them at 0. Failure path only. Deliberate (round 1), but it is shared code and the message is lost on CUDA.
+3. **`dynlib/helper.h` is an installed header.** `load_library` takes an `std::initializer_list` where it took a `std::vector`, so outside code that passes a vector no longer compiles (confirmed with nvcc). No caller in the tree does. `unload_library(nullptr)` is no longer guarded; both callers check first. `get_last_load_library_error()` returns an empty string where upstream built a `std::string` from a null pointer.
+4. `run build_local cuslide2` prints a new CMake warning, "Manually-specified variables were not used by the project: CUCIM_ENABLE_HIP", because that plugin does not declare the option yet. Cosmetic.
+
+### C++ build
+
+`./run build_local <libcucim|cuslide|cuslide2|cumed|cucim> release` for both commits at the same absolute path, so objects compare byte for byte. All five components build at both commits.
+
+| compared | result |
+|---|---|
+| compile commands, 1294 | same, except `-DCUCIM_ENABLE_HIP=0` added to 33 in libcucim and `cufile_stub` |
+| compiler warnings | same |
+| link lines, 299 | same (static cudart, nvJPEG and culibos; cuFile through the stub) |
+| objects, 863 | 859 byte-identical |
+| NEEDED, RUNPATH, SONAME, exported and undefined dynamic symbols | same for every library and program |
+| installed files | same lists (2652 in `install`); 4 differ there: `helper.h`, `libcucim.so`, `cucim-config.cmake`, `cucim-targets.cmake`. In the plugins only `cucim.kit.cuslide` differs |
+| wheel `cucim_cu12-27.2.0-cp312-abi3` | builds at both; same 364 files, same metadata |
+
+The four objects:
+
+- `cucim_plugin.cpp`: the inlined `load_library` error path (item 3).
+- `cufile_stub.cpp`: one string (item 1); the instructions are the same.
+- `cufile_driver.cpp`: the constructor (item 2). The rest is function order, string labels and line numbers.
+- `ifd.cpp`: line numbers in messages, shifted by 10.
+
+`cucim-config.cmake` wraps the old content in `if(OFF) ... else()`, and `cucim-targets.cmake` gains an include entry that evaluates to nothing. The three plugins and the binding consume both files and get the same compile commands. The new `helper.h` also compiles as CUDA C++20 with nvcc and loads, resolves and reports errors correctly. `cucim_tests` without a GPU or sample files gives the same 13 passed and 4 failed cases at both commits.
+
+### Device code
+
+No CMake target compiles a `.cu` file with nvcc; CuPy compiles them all at run time. They were therefore compiled with NVRTC through CuPy 14.3.0 (`cupy-cuda12x`) for sm_80 and sm_90. A no-op stand-in for the CUDA runtime let cuCIM's own code and tests build their kernels; launches did nothing, so test results mean nothing and are not reported. **No kernel failed to compile at either commit or target.** The port edits none of the `.cu` and PBA files.
+
+Kernels are paired after undoing the port's text edits (`#ifdef __HIP__` blocks, `convert<B>`, `WARP_MASK`, `uint64_t`/`int64_t` spelling), then code, constant and shared-memory sections are compared.
+
+| | sm_80 | sm_90 |
+|---|---|---|
+| kernels compiled, upstream / port | 7767 / 7780 | 7799 / 7780 |
+| paired | 7623 | 7628 |
+| paired, same device code | 7552 | 7549 |
+| paired, different device code | 71 | 79 |
+
+| source | pairs per target | device code |
+|---|---|---|
+| `pba_kernels_2d.h`, `pba_kernels_3d.h` | 4, 2 | same |
+| `_hessian_det_appx.cu`, `blob.cu` | 4, 4 | same |
+| `histogram_median.cu` | 96 | same |
+| `histogram_rank.cu` | 20 (sm_80), 18 (sm_90) | same |
+| spline prefilter | 698 (175 with changed text) | same |
+| regionprops intensity | 53, 58 | same |
+| separable filtering | 570, 571 | 12 and 22 differ |
+| all kernels with ndimage `cast()`, separable included | 2762, 2754 | 71 and 79 differ |
+
+All differing kernels contain `cast()`, which now calls a one-line `convert<B>(a)` that returns `(B)a`. The meaning is the same; the extra inlined call changes instruction selection. About half have the same opcodes in another order or with other registers. The rest differ in loads and stores (one 8-byte load against two 4-byte loads, for complex64), moves, integer address arithmetic and branches. No floating-point arithmetic opcode count differs. Results should not change; speed was not measured. Keeping `return (B)a;` in `cast()` for CUDA would remove the difference.
+
+The unpaired 2% are kernels seen at one commit only, because tests stop early or crash without a GPU (45 worker crashes; the full `port` sm_90 run was stopped at 98% after its kernels were covered by reruns). Those looked at differ from their nearest partner in dtype, filter width or a constant, not in port code.
+
+Python paths: `getDeviceProperties` has the keys the port now reads (`maxThreadsPerBlock`, `maxThreadsDim`, `sharedMemPerBlock`, `sharedMemPerBlockOptin`) in CuPy's CUDA build, and `driver_types.h` describes them as it does the attributes they replace. `random_walker` still calls `spsolve` on CUDA.
+
+### Not covered
+
+- Anything at run time, including GPU decoding, cuFile I/O and cuslide2 with a real nvImageCodec. cuslide2 loads nvImageCodec with dlopen and builds against the headers in the tree; the library was not installed, and the directly linked variant (`WITH_DYNAMIC_NVIMGCODEC=OFF`) was not built.
+- `CUCIM_STATIC_GDS=ON`, debug builds, CUDA 13, and the GCC 14 that upstream's conda builds use.
+- The anisotropic distance transform stopped in CuPy's Thrust sort in the direct runs. Its raw kernels are in the PBA files above.
+
+### Commands
+
+OpenSlide (v4.0.0 headers, `openslide-bin` library) and yasm sit in a prefix named by `CONDA_PREFIX`, as in round 1.
+
+    export CUDACXX=/usr/local/cuda-12.8/bin/nvcc CUDA_HOME=/usr/local/cuda-12.8 CONDA_PREFIX=<openslide prefix> MAX_JOBS=64
+    ./run build_local all release
+    python -m pip wheel python/cucim --no-deps --no-build-isolation -w <dir>
