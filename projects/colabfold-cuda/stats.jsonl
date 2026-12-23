@@ -1143,3 +1143,5 @@
 {"kind":"phase","ts":"2026-12-22T23:43:36Z","phase":"test","seconds":8.123,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi300b-20261222-132512-colabfold-porter13/moat/agent_space/tools/g.sh env -C /var/lib/jenkins/fleet/jobs/mi300b-20261222-132512-colabfold-porter13/moat/agent_space/route python3 dev/test_trunk.py af3 --model=boltz2"}
 {"kind":"phase","ts":"2026-12-22T23:43:54Z","phase":"test","seconds":17.541,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi300b-20261222-132512-colabfold-porter13/moat/agent_space/tools/g.sh env -C /var/lib/jenkins/fleet/jobs/mi300b-20261222-132512-colabfold-porter13/moat/agent_space/route python3 dev/test_trunk.py ef2 --model=ef2-fast-600m"}
 {"kind":"session","ts":"2026-12-23T00:00:35Z","epoch":1797984035.6633,"event":"end","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-23T00:04:28Z","epoch":1797984268.411036,"event":"start","platform":"linux-gfx950"}
+{"kind":"session","ts":"2026-12-23T00:39:25Z","epoch":1797986365.983602,"event":"end","platform":"linux-gfx950"}

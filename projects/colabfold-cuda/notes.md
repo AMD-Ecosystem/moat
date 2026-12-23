@@ -9449,3 +9449,131 @@ index 2916863..fc32549 100644
 ## Lesson for cuda-to-rocm: when a ROCm upgrade changes results and no single library swap explains it, suspect rocBLAS's routing to hipBLASLt
 
 Belongs in `libraries.md`, beside the existing `ROCBLAS_USE_HIPBLASLT` notes. A port's output and start-up time changed between the ROCm 10.1 and 10.2 libraries on gfx942 under one binary. Swapping in the older hipBLASLt alone, rocBLAS alone, hipBLAS alone, the HIP runtime alone or ROCr alone changed nothing, bit for bit; the three math libraries together restored the old result. The cause was a default, not a kernel: rocBLAS 10.2 hands its half-precision GEMMs (f16 and bf16 operands, single and batched) to hipBLASLt on that card, where rocBLAS 10.1 ran them itself, so the same `hipblasGemmEx` and `hipblasGemmStridedBatchedEx` calls ran other kernels (another rounding order) and hipBLASLt loaded its kernel libraries at first use (1 to 4 s a process). Two one-run discriminators: `ROCBLAS_USE_HIPBLASLT=0` on the untouched new stack reproduced the old libraries' bytes on 26 of 26 outputs, and `HIPBLASLT_LOG_MASK=32` with `HIPBLASLT_LOG_FILE=<file>` listed 2425 hipBLASLt products in a process that calls hipBLASLt nowhere itself (0 with the variable at 0, 0 on the old libraries); the log's operand types name what was rerouted. Single-library swaps are the wrong tool for a routing change: test the routing variable first. rocBLAS reads the variable when a handle is created, so a program can pin the routing per handle.
+
+## Review 2026-12-23 (linux-gfx950, MI355X, reviewer; pr-review skill, local-branch mode; delta 18f399fc..e281ecfc, the f16 af2 triangle on gfx950 and the `--multi` capture lock): CHANGES REQUESTED, one unlocked `hipFreeAsync`
+
+Reviewer (Claude Opus), fleet job on an MI355X host, GPU 4 pinned by the dispatcher (`HIP_VISIBLE_DEVICES=4`; another container's processes held every card at 98% when the job started and had left before the first GPU command). GPU commands under `ulimit -c 0` and `timeout -s TERM` with a long `-k`; no process hung, nothing was killed. ROCm 10.2.0 is the image's TheRock wheels (hipcc HIP 7.17.26434, AMD clang `bdc35841`); ROCm 10.1.0 (HIP 7.16.26385, clang `d6f6cb69`) was read from the earlier porter job's venv on this host with `--rocm-path=`. nvcc is 12.8.93. Fresh recursive clone of `moat-port` at `e281ecfc` (`cpp` @ `e81cee2d`). The two uncommitted patches of the gfx942 porter section were not reviewed. Weights: the cached AF2 five, boltz2, intellifold2, opendde (v1), openbind0, ef2-fast-600m with esmc_600m; no AlphaFold 3 weights (`af3am-af3` absent), no `--accept-model-terms`, every cf-af3 run with an explicit non-af3 `--model=`.
+
+**Verdict: changes-requested**, for finding 1 only. `f3f7037e` passes review. `e281ecfc` has the right diagnosis and is a real improvement, but it leaves one call of the same kind outside the lock, and `--multi` still dies there without any instrumentation.
+
+### Finding 1 (blocking): `hipFreeAsync` is refused during another thread's capture and is not under the lock
+
+`af3/src/common.cuh:65-75` (the new `__HIP__` block) and `af3/src/common.cuh:370` (`scratchFree`: `CK(cudaFreeAsync(p, STREAM))`).
+
+- **What HIP does.** A two-thread probe (thread A holds a `ThreadLocal` capture on `hipStreamPerThread`, thread B makes one call) gives the same answers under ROCm 10.2 and 10.1:
+
+Table: one HIP call on thread B while thread A captures, MI355X (gfx950), identical under ROCm 10.2.0 and 10.1.0.
+
+| call on thread B | B's result | A's capture | in e281ecfc |
+|---|---|---|---|
+| `hipMemcpy` (both directions), `hipMemset` | StreamCaptureImplicit | invalidated | locked by this commit |
+| `hipDeviceSynchronize` | StreamCaptureUnsupported | invalidated | locked before it |
+| **`hipFreeAsync`** (pool block or `hipMalloc` block) | **StreamCaptureUnsupported** | intact | **not locked** |
+| `hipMemcpy2D` | StreamCaptureImplicit | invalidated | not locked; only cf-ef2 calls it, which has no `--multi` |
+| `hipMallocAsync` | StreamCaptureUnsupported | intact | not called by the ports |
+| `hipMallocFromPoolAsync`, `hipMemPoolTrimTo`, `hipMalloc`, `hipFree`, `hipHostMalloc`/`hipHostFree`, `hipMemGetInfo`, `hipMemcpyAsync` (pageable host memory), `hipMemsetAsync`, stream create/destroy, event record/synchronize, launch + `hipStreamSynchronize`, graph instantiate/launch/destroy, `hipFuncGetAttributes` | success | intact | no lock needed |
+
+- **How it ends the process.** `scratchNamed` calls `lfDeviceSynchronize()` (takes and releases `CAPTURE_MU`), then `scratchFree`. A lane waiting for the lock can begin its capture between the two; the free then returns an error, `CK` exits, and every lane ends with `CUDA operation not permitted when stream is capturing at src/../../af3/src/common.cuh:370`. A preload shim measured 0 to 4 us between the two calls, and about 1,840 such frees in one 40-job run. The other `cudaFreeAsync` calls (`common.cuh` weight caches, the `FORGET_HOOKS`) have the same exposure.
+- **It happens unaided.** The gap is only microseconds, so it needs the thread to be descheduled there: rare on this 256-thread host, frequent on few cores.
+
+Table: `cf-af2 --multi` failures on the MI355X (gfx950). "gate arm" is `python3 af2/gate.py --only=multi`; "stress" is two lanes of 20 jobs each, every job longer than the last (`agent_space/stress.py`). "cores" is `taskset`. "head + fix" is e281ecfc plus the wrapper below. "-" is not run.
+
+| test | ROCm | cores | 18f399fc | e281ecfc | head + fix |
+|---|---|---|---:|---:|---:|
+| gate arm | 10.2 | all | 6 / 30 | 0 / 30 | - |
+| gate arm | 10.1 | all | 8 / 30 | 0 / 30 | - |
+| stress | 10.2 | all | 3 / 24 | 0 / 24 | 0 / 24 |
+| stress | 10.1 | all | 8 / 24 | 0 / 30 | - |
+| gate arm | 10.2 | 2 | - | 0 / 12 | 0 / 12 |
+| gate arm | 10.2 | 1 | 8 / 12 | **6 / 12** | 0 / 12 |
+| stress | 10.2 | 2 | - | **2 / 60** | 0 / 60 |
+| stress | 10.2 | 1 | 12 / 12 | **40 / 40** | 0 / 40 |
+
+  All 42 stress failures at the head name `common.cuh:370`, and so do the 7 failures of a further one-core gate-arm run that kept the lanes' logs (up to 8 tries on each of three cores). The 12 failures of 18f399fc on one core are the same line (359 there), so this hole predates the commit; it is in scope because the commit's purpose is to stop captures and other threads' calls from ending `--multi`, and the gate arm still fails with it.
+- **Fix, built and measured** (last column; scratch only, not pushed). In the same `__HIP__` block:
+
+```
+inline hipError_t lfFreeAsync(void* p, hipStream_t s) { std::lock_guard<std::recursive_mutex> l(CAPTURE_MU); return hipFreeAsync(p, s); }
+#undef cudaFreeAsync
+#define cudaFreeAsync lfFreeAsync
+```
+
+  The porter should also extend the block's comment (a free is refused, a copy or memset breaks the capture) and repeat the gate arm with `taskset -c <one core>`, which finds this in a few runs. It must be a new commit, not an amend. All three binaries include `common.cuh`, so it is again host code for every card.
+
+### 1. CUDA: PASS, no break
+
+`env PATH=/usr/local/cuda-12.8/bin:$PATH bash build.sh af2 af3 ef2 --archs="75 80 86 89 90 100 120"` at e281ecfc: rc 0, 99 s, `built ./cf-af2 ./cf-af3 ./cf-ef2`, no compile error; `cuobjdump --list-elf` lists sm_75, 80, 86, 89, 90a, 100 and 120 in each. The warnings are the ones recorded at 18f399fc.
+
+The CUDA path is unchanged by reading: the lock block is inside `#if defined(__HIP__)`; on NVIDIA `mfmatri::gfx950()` is the stub returning false, so `f16Tri` is false, the bf16 block keeps its condition, its removed native calls were stubs returning false, and in the f16 block `trAB` is false, which leaves both GEMM calls with their old arguments. The new `if (!inMfma)` guards all of `WITH_PAIR_T` (a `do { } while (0)`). I could not add a device-code identity proof: the number of functions is the same before and after in all three binaries, but nvcc's PTX and SASS text differs between two builds of the same commit too (control: 18f399fc built twice, 276 of 3,115 cf-af2 SASS functions differ).
+
+### 2. f3f7037e: sound, and it does what it says
+
+- **Precision and cards.** On gfx950 with a float32 pair, `triInBiasK` writes a and b in f16, the contraction is f16 x f16 into float32 through hipBLAS, and `triOutBiasK` reads float32. `f16Tri` is a run-time `gcnArchName` test for gfx950 only. gfx942 compiles the new kernels but never launches them, as before. With either trimul switch off, or a bf16 pair (`PAIR16`), the generic f16 streaming kernels of the other AMD cards run.
+- **Smallest sound fix.** Yes. It moves gfx950 onto the form the other AMD targets already use and adds a type parameter to two kernels; no new kernel body. The product buffer doubles (2 to 4 bytes an element), as on the other AMD cards; `roomFor(5 * plane * C * 2)` covers that exactly, with no spare.
+- **Oracle arms, MI355X, ROCm 10.2, e281ecfc:** default 15 of 16, the one miss being `data-test59` fast (block 0 3.09e-3, the ruled FP8 case); `--f32` 16 of 16 (rc 0); `--no-fp8` 16 of 16 (rc 0). All nine switches off: only `data-test59` (3.12e-3). Every fast figure equals the porter's table to the printed digit. The eight oracle `model.bin` md5s match the validator's table.
+- **Input noise: the miss rate is NOT zero on two of the named cases.** Rerun with the porter's hook (relative 1e-6 on the embedded pair, 64 runs a case, run 0 unperturbed) in my own builds of both commits. It reproduces the porter's table; the brief's "now zero" holds for `data-1brs-template-model5` but not for the two sequence-only 5CAJ cases.
+
+Table: af2 oracle fast arm over 64 input-noise runs, MI355X (gfx950), ROCm 10.2.0; atoms bound 2e-2 (`data-1brs` 5e-2).
+
+| case | 18f399fc over | atoms median / max | pair median | e281ecfc over | atoms median / max | pair median |
+|---|---:|---|---:|---:|---|---:|
+| data-1brs-template-model5 | 23 | 1.74e-2 / 4.56e-2 | 1.54e-3 | **0** | 4.67e-3 / 1.40e-2 | 5.11e-4 |
+| data-5caj-seq | 19 | 1.85e-2 / 2.91e-2 | 3.09e-3 | **1** | 1.09e-2 / 2.05e-2 | 1.23e-3 |
+| data-5caj-seq-model3 | 19 | 1.50e-2 / 4.78e-2 | 1.48e-3 | **6** | 9.24e-3 / 3.54e-2 | 7.32e-4 |
+| data-1brs | 0 | 1.31e-2 / 4.13e-2 | 3.27e-3 | 0 | 1.03e-2 / 2.17e-2 | 1.81e-3 |
+| data-1brs-template | 0 | 7.93e-4 / 2.88e-3 | 1.09e-3 | 0 | 3.45e-4 / 1.04e-3 | 4.93e-4 |
+| data-5caj-template | 0 | 7.31e-4 / 1.04e-3 | 6.75e-4 | 0 | 4.97e-4 / 7.61e-4 | 2.77e-4 |
+| data-6mrr | 0 | 2.40e-3 / 7.89e-3 | 5.11e-4 | 0 | 1.09e-3 / 5.56e-3 | 2.39e-4 |
+| data-test59 (atoms; block 0 is the ruled miss) | 0 | 1.73e-3 / 3.13e-3 | 8.68e-4 | 0 | 1.90e-3 / 2.83e-3 | 7.29e-4 |
+
+  The median pair error falls on all eight cases. The commit message states the 1 and 6 of 64 correctly. This does not block: the gate's own figures pass, and the remaining tail is on inputs the model does not determine (question 1).
+- **Wall time.** Nothing else on the card, 1-minute load falling from 10 to 3 on 256 threads, one warm-up then nine interleaved rounds:
+
+Table: cf-af2 on the MI355X (gfx950), ROCm 10.2.0, median of nine.
+
+| input | 18f399fc wall / fold | e281ecfc wall / fold | fold cost |
+|---|---|---|---:|
+| 6mrr | 2.67 s / 73 ms | 2.32 s / 77 ms | +5% |
+| 6mrr-x12-monomer | 3.83 s / 1132 ms | 3.55 s / 1192 ms | +5% |
+
+  The fold cost agrees with the porter's 4 and 6%. The lower wall time is real, not host noise as the porter's section 6 says: the slowest "after" run is faster than the fastest "before" run on both inputs. The commit message ("the rest of the process shorter") is the correct statement. I did not trace what start-up work went away.
+- **Device code.** `bash build.sh af2 af3 ef2 --archs="gfx950 gfx942 gfx90a gfx1100 gfx1201"` at 18f399fc and at e281ecfc (ROCm 10.2, paths of equal length), normalized ISA and exports per target: cf-af3 and cf-ef2 identical on all five; cf-af2 identical on gfx90a, gfx1100 and gfx1201; cf-af2 differs on gfx950 and gfx942 by exactly `triInBiasK<float, Plane>`, `triInBiasK<float, PlaneT>` and `triOutBiasK<float>`, replaced by their f16/float32 forms. This confirms the porter's table.
+
+### 3. e281ecfc: diagnosis right, lock sound, incomplete
+
+- **Diagnosis:** confirmed twice, by the probe table (copy and memset invalidate the other thread's capture under both ROCm versions) and by the rates above.
+- **Deadlock, read:** none found. The mutex is recursive, so a copy inside the capturing thread is fine. No other lock (`hostMu`, `SMEM_ATTR_MU`, `ringMu`, the hipBLAS handle lock, `AsyncTap::mu`, the profiler's) is held across a synchronous copy or memset, and no code inside a capture joins a thread that makes one (`waitUploads` runs outside captures).
+- **One GPU and several.** One process per rank: `multigpu.cuh:161` forks, so each rank has its own mutex, uncontended. `--gpus=2` was not run (one GPU pinned). cf-af3 and cf-ef2 have no `--multi`, so there the lock is an uncontended acquire per synchronous call.
+- **Other cards.** The rule is in the HIP host runtime, not the card, so the fault and the fix apply to every AMD card.
+
+### 4. Gates at e281ecfc, MI355X (gfx950), ROCm 10.2.0
+
+README build (`bash build.sh`, rc 0, 163 s): cf-af2 `5acd23ac`, cf-af3 `7990db7a`, cf-ef2 `1293caa5`.
+- **af2:** 12 of 12 folds, refusals, served, batch and multi ok; exit 1 on `data-test59` fast alone. `--f32` folds rc 0. Default against `--f32`: largest differences 5caj-seq-model3 -0.194 A and 1brs-multimer +0.103 A, both unfolded answers.
+- **af3** (`--only=boltz2,intellifold2,opendde,openbind0,defaults`, alone on the card): rc 0, 6 of 6 and the defaults rows; affinity -0.1749 / 0.3214.
+- **ef2:** rc 0, 8 of 8, served, batch and samples ok.
+- `dev/test_trunk.py` af2 (model_1_ptm), af3 (boltz2), ef2 (ef2-fast-600m): PASS with and without `--no-fp8`.
+- The af2 arms ran three at a time, and the ef2 gate ran beside stress runs, so their printed times mean nothing.
+- Not run: the ef2 oracle arm (no data here), the af3-model cases (weights rule), the gates built with ROCm 10.1 (only `multi` was run there), af3 and ef2 `--f32` arms.
+
+### 5. Commit messages
+
+Both pass: titles 62 and 60 characters, `[ROCm]` fits both, ASCII, "Authored with Claude." in prose, no trailer, Test Plan commands exist on `moat-port`. `python3 utils/jargon.py --port colabfold-cuda`: clean. Nothing new for the squash list, except that the follow-up of finding 1 could be squashed into `e281ecfc` at PR preparation.
+
+### 6. Lessons in the porter's section
+
+- "one oracle figure of a chaotic case is one draw": accurate; reproduced here from separate builds.
+- "the synchronous-copy capture fault recurs wherever one thread reads back while another captures": **incomplete, correct before promotion.** Locking "every synchronous copy and memset" is not enough. `hipFreeAsync` must be under the lock too, because it fails on the calling thread while the capture survives. "Measure with tens of repeats" is also not enough: 114 runs passed here with all cores available, and one core found the hole at once. Add: repeat the test under `taskset` on one core, and take the list of calls from a two-thread probe, not from the failures seen.
+
+### For the other cards' validators (at the head that carries the fix, ROCm 10.2)
+
+1. All cards: the full af2 gate, then `python3 af2/gate.py --only=multi` with the same `--tmp=` at least 30 times on all cores and 12 times under `taskset -c <one core>`; zero failures expected.
+2. All cards: the af3 and ef2 gates once. Their device code is unchanged by this delta, but their host code takes the lock.
+3. gfx942: one cf-af2 kernel trace showing that no `triInBiasK` or `triOutBiasK` launches (compiled there, never dispatched). gfx90a, gfx1100, gfx1201: cf-af2 device code is identical, so af2 folds should equal their 18f399fc bytes under the same ROCm.
+4. A host with two or more free GPUs: one `--gpus=2` cf-af3 fold, which nobody has run with the lock.
+
+### Questions for a person (reviewer's recommendations)
+
+1. **The tail of the two sequence-only 5CAJ oracle cases** (1 and 6 of 64 past 2e-2). I agree with the porter: give `data-5caj-seq` and `data-5caj-seq-model3` the 5e-2 atoms bound that `data-1brs` has, since the largest draw here is 3.54e-2 and the pair bound still guards the trunk. `af2/gate.py` is shared by hand with colabfold-metal, so this is a person's call.
+2. **Keep e281ecfc in this round?** Yes, with finding 1 fixed on top.
+3. **Order of work.** The gfx942 porter's two patches also wait for a porter. Finding 1 can go in the same round as its own commit, so one review and one revalidation cover all of it.
