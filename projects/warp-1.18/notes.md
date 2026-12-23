@@ -5238,3 +5238,45 @@ Built 2026-12-23 on windows-gfx1151 at jeff Daily's request (Phase 6), following
 - `dumpbin /dependents` (MSVC 14.44): warp.dll -> `amdhip64_7.dll`, `hiprtc0717.dll`, `KERNEL32.dll`; warp-clang.dll -> ntdll, ADVAPI32, ole32, SHELL32, KERNEL32.
 - Smoke test of that exact file: new venv `D:\Develop\release-assets\warp-1.18\wv` (Python 3.12.10), `pip install <wheel> --extra-index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple`; pip pulled rocm 10.2.0, rocm-sdk-core 10.2.0 (830 MB) and numpy 2.5.5. `agent_space/w118win/foreign.sh` empty before the GPU run (and the build had finished); cwd outside the tree, `ulimit -c 0`, private kernel cache (removed after). `importlib.metadata.version("warp-lang")` = `wp.__version__` = `wp.config.version` = `1.18.0+rocm10.2.amd0`. Banner "Warp 1.18.0+rocm10.2.amd0 initialized: ROCm 10.2, HIP runtime 7.17", `cuda:0` "AMD Radeon(TM) 8060S Graphics" (105 GiB, gfx1151, mempool enabled). Installed warp.dll sha256 = wheel member (`8d27ef1c...112a`). amdhip64_7.dll, amd_comgr.dll, hiprtc0717.dll and rocm_kpack.dll load from `wv\Lib\site-packages\_rocm_sdk_core\bin`, none from System32. saxpy kernel (4096 floats) on cuda:0, compiled in 872 ms: max abs diff 0.0, sum 16777216 = expected, **SMOKE PASS**. No stress loop, test suite or large-memory test run.
 - Cleanup: TEMP, pip cache, kernel caches, the extracted DLLs and bundles removed; wheel, SHA256SUMS, the smoke venv `wv`, scripts and logs kept. `D:\Develop\warp` (release clone at e52e8c16, build outputs untracked) kept. D: has 17 GB free afterwards.
+
+## Release wheel suite (linux-gfx942), 07d81655
+
+2026-12-23, requested by jeff Daily (away until 2027-01-04): the full suite from the Linux release wheel ("Release wheel (Linux), e52e8c16"), following warp-1.17's "Release wheel suite (linux-gfx1100), 3f1041ff" and its gfx942 counterpart. Fleet job `mi300-20261223-124610-warp118-relsuite-prompt`; `orient.sh` was used only to sync. No lock was taken, no platform state changed, there was no fork change (no warp clone in this job) and no GitHub write beyond this branch's push. One AMD Instinct MI300X (`gfx942:sramecc+:xnack-`, 192 GiB), amdgpu 6.16.13.
+
+**Result: pass, with one known intermittent.** The full suite ran 9459 tests: FAILED (failures=1, skipped=162). The failure is a #16355 pool-off copy, which passed alone 3 of 3. The debug-mode tile run ran 1020 tests, OK (skipped=17), identical per test to the e52e8c16 validation's one-GPU run.
+
+### Wheel and install
+- `sha256sum /var/lib/jenkins/fleet/shared/warp118-release/warp_lang-1.18.0+rocm10.2.amd0-py3-none-manylinux_2_28_x86_64.whl` printed `07d816555f03f6f09d14cf0ac3d3676ef3fef181567a0232fd00e668833d6590`, the expected value (44,644,207 bytes). The file was used in place, not copied or modified.
+- Fresh job-private venv `$FLEET_VENV/wheel-suite` (Python 3.11.18, `python3 -m venv`). Install: `pip install --extra-index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[libraries,device-gfx942]==10.2.0" numpy==1.26.4 usd-core pillow` (1.16's gfx942 extras), then `pip install --no-deps <wheel>`. `pip check` was clean. Versions: warp-lang 1.18.0+rocm10.2.amd0; rocm, rocm-sdk-core, rocm-sdk-libraries and rocm-sdk-device-gfx942 10.2.0; numpy 1.26.4; usd-core 26.11; Pillow 13.0.0. No devel package, torch, JAX, matplotlib, psutil, ml_dtypes or nlopt.
+- Installed `warp/bin` against the wheel members (`unzip -p <wheel> warp/bin/<f> | sha256sum`), equal on both sides: `warp.so` `8125efc8f60383f951b2336615ae75679b1b63b3b4341b4ff970f5800c572f59` (18,054,056 bytes, as recorded for the release wheel), `warp-clang.so` `e3a5bab5868a6b8186eb1114c6bc81d02fab76079312ebf69532c57963168089` (69,145,856), `warp.so.rocm` `4d83404a...74d8` (8 bytes).
+- With `python -I` from a cwd outside any checkout: `importlib.metadata.version("warp-lang")`, `warp.__version__` and `warp.config.version` all print `1.18.0+rocm10.2.amd0`, and `warp.__file__` is in the venv's site-packages. Banner: "Warp 1.18.0+rocm10.2.amd0 initialized: ROCm 10.2, HIP runtime 7.17", `"cuda:0" : "AMD Instinct MI300X HF" (192 GiB, gfx942:sramecc+:xnack-, mempool enabled)`. A 2^20-element array round trip on cuda:0 returned exact values.
+
+### Environment
+- The dispatcher pin `HIP_VISIBLE_DEVICES=2` was kept: PCI `38:00.0`, amd-smi GPU 2. `amd-smi process -g 2` showed no process before and after every run; 0 % GFX and 283 MB VRAM used before each suite.
+- Every run used `ulimit -c 0`, a fresh `WARP_CACHE_PATH` under `/tmp` (deleted afterwards), no `PYTHONPATH`, `python -I` and a `timeout -k 60` backstop that never fired. GPU runs went one at a time through `<job>/rwrun/run.sh` (not committed), the two suites also under `utils/timeit.sh warp-1.18 test`. Host load average was 1.1 at the start of the full run and 5.8 at its end.
+
+### Runs
+| run | result |
+|---|---|
+| `python -I -m warp.tests -s autodetect --maxjobs 16 --junit-report-xml full.xml` | **Ran 9459 tests in 470.5 s, FAILED (failures=1, skipped=162)**; junit: 9296 pass, 162 skip, 1 fail, 0 error; 13 `Warp CUDA error` lines |
+| `python -I suite.py -s autodetect --warp-debug -p "test_tile*.py" --maxjobs 8 --junit-report-xml tiledbg.xml` | **Ran 1020 tests in 340.7 s, OK (skipped=17)**, 0 `Warp CUDA error` lines |
+
+- `--maxjobs` 16 and 8 are the e52e8c16 validation's values on this host. `suite.py` is that validation's, unchanged: `python -m warp.tests` without `test_tile_struct_constructor_assign_stack_cpu`, whose upstream CPU-only debug assertion aborts its worker ("For validators", deferral `warp-cpu-blocks-debug-broadcast-assert`). So that one case has no debug-mode run here; it passes in the default-mode suite.
+- **Reference for the full suite.** The e52e8c16 validation ran no one-GPU full suite on this host (its full suite is two-GPU, 13767). The one-GPU count is from "Validation 2026-12-23 (linux-gfx942, validator), be309f82": 9459, failures=1, skipped=153. `be309f82..e52e8c16` changes only one test file.
+  - Against that one-GPU junit: the same 9459 ids. Eleven differ in status. Nine pass there and skip here because this venv lacks a package: 5 `TestBf16MlDtypes` (ml_dtypes), 3 `test_copy_large_stride_*` (psutil) and `example_cantilever_topology_optimization_cuda_0` (NLopt). That accounts for 153 -> 162. The other two are each run's own pool-off copy failure.
+  - Against the e52e8c16 two-GPU `full2.xml`: no id is new here, and all 4308 ids missing here are two-device variants (`cuda_1`, `Stream1`, `cuda1`). Besides the nine package skips, nine shared cases skip here because they need two devices, and the only other differences are intermittent failures on one side or the other.
+- Debug tiles against the validation's `tiledebug_g0.xml`: identical, 1020 ids, 1003 pass, 17 skip (12 MathDx, 4 over 64 KiB of shared memory, 1 NVRTC).
+- Error lines in the full run, the usual one-GPU set: 7 x 906, 3 x 719, 2 x `1: invalid argument`, 1 x `2: out of memory`. No segfault or core.
+- Time: the largest summed testcase times were TestFemExamples 422.2 s, TestCoreExamples 318.4 s, TestLarge 276.8 s and TestFemShape 242.9 s.
+
+### The failure (known intermittent)
+- `TestAsync.test_copy_i2f_h2d_SrcPoolOff_DstPoolOff_NoStream_NoGrad_NoGraph_AccessNone`: 125184 of 1000000 elements (12.5 %) wrong in a pool-off destination, reading 0 at the start of the array. This is the #16355 signature. It is a host-to-device copy; porting session 1 (`c2f_h2d`, 24.6 %) and warp-1.16 (`fi2fi_h2d`, 12.5 %) recorded that direction before, both in two-GPU suites. This is an `h2d` case in a one-GPU suite.
+- Alone, 3 runs (`python -I -m unittest -v warp.tests.cuda.test_async.TestAsync.<name>`): OK each time.
+- As extra evidence, all one-GPU `h2d` and `d2d` pool-off copies (`python -I -m unittest -k '*_h2d_*PoolOff*' -k '*_d2d_*PoolOff*' warp.tests.cuda.test_async`), 3 runs: Ran 1624, OK, 0 error lines, 25 s each.
+- The suite-load `can_access` case: `test_devices_can_access_self_cuda_1` does not exist with one GPU. Its `cuda_0` form passed in the suite and alone 3 of 3.
+- The other known intermittents passed in the suite: the 8 `*bit_range*` cases, `test_array_runtime_zero_step_*`, `test_texture_sample_rejects_32bit_int_*`, `test_cuda_shared_tile_oob_reports_tile_index_cuda_0` and `test_no_reuse_across_streams_cuda_0`.
+
+### Cleanup
+Every process exited on its own; nothing was killed. Logs, junit XMLs, `run.sh`, `suite.py` and `cmp.py` are in `<job>/rwrun/` (container-local). The venv was kept with the job.
+
+No question for jeff from this job.
