@@ -294,6 +294,19 @@
           "reason": "The cause is now known and a small reproducer exists; the old text said there was none and tied the hang to rocBLAS's routing."
         }
       ]
+    },
+    {
+      "id": "two-processes-one-w7800-faults",
+      "kind": "other",
+      "component": null,
+      "summary": "Two cf-ef2 or cf-af2 fold processes at once on one W7800 (gfx1100, amdgpu 7.1.9, ROCm 10.2.0) give illegal memory accesses, silently wrong output (7 of 62 folds) and wedge the card (GPU page fault, then MES stops responding and the driver resets every compute queue). One process at a time is clean; MI355X and MI250 are clean with two and four processes; non-port programs beside themselves are clean. Port defect or driver defect not separated. Next: cf-ef2 beside cf-ef2 on another gfx1100 card or older amdgpu driver, then the untested switches (ROCBLAS_USE_HIPBLASLT=0, --f32, graph replay off).",
+      "refs": [
+        "projects/colabfold-cuda/notes.md, Primary session 2026-12-23: two fold processes at once on one W7800"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-23T08:01:28Z",
+      "decided": null
     }
   ]
 }
