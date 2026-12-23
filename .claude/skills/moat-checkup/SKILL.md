@@ -20,6 +20,7 @@ would hand everything back anyway -- and the round trip costs more than doing it
 ## The checkup, in order
 
     gh issue list --repo AMD-Ecosystem/moat --label opt-out --state open   # anyone who asked us to stop
+    python3 utils/port_request.py list           # ports people asked for (section 9)
     MOAT_ALLOW_TRUNK=1 bash utils/orient.sh      # approved ports, fork releases, next work
     python3 utils/upstream.py --review           # finished ports with no review PR open
     python3 utils/upstream.py --attention        # who is waiting on us
@@ -89,6 +90,13 @@ the same repository, every commit of ours among theirs); a rewrite of the work n
 the work in a commit with no pull request (MMseqs2 #1174, synced from their own source
 repository), pass that commit's URL instead: it must be on the default branch of the same
 repository, and `--content-differs` is then always required.
+
+A port the maintainers asked for in pieces (gpu4pyscf: ten PRs tracked in an issue)
+has no single PR of ours to record. Once a person has compared the port branch with
+upstream and rules that the pieces carry it, `moatlib.py set-landed-split <name>
+<PR URL>... --by <who>` checks each PR is merged in the upstream repository, records
+them in `pr_split`, makes the latest one `pr_url` with `pr_state` merged, and sets
+`published_sha` to the head, so nothing is outstanding.
 
 ## The gate is the approval, and it covers exactly what was approved
 
@@ -357,8 +365,11 @@ shipped -- `published_sha`, which `--dry-run` reports as BACKFILL where missing 
 judged and scanned against. And the fork's default branch must be fast-forwarded
 past the merge before the review PR opens: the review diff is judged against it,
 and an unsynced mirror replays the already-merged round in front of the reviewer
-(the tool refuses and says so; a squash-merged PR cannot be synced past and needs a
-person). Opening the review PR archives the finished PR into `pr_history`
+(the tool refuses and says so). A squash-merged PR cannot be synced past: once a
+person rules that upstream's squash commit shipped what we published,
+`moatlib.py accept-squash <name> <squash-sha> --by <person>` checks that its tree is
+identical to `published_sha` and makes it the baseline; the port branch must then
+contain that commit (merge upstream into it as a round if it does not). Opening the review PR archives the finished PR into `pr_history`
 (`moatlib.py archive-pr` exists for recovery), and once the follow-up PR is open
 the branch is frozen again and maintainer requests go through the fix flow above.
 
@@ -467,17 +478,66 @@ the approver and the review PR. A delivered line is frozen like a maintained for
 (`pr-state` says `delivered`; the hook also refuses moving or deleting a tag),
 `misplaced` treats it as finished, and `--drift` watches upstream's release branch for
 patch releases, which arrive as `sync-branch` rounds through `--fix-review` and
-`--merge-fix` like any sync. The merge tags the new tip as a release (`v1.14.1+rocm.0`
-from upstream's newest absorbed version tag, or the next `+rocm.<rev>` when there is
+`--merge-fix` like any sync. The merge tags the new tip as a release (`v1.14.1-amd0`
+from upstream's newest absorbed version tag, or the next `-amd<rev>` when there is
 none) and records it; a sync review PR may not carry `## Upstream reply`, since there
-is no upstream PR to post it on.
+is no upstream PR to post it on. A line that follows an upstream TAG (`upstream_tag`,
+for upstreams that cut releases only as tags) never drifts: `--drift` prints `NEWTAG`
+when upstream tags a newer patch in the same series. Bring it to the person, who moves
+the line with `moatlib.py set-upstream-tag <name> <tag> --by <who>` (refused unless the
+new tag descends from the old); then `--drift --apply` fast-forwards the mirror and a
+`sync-branch` round absorbs it. A new minor release (v0.20.0 beside a v0.19 line) is a
+new release line, which is the person's call too.
+
+Release files. The review PR body names each release file (wheel, archive) in
+backticks on one line with its sha256, and approving the PR approves exactly those
+files. A person creates the draft GitHub release with its notes (the notes are not
+in the review PR); then, once `--finish-release` has recorded the release:
+
+    python3 utils/upstream.py --release-assets --name <p> --asset <file>...     # READY / ATTACHED / REFUSED
+    python3 utils/upstream.py --release-assets --apply --name <p> --asset <file>...         --via <ssh-target> --container <name>                                # upload from that host
+
+`--release-assets --apply` is pre-authorized on the same contract: it re-reads the
+review PR, refuses unless its title and body still hash to the recorded approval,
+attaches a file only when its sha256 equals the one the body names (hashed again on
+the upload host), refuses when the release already has a different file of that name,
+and reads every uploaded asset's digest back from GitHub. An `--asset
+remote:<path>` is a file already on the `--via` host (inside `--container`); a local
+file is streamed there first. Use `--via` from the Windows laptop: its uploads to
+GitHub's asset host stall above a few MB, while a fleet container uploads the same
+42 MB wheel in seconds. It never creates or publishes the release.
+
+A new ROCm minor never makes a new release (Jeff Daily's ruling, 2026-12-04); a tag
+changes only when the source does. For each delivered line, validate its released
+commit under the new ROCm on every required gate, recording each pass with
+`moatlib.py record-rocm-validation <p> <platform> --rocm <X.Y> --sha <released sha>
+--evidence "<notes section>"`. With every gate met, bring the person the new ROCm's
+files (names and sha256s); their approval is recorded with `moatlib.py
+approve-rocm-assets <p> --rocm <X.Y> --asset <file>=<sha256>... --by <who>`, which
+refuses while a gate lacks a pass under that ROCm. `--release-assets` then attaches
+those files to the existing release like the review PR's own. A release line must
+therefore keep the ROCm version out of its source and tag: the tag format is
+`v{version}-amd{rev}`, and the build stamps the `+rocm<X.Y>.amd<rev>` label and ROCm pin, so
+each ROCm's files have their own names. If the released commit needs a source fix for
+the new ROCm, that is a sync-style fix round and a real patch release
+(`v<version>-amd<rev+1>`), reviewed and approved as usual.
+
+Names (Jeff Daily's ruling, 2026-12-04). The tag names our port's source revision:
+`v{version}-amd{rev}` (`v1.16.1-amd0`, then `v1.16.1-amd1` for a fix release), read
+the same way as the port branch `release/1.16.1.amd0`. The GitHub release title is
+plain English with no revision: "Warp 1.16.1 for AMD GPUs", and ", update N" for a fix
+release. Only the wheel version names ROCm, and it always carries the port revision:
+`<version>+rocm<X.Y>.amd<rev>` (`1.16.1+rocm10.2.amd0`, then `1.16.1+rocm10.2.amd1`
+with tag `-amd1`), so every wheel maps to exactly one tag. The build stamps the ROCm
+part from the ROCm it used; the revision is a constant in the port's source that a fix
+release increases. pip orders `rocm10.2.amd0` < `rocm10.2.amd1` < `rocm10.3.amd0`.
 
 Rollout: release-line records are `schema_version` 4, which tooling from before this
 feature refuses to load. A host must `branch-sync --apply` and re-run `orient.sh` (which
 re-runs `protect-fork`, replacing v3 fork hooks that would let a push to a delivered
-branch through) before it touches a release line. Publishing
-the line's wheels as a GitHub release is a separate act that needs the person's
-approval of the exact content.
+branch through) before it touches a release line. Creating and publishing the GitHub
+release (its notes) are separate acts that need the person's approval of the exact
+content; attaching the approved files is `--release-assets` above.
 
 ## 4. Keeping the record straight
 
@@ -495,6 +555,13 @@ wrong for some repositories. It refuses a checkout that holds other modified fil
 and on a failed git step it stops and returns the checkout to the branch it started
 on. Without this, every
 upstream merge needs a hand-made PR and the table silently rots.
+
+`--apply --direct` skips the PR and commits the same verified corrections straight to
+the trunk (the pre-push gates still run). It is the maintainer's override while he is
+MOAT's only developer: the tool refuses it unless `gh` is authenticated as an account
+in `DIRECT_RECORD_SYNC` (`utils/upstream.py`), and always in a fleet job. Agents run on
+his token, so an agent uses it only when he asks in that session, after reading the
+drift lines against GitHub. Emptying that tuple restores the PR for everyone.
 
 A port branch that falls behind the trunk's tooling is synced by `orient.sh`, or on
 demand with `moatlib.py branch-sync --apply`. `branch-sync --all --apply` sweeps
@@ -630,6 +697,28 @@ review found wrong is not promoted; note why under the heading instead.
 `ORPHANED` rows are older: skill or tooling edits made on a port branch before branches
 were limited to their own folder, on a port that is now finished. Read each diff and land
 what is still true when the branch merges to `main`.
+
+## 9. Ports people asked for
+
+    python3 utils/port_request.py list
+    python3 utils/port_request.py check <owner/repo>
+
+Anyone can ask for a port through the issue form, which files an issue here with the
+`port-request` label; a port that finds it needs an unported dependency files the same
+kind of issue (`port_request.py file`). The form can only apply a label the repository
+has, so an issue titled `[port] <owner/repo>` without it is a request that `list`
+cannot see: label it (`gh issue edit <n> --repo AMD-Ecosystem/moat --add-label
+port-request`) and it joins the list.
+
+For each open request, `check` says whether MOAT already knows the repository -- adopted,
+dispositioned, or requested in another issue -- by name, by its old names and by
+repository id. A repository MOAT does not know is screened by the intake role
+(`.claude/agents/intake.md`), whose recommendation joins the intake queue (the
+`intake-queue` skill); the fork or the decline stays a person's call there. A request for
+a repository already adopted or dispositioned needs no screen: tell the person where it
+stands, and draft any reply on the issue for their approval like every other
+GitHub-visible post. A duplicate request names the issue it duplicates. Close a request
+only once the person has decided it (adopted or declined), with a reply they approved.
 
 ## Stop and ask
 

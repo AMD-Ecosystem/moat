@@ -670,6 +670,19 @@
     "reason": "cant-port",
     "repo_id": 1614410
   },
+  "finddefinition/ccimport": {
+    "by": "Jeff Daily",
+    "decided": "2026-11-23T18:52:51Z",
+    "disposition": "skip",
+    "full_name": "FindDefinition/ccimport",
+    "note": "Ruled 2026-11-23: decline as already supported, no fork. ccimport is a pure-Python build helper with no CUDA code (MIT AND Apache-2.0, full intake scan on port/ccimport 42585f3f); cumm and spconv install it from PyPI unchanged.",
+    "reason": "already-supported",
+    "recorded_as": {
+      "gh_host": "github.com",
+      "login": "jeffdaily"
+    },
+    "repo_id": 309310122
+  },
   "flamegpu/flamegpu2": {
     "by": "jeffdaily",
     "decided": "2026-11-19T05:27:44Z",
@@ -1521,6 +1534,19 @@
     "reason": "ported-elsewhere",
     "repo_id": 534105585
   },
+  "neroued/ninfer": {
+    "by": "jeffdaily",
+    "decided": "2026-12-22T22:43:08Z",
+    "disposition": "skip",
+    "full_name": "Neroued/ninfer",
+    "note": "Single-GPU LLM inference application hand-tuned in sm_120a PTX (NVFP4/MXFP8 block-scaled MMA, TMA, clusters) for RTX 5090/DGX Spark with no generic fallback; a port is a new AMD kernel backend, upstream CONTRIBUTING declines broader hardware scope, and community gfx1201 HIP forks exist (Copter64/ninfer-amd-r9700-copter64). Answers port request AMD-Ecosystem/moat#77.",
+    "reason": "not-a-target",
+    "recorded_as": {
+      "gh_host": "github.com",
+      "login": "jeffdaily"
+    },
+    "repo_id": 1281510950
+  },
   "nickkarpowicz/lightwaveexplorer": {
     "decided": "2026-06-05T07:21:52Z",
     "disposition": "skip",
@@ -1789,6 +1815,19 @@
     "reason": "not-a-target",
     "repo_id": 615397988
   },
+  "nvlabs/earth2grid": {
+    "by": "jeffdaily",
+    "decided": "2026-12-21T20:25:13Z",
+    "disposition": "skip",
+    "full_name": "NVlabs/earth2grid",
+    "note": "Unmodified upstream 8fdff5a builds through PyTorch's ROCm hipify and passes on linux-gfx942 and linux-gfx1100 (531 tests, 0 failed each; physicsnemo's earth2grid tests 89 and 120 passed): projects/earth2grid/notes.md, GPU check sections of 2026-12-21. Windows not checked. Known upstream defect, not a port item: padding backward wrong when pad > nside/2.",
+    "reason": "already-supported",
+    "recorded_as": {
+      "gh_host": "github.com",
+      "login": "jeffdaily"
+    },
+    "repo_id": 807154816
+  },
   "nvlabs/nvdiffrast": {
     "decided": "2026-08-07T00:29:52Z",
     "disposition": "skip",
@@ -2032,6 +2071,19 @@
     "note": "Tutorial/book code (PMPP 4th Ed learning materials)",
     "reason": "not-a-target"
   },
+  "pyg-team/pytorch_geometric": {
+    "by": "jeffdaily",
+    "decided": "2026-12-22T22:17:51Z",
+    "disposition": "skip",
+    "full_name": "pyg-team/pytorch_geometric",
+    "note": "Covered by the pyg-lib project: PyG is pure Python and its compiled ops live in pyg-lib, so pyg-lib's validation runs PyG's GPU test suite. Revisit PyG's ROCm install docs (they point to Looong01/pyg-rocm-build) once pyg-lib's ROCm support is merged upstream. Answers port request AMD-Ecosystem/moat#22.",
+    "reason": "other",
+    "recorded_as": {
+      "gh_host": "github.com",
+      "login": "jeffdaily"
+    },
+    "repo_id": 106024057
+  },
   "pytorch/ao": {
     "decided": "2026-05-29T23:57:04Z",
     "disposition": "skip",
@@ -2080,14 +2132,6 @@
     "note": "Upstream ROCm support validated on gfx90a (wave64) and gfx1100 (wave32). Analysis retained in history: `git show b40576d53399:projects/fused-ssim/plan.md` (notes.md, plan.md).",
     "reason": "already-supported",
     "repo_id": 840265857
-  },
-  "rapidsai/cucim": {
-    "decided": "2026-08-06T04:28:48Z",
-    "disposition": "skip",
-    "full_name": "rapidsai/cucim",
-    "note": "RAPIDS: the ROCm-DS team owns this domain",
-    "reason": "ported-elsewhere",
-    "repo_id": 356356336
   },
   "rapidsai/cudf": {
     "decided": "2026-08-06T04:28:48Z",
@@ -2684,11 +2728,15 @@
   },
   "xbillowy/diff-surfel-rasterizations": {
     "by": "jeffdaily",
-    "decided": "2026-11-12T16:21:11Z",
+    "decided": "2026-12-22T22:31:04Z",
     "disposition": "skip",
     "full_name": "xbillowy/diff-surfel-rasterizations",
-    "note": "Non-commercial licence; contributing needs written permission from the Inria/MPII GRAPHDECO copyright holders. The ported fork is the deliverable.",
-    "reason": "license-blocked",
+    "note": "Dependency of EnvGS (ported through EnvGS's fork, which builds from this fork's moat-port); one researcher's collection of 14 variants with no upstream PR activity, 3 of 14 ported. The Inria licence allows non-commercial contribution (consent is needed only for commercial use); contribute-only clearance recorded 2026-08-06. Replaces the 2026-11-12 license-blocked reason, which misread the licence.",
+    "reason": "not-a-target",
+    "recorded_as": {
+      "gh_host": "github.com",
+      "login": "jeffdaily"
+    },
     "repo_id": 826182513
   },
   "xgbj/sparse-mask-attention": {

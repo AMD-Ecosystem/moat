@@ -69,11 +69,12 @@ class Committed(unittest.TestCase):
 
     def test_every_reference_file_is_listed(self):
         """A reference file with entries that the generator does not know would never be
-        indexed; every Markdown file under references/ is either an entry file or one of
-        the hand-indexed recipes."""
+        indexed; every Markdown file under references/ is an entry file, the generated
+        index, or one of the hand-indexed recipes."""
         skill = gen_skill_index.TOOLS_ROOT.joinpath(*gen_skill_index.SKILL_REL.parts)
         on_disk = {p.name for p in (skill / "references").glob("*.md")}
-        known = set(gen_skill_index.TOC_FILES) | {"assess-existing-support.md", "naming.md",
+        known = set(gen_skill_index.TOC_FILES) | {gen_skill_index.INDEX_FILE,
+                                                 "assess-existing-support.md", "naming.md",
                                                  "upstream-sync.md"}
         self.assertEqual(on_disk, known)
 
