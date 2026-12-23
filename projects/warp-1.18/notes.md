@@ -184,7 +184,7 @@ Stage stays `porting`, lock released (`port-lock warp-1.18 --release`) so the ne
 - Phase 1 (sections A and B) on wave64.
 
 ## Lesson for cuda-to-rocm: check that a test reaches the code a wavefront-width fix touches
-For `validation.md` (or wherever the skill lists what a wave64 run must cover). A library can choose between two device implementations by size: here a tile sort uses a bitonic network up to 2048 elements and a radix sort above that. The radix sort's warp-group bookkeeping was wrong on 64-wide wavefronts after an upstream merge, and every sort through it returned wrong order on MI300X, yet the project's whole test suite passed, because none of its GPU tests sorted more than 1025 elements. Before relying on a suite as evidence for a wavefront-width change, find the size or option that selects each implementation and check that some GPU test crosses it; if none does, add one (here: 2049 elements at block sizes 32, 64 and 256), and show it failing without the fix.
+For `validation.md` (or wherever the skill lists what a wave64 run must cover). A library can choose between two device implementations by size: here a tile sort uses a bitonic network up to 2048 elements and a radix sort above that. The radix sort's warp-group bookkeeping was wrong on 64-wide wavefronts after an upstream merge, and every sort through it returned wrong order on MI300X, yet every existing test that uses the tile sort passed, because none of them sorted more than 1025 elements on the GPU. Before relying on a suite as evidence for a wavefront-width change, find the size or option that selects each implementation and check that some GPU test crosses it; if none does, add one (here: 2049 elements at block sizes 32, 64 and 256), and show it failing without the fix.
 
 ## Debug-mode tile radix sort on NVIDIA (2026-12-17, coordinator, one V100)
 
@@ -824,7 +824,7 @@ The sort experiment's codegen change (`warp/_src/codegen.py`, the `else` branch 
 ```
 
 ## Lesson for cuda-to-rocm: widening a parameter type for HIP can change which overload CUDA picks
-For `faults-wavefront.md`, beside the 64-bit lane-mask entries. A port changed the mask parameter of a generated struct overload from `int` to the project's lane-mask type, which is 64-bit on AMD GPUs and `unsigned int` on CUDA, so that it would not truncate a wave64 mask. The caller passes that mask type, and a generic `template <typename T> T f(T, int, mask_t)` competes with the non-template overload. With `int` the template was the exact match and won, on CUDA (an `unsigned int` argument) and on HIP (a 64-bit argument); after the change the non-template overload became the exact match on both backends and won instead. It handled fewer field types than the template (it copied a texture field from the calling lane rather than shuffling it), so reductions over such structs returned wrong values on both backends, and the CUDA build silently called different code from upstream. When a port edits the parameter type of an overload, list the other candidates for each call and check which one wins on each backend (a `-G` PTX or `-O0` code object shows the call), and prefer leaving upstream's signature alone when the overload is not meant to be selected on the port's backend.
+For `faults-wavefront.md`, beside the 64-bit lane-mask entries. A port changed the mask parameter of a generated struct overload from `int` to the project's lane-mask type, which is 64-bit on AMD GPUs and `unsigned int` on CUDA, so that it would not truncate a wave64 mask. The caller passes that mask type, and a generic `template <typename T> T f(T, int, mask_t)` competes with the non-template overload. With `int` the template was the exact match and won, on CUDA (an `unsigned int` argument) and on HIP (a 64-bit argument); after the change the non-template overload became the exact match on both backends and won instead. It handled fewer field types than the template (it copied a texture field from the calling lane rather than shuffling it), so reductions over such structs returned wrong values on an AMD GPU (measured on MI300X). On CUDA the generated PTX showed the same per-field overload selected in place of the one upstream calls, so the same loss is expected there, but that build was not run on an NVIDIA GPU. When a port edits the parameter type of an overload, list the other candidates for each call and check which one wins on each backend (a `-G` PTX or `-O0` code object shows the call), and prefer leaving upstream's signature alone when the overload is not meant to be selected on the port's backend.
 ## Captured in-place bsr_axpy on NVIDIA (2026-12-17, coordinator, one V100)
 
 Porting session 2's B.3 finding (deferral `warp-bsr-axpy-inplace-graph-relaunch`), checked on upstream's own `+cu12` wheels from NVIDIA's GitHub releases, Tesla V100-SXM2-32GB, driver 575.57.08, one short `srun` (script below). A graph captures one `bsr_axpy(A, B)` that adds blocks to B, and is launched three times; each launch is compared with the same number of eager calls.
@@ -3534,3 +3534,146 @@ Not run here: the full suite in one run (the validators' job), the C++ examples,
 
 ### For the porter round
 Finding 1 is a shared-code commit (no `[ROCm]` prefix is needed if it follows `67342f9f`'s form; the limit itself is HIP's, so a `[ROCm]` title also fits). It needs a gfx950 host for the proof and the nvcc check. Finding 2 is a one-line docstring commit. Findings 3 and 4 are edits in this file. The gate validations are owed at the new head in any case, so nothing here adds a run to them. No question for jeff.
+
+## Porting session 10 (2026-12-23, linux-gfx950 MI355X, porter): the four review findings
+
+Requested by jeff Daily (away until 2027-01-04). Fleet job `mi355-20261223-044308-warp118-porter10-prompt`, one MI355X, dispatcher pin `HIP_VISIBLE_DEVICES=0` kept. Lock taken with `set-state warp-1.18 linux-gfx950 porting`. Answers "Review 2026-12-23 (linux-gfx942, reviewer)".
+
+**Result: all four findings addressed; fork `be309f82c72ee5ee18ff7337397c6ff4f03783bc`, pushed to `release/1.18.0.amd0`, `advance-head` done, stage `ported` for re-review.** No question for jeff.
+
+| finding | answer |
+|---|---|
+| 1, copy-back grid limit | `03b2533f` "[ROCm] Fix segmented sort copy-back above 67 million segments" (`warp/native/sort.cu` +3/-3) |
+| 2, D401 docstring | `be309f82` "Make a texture test docstring imperative" (`warp/tests/cuda/test_texture.py` +1/-1); `ruff` 0.16.5 `check` and `format --check` clean on the file |
+| 3, overload lesson | reworded above: wrong values measured on AMD only, CUDA known from the PTX |
+| 4, wavefront-width lesson | reworded above: every existing test that uses the tile sort passed |
+
+### Environment
+- Job venv (Python 3.11.18) already carried ROCm 10.2.0; added `usd-core==26.11`, `ruff==0.16.5`, `clang-format==22.1.5` (leaves `sort.cu` unchanged); numpy stays 1.26.4. `git-lfs` was missing from the container and was installed with apt.
+- Two trees, both built with session 7's command and `-j 64`, "Warp build succeeded": the fork clone with the fix, and `agent_space/base` at `078091a5`.
+- Every GPU run under `ulimit -c 0`, `timeout -k 30` and a fresh `WARP_CACHE_PATH`.
+
+### 1. The change
+The launch goes through `WP_LAUNCH_GRID` and the kernel reads `WP_GRID_THREAD_INDEX`, as the review proposed. One addition to the proposal: `segment` is `int64_t` instead of `int`. `WP_LAUNCH_GRID` rounds up to whole rows of the y dimension, so the launch has threads past the last segment, and their segment index can pass `INT_MAX`: by arithmetic, at 2^31 - 1 segments the last thread's index is 2,214,592,379, which as an `int` is negative and would pass the `segment >= num_segments` test. At 100 million segments (last index 134,217,719) and at 2.08 billion (2,080,374,659) it still fits. That case was computed, not run (about 43 GB of arrays plus scratch).
+
+### 2. Proof on gfx950, through `wp.utils.segmented_sort_pairs`
+`agent_space/probes/segsort_many.py` (below): pseudo-random keys, two elements per segment, every key and value checked on the device.
+
+| segments | int, `078091a5`: wrong elements | int, fixed | float, fixed (even passes, no copy) |
+|---|---|---|---|
+| 1,048,576 | 0 of 2,097,152 | 0 | 0 |
+| 67,108,860 | 0 of 134,217,720 | 0 | 0 |
+| 67,108,861 | 82,951,126 of 134,217,722 | 0 | 0 |
+| 67,109,864 | 82,952,362 of 134,219,728 | 0 | 0 |
+| 100,000,000 | 123,606,800 of 200,000,000 | 0 | 0 |
+
+At `078091a5` each wrong row also prints `Warp CUDA error 9: invalid configuration argument (in function segmented_sort_copy_back, warp/native/sort.cu:714)`; the fixed build prints none. The shorter script in the commit message (`segsort_limit.py`, reversed pairs) gives 0, 134,217,722 and 200,000,000 wrong at 67,108,860, 67,108,861 and 100,000,000 segments before, and 0 for all three after.
+
+Tests with the fixed build, one GPU, the four files and the gaps probe at the same time:
+
+| run | result |
+|---|---|
+| the three invalid-range tests named in `67342f9f`, `cuda_0` | Ran 3, OK |
+| `-p test_utils.py` | Ran 115, OK (skipped=3) |
+| `-p "test_apic*.py"` | Ran 182, OK (skipped=7) |
+| `-p test_tile_sort.py` | Ran 10, OK |
+| `-p "test_texture*.py"` | Ran 175, OK (skipped=9) |
+| session 7's `segsort_gaps.py cuda:0` | 20 of 20 |
+
+Cost, session 7's `segsort_bench.py` cut to int keys, 1 and 16 million elements, 10,000 and n/16 segments, two interleaved runs per build, minimum of the two medians: fixed/`078091a5` is 0.99 to 1.03 over the 12 rows (largest: 1 million elements in 10,000 segments with gaps, 0.0483 to 0.0498 ms).
+
+Not run: the full default suite (the gate validations are owed at this head in any case), and any second GPU.
+
+### 3. CUDA compile check (mi355), `078091a5` -> `be309f82`
+Method of warp-1.17's "CUDA compile check (mi355), 17dcc9e6" and this file's "CUDA compile check (mi355), 67342f9f". nvcc 12.8.93 (`/usr/local/cuda`), no NVIDIA GPU. It ran before the commits, on the working tree; `git diff` between that tree and `be309f82` is empty.
+
+**Verdict: no CUDA break and no new warning.**
+- `python build_lib.py --cuda-path /usr/local/cuda --no-use-libmathdx -j 32` -> "Warp build succeeded", exit 0, 42 s. `warp.so` 264,390,128 bytes, `warp-clang.so` 69,063,608 bytes. Diagnostics: the 13 pre-_75 deprecation warnings and the 2 missing-driver lines, as at `67342f9f`.
+- `cuda_pp.sh` at both revisions: all 14 `.cu` files preprocess (28 units) and 13 objects compile. `pp_cmp.sh`: **26 IDENTICAL**, 2 DIFF (`sort.cpp1.i`, `sort.cpp4.i`). `ndiff.sh` on those two shows the same two changed lines in each and nothing else: the `thread` line (now `int64_t((size_t(blockIdx.x) * size_t(blockDim.x) + size_t(threadIdx.x)))`) and the `segment` line (`int64_t`). The launch is unchanged text, since `WP_LAUNCH_GRID` expands to `num_blocks`.
+- Object sizes: `sort.o` 5,644,560 -> 5,644,816 bytes. Seven other objects are 32 bytes smaller although their units are identical; the two output directories have names of different length, which is the likely cause (not checked further).
+- `sort_cc.sh`, `sort.cu` alone for sm_70 and sm_90: release, strict and `-G` diagnostics identical at both revisions; both kernel instantiations 32 registers, `STACK:0 SHARED:0 LOCAL:0`, on both targets before and after.
+- Not done: `cuobjdump -sass` (no `nvdisasm`), and no NVIDIA GPU run.
+
+### Gates and what is next
+`jargon.py --port warp-1.18` clean; `audit-commits` names neither new commit; integrity clean (`git status --porcelain` empty). `feature:segment-offset-validation` stays `owed` for the V100 run only. Next: re-review of `078091a5..be309f82`, then the gate validations. For the reviewer: `da0e84b2`'s message keeps the "both backends" claim of finding 3, already on the review's squash list.
+
+### Script
+`agent_space/probes/segsort_many.py`:
+```python
+# wp.utils.segmented_sort_pairs with many two-element segments: every element is checked on the device against the
+# sorted pair computed from the input. Usage: segsort_many.py <device> <int|float> <segments...>
+import sys
+
+import warp as wp
+
+
+@wp.func
+def key_at(i: int):
+    return wp.int32((wp.uint32(i) * wp.uint32(2654435761)) >> wp.uint32(1)) - 1073741824
+
+
+@wp.kernel
+def fill(keys: wp.array[wp.int32], values: wp.array[wp.int32]):
+    i = wp.tid()
+    keys[i] = key_at(i)
+    values[i] = i
+
+
+@wp.kernel
+def fill_float(keys: wp.array[wp.float32], values: wp.array[wp.int32]):
+    i = wp.tid()
+    keys[i] = wp.float32(key_at(i))
+    values[i] = i
+
+
+@wp.kernel
+def offsets_kernel(offsets: wp.array[wp.int32]):
+    offsets[wp.tid()] = 2 * wp.tid()
+
+
+
+
+@wp.kernel
+def check(keys: wp.array[wp.int32], values: wp.array[wp.int32], wrong: wp.array[wp.int32]):
+    i = wp.tid()
+    a = (i // 2) * 2
+    b = a + 1
+    src = a
+    if (key_at(b) < key_at(a)) == (i == a):
+        src = b
+    if keys[i] != key_at(src) or values[i] != src:
+        wp.atomic_add(wrong, 0, 1)
+
+
+@wp.kernel
+def check_float(keys: wp.array[wp.float32], values: wp.array[wp.int32], wrong: wp.array[wp.int32]):
+    i = wp.tid()
+    a = (i // 2) * 2
+    b = a + 1
+    src = a
+    if (wp.float32(key_at(b)) < wp.float32(key_at(a))) == (i == a):
+        src = b
+    if keys[i] != wp.float32(key_at(src)) or values[i] != src:
+        wp.atomic_add(wrong, 0, 1)
+
+
+device, kind = sys.argv[1], sys.argv[2]
+dtype = wp.int32 if kind == "int" else wp.float32
+bad = 0
+with wp.ScopedDevice(device):
+    for segments in map(int, sys.argv[3:]):
+        n = 2 * segments
+        keys = wp.empty(2 * n, dtype=dtype)
+        values = wp.empty(2 * n, dtype=wp.int32)
+        offsets = wp.empty(segments + 1, dtype=wp.int32)
+        wp.launch(fill if kind == "int" else fill_float, n, [keys, values])
+        wp.launch(offsets_kernel, segments + 1, [offsets])
+        wp.utils.segmented_sort_pairs(keys, values, n, offsets)
+        wrong = wp.zeros(1, dtype=wp.int32)
+        wp.launch(check if kind == "int" else check_float, n, [keys, values, wrong])
+        w = int(wrong.numpy()[0])
+        bad += w != 0
+        print(f"{device} {kind} segments={segments} wrong={w} of {n}", flush=True)
+        del keys, values, offsets, wrong
+sys.exit(1 if bad else 0)
+```
