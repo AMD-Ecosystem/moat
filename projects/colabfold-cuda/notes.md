@@ -8276,3 +8276,139 @@ Table: linux-gfx942 (MI300X), 3fb10e59, ROCm 10.2.0.
 - Not run: the af3-model cases and the af3 gate's served-seeds row (weights rule), the ef2 oracle arm (no data on this host), `--gpus=2`, kernel traces and timing.
 
 No question for a person from this run.
+
+## Validation 2026-12-23 (linux-gfx1201, Radeon RX 9070 XT 16 GB, wave32, validator; 3fb10e59, full run; TheRock ROCm 10.2.0 wheels, hipcc HIP 7.17.26434 / AMD clang 24 `bdc35841`): FAILED on one case, ef2 `6mrr` against the A100 file (this card has no ef2 file); af2 and af3 pass
+
+Validator (Claude Opus 5.6), fleet job, `HIP_VISIBLE_DEVICES=1`, which is c3:00.0 (amd-smi's GPU 0). **Every number in this section is from that card, a Radeon RX 9070 XT (linux-gfx1201), built and run with ROCm 10.2.0**; no ROCm 10.1 run was made. The 10.2.0 wheels (`rocm[libraries,devel]`, `rocm-sdk-device-gfx1201`, whl-next index) were installed into the job venv, and `ldd` resolves every ROCm library to that tree. Scope: `moat-port` @ `3fb10e597c4b414ab7f9769ea288f7397ae75fbc` (head_sha = reviewed_sha), `cpp` @ `e81cee2d`, fresh recursive clone.
+
+One GPU process tree at a time, `ulimit -c 0`; gates and arms under `timeout -s TERM -k 900`. No process hung and I stopped none. Weights, fetched fresh because the container was new: the AF2 five, boltz2, intellifold2, opendde (v1), openbind0, ef2-fast-600m with esmc_600m, ccd. No AlphaFold 3 weights (`af3am-af3` absent after the gates), no `--accept-model-terms`, an explicit non-af3 model on every cf-af3 run. No baseline file written, no fork commit.
+
+**Verdict: validation-failed at 3fb10e59.** The only gate miss is ef2 `6mrr`, RMSD 1.751 A against 1.683 A (0.068 A off, tolerance 0.05 A). The review said nothing in this delta addresses it, and it reads as it did at e281ecfc. The af3 affinity case, which missed at e281ecfc, now passes, but by 0.0009 of binder probability.
+
+### 1. Build
+
+```
+export PATH=<venv>/lib/python3.11/site-packages/_rocm_sdk_devel/bin:<venv>/bin:$PATH
+bash build.sh
+```
+rc 0, "built ./cf-af3 ./cf-af2 ./cf-ef2" for gfx1201, 0 `error:` lines, 548 `warning:` lines. md5 cf-af2 `43a74c62`, cf-af3 `17b6799b`, cf-ef2 `66622ac0`.
+
+### 2. Gates
+
+```
+python3 arm.py <src> af3 "" --only=boltz2,intellifold2,opendde,openbind0,defaults --tmp=<dir>
+python3 arm.py <src> af2 "" --tmp=<dir>
+python3 arm.py <src> ef2 "" --tmp=<dir>
+python3 af3_filtered.py <src> <af3 dir> boltz2,intellifold2,opendde,openbind0
+python3 arm.py <src> af3 --f32 --only=boltz2,intellifold2,opendde,openbind0 --tmp=<dir>
+python3 arm.py <src> <af2|ef2> --f32 --only=folds --tmp=<dir>
+python3 arm.py <src> af2 --no-fp8 --only=folds --tmp=<dir>
+python3 dev/test_trunk.py af2 --model=model_1_ptm      # and af3 --model=boltz2, ef2 --model=ef2-fast-600m
+```
+`arm.py` (`agent_space`, uncommitted) runs the port's gate unchanged, keeps the output of each direct `./cf-*` call, and appends the given flags.
+
+Table: gates on linux-gfx1201 (Radeon RX 9070 XT), 3fb10e59, ROCm 10.2.0.
+
+| gate | baseline file | exit | result |
+|---|---|---:|---|
+| af3, card idle | A100 (no file for this card) | 0 | 6 of 6, `--defaults rows` ok |
+| af3 served and batch, the same models | cold folds | 0 | every fold rms 0.0000 A, affinity identical |
+| af3 `--f32` | A100 | 0 | 6 of 6 |
+| af2, all arms with data | this card's | 0 | 12 of 12 folds, 2 of 2 refusals; served, batch and multi ok, all rms 0.0000 A |
+| af2 folds `--f32` | this card's | 0 | 12 of 12 |
+| af2 folds `--no-fp8` | this card's | 0 | 12 of 12; 10 PDBs byte-identical to the default's, the two `5caj-msa*` differ |
+| **ef2** | A100 (no file for this card) | **1** | 7 of 8 folds, **`6mrr` MOVED**; served, batch, samples ok, all rms 0.0000 A |
+| ef2 folds `--f32` | A100 | 1 | 7 of 8, `6mrr` MOVED |
+| `test_trunk.py` af2, af3, ef2 | - | 0 | PASS, three arms each |
+
+**The af2 oracle arm did not run** on any path: this host has no `af2/data-*` (nor `ef2/data-*`), and the container is new. The gate skips it silently, so the af2 exit 0 does not cover it, and the `data-test59` exception was not exercised.
+
+Table: af3 folds on linux-gfx1201 (Radeon RX 9070 XT), 3fb10e59, ROCm 10.2.0 (CA RMSD A / pLDDT / pTM).
+
+| case | default | `--f32` | A100 baseline |
+|---|---|---|---|
+| boltz2-6mrr | 0.581 / 96.48 / 0.8115 | 0.581 / 96.48 / 0.8113 | 0.578 / 96.49 / 0.8093 |
+| intellifold2-6mrr | 1.612 / 85.19 / 0.7007 | 1.615 / 85.19 / 0.7007 | 1.581 / 85.41 / 0.7018 |
+| openbind0-6mrr | 1.701 / 83.73 / 0.7946 | 1.700 / 83.72 / 0.7945 | 1.718 / 83.61 / 0.7926 |
+| opendde-6mrr | 0.821 / 89.58 / 0.8737 | 0.821 / 89.57 / 0.8736 | 0.823 / 89.58 / 0.8727 |
+| boltz2-5caj-template | 0.267 / 97.76 / 0.9757 | 0.267 / 97.75 / 0.9759 | 0.267 / 97.76 / 0.9757 |
+| boltz2-5caj-atp-affinity | 1.764 / 95.62 / 0.9624 | 1.780 / 95.53 / 0.9635 | 1.746 / 95.61 / 0.9620 |
+
+Table: af2 folds on linux-gfx1201 (Radeon RX 9070 XT), 3fb10e59, ROCm 10.2.0 (CA RMSD A / pLDDT / pTM).
+
+| case | default | `--f32` | this card's baseline |
+|---|---|---|---|
+| 6mrr | 1.884 / 85.35 / 0.6085 | 1.883 / 85.35 / 0.6084 | 1.884 / 85.44 / 0.6084 |
+| 5caj-seq | 21.820 / 32.00 / 0.2133 | 21.882 / 31.95 / 0.2132 | 21.83 / 31.98 / 0.2131 |
+| 5caj-template | 0.206 / 97.47 / 0.9274 | 0.206 / 97.47 / 0.9274 | 0.209 / 97.46 / 0.9273 |
+| 1brs-multimer | 17.248 / 38.33 / 0.1804 | 17.175 / 38.36 / 0.1812 | 17.193 / 38.30 / 0.1796 |
+| 1brs-multimer-template | 0.284 / 94.91 / 0.8923 | 0.286 / 94.92 / 0.8924 | 0.323 / 94.66 / 0.8912 |
+| 6mrr-x12-monomer | 0.902 / 81.30 / 0.2354 | 0.902 / 81.34 / 0.2346 | 0.951 / 81.28 / 0.2365 |
+| 5caj-msa | 1.809 / 96.01 / 0.9135 | 1.809 / 96.01 / 0.9136 | 1.813 / 96.02 / 0.9135 |
+| 5caj-msa-defaults | 1.794 / 96.08 / 0.9145 | 1.794 / 96.08 / 0.9145 | 1.795 / 96.08 / 0.9145 |
+| 5caj-template-model2 | 0.226 / 97.75 / 0.9327 | 0.226 / 97.75 / 0.9327 | 0.228 / 97.74 / 0.9325 |
+| 5caj-seq-model3 | 22.986 / 31.30 / 0.2150 | 23.136 / 31.18 / 0.2149 | 22.95 / 31.36 / 0.2150 |
+| 1brs-multimer-template-model5 | 0.245 / 95.75 / 0.9106 | 0.245 / 95.75 / 0.9106 | 0.245 / 95.74 / 0.9106 |
+| 5caj-two-slots | 0.205 / 97.48 / 0.9276 | 0.205 / 97.48 / 0.9275 | 0.208 / 97.47 / 0.9274 |
+
+The default column equals this card's e281ecfc record digit for digit. `6mrr-x12-monomer` passes its row by 0.001 A (0.049 of 0.05).
+
+Table: ef2 folds on linux-gfx1201 (Radeon RX 9070 XT), 3fb10e59, ROCm 10.2.0 (CA RMSD A / pLDDT / pTM, bond rms where scored).
+
+| case | default | `--f32` | A100 baseline |
+|---|---|---|---|
+| **6mrr** | **1.751** / 77.76 / 0.7321 MOVED | 1.748 / 77.74 / 0.7317 MOVED | 1.683 / 77.76 / 0.7333 |
+| 1qys | 0.998 / 85.07 / 0.9008 | 0.998 / 85.07 / 0.9009 | 0.998 / 85.19 / 0.9020 |
+| 5caj | 1.776 / 91.67 / 0.9456 | 1.773 / 91.67 / 0.9456 | 1.782 / 91.73 / 0.9460 |
+| 1brs-complex | 0.538 / 94.46 / 0.9661 | 0.538 / 94.46 / 0.9660 | 0.536 / 94.50 / 0.9662 |
+| 6mrr-gol-sep3 | 1.569 / 77.70 / 0.7418, ligand 0.041 | 1.568 / 77.73 / 0.7422, 0.041 | 1.570 / 77.63 / 0.7412, 0.041 |
+| dna-duplex | - / 57.31 / 0.1599, nucleic 0.035 | - / 57.30 / 0.1599, 0.035 | - / 57.30 / 0.1602, 0.035 |
+| rna-hairpin | - / 61.30 / 0.0626, nucleic 0.036 | - / 61.30 / 0.0625, 0.036 | - / 61.31 / 0.0626, 0.036 |
+| kras-sotorasib | - / 86.97 / 0.9350, ligand 0.017, covalent 1.730 | - / 86.97 / 0.9351, 0.017, 1.730 | - / 87.00 / 0.9352, 0.017, 1.73 |
+
+`6mrr` is 0.003 A from this card's own `--f32` fold, and that fold misses the A100 number too. The gfx90a, gfx942, gfx950 and gfx1100 cards read about the same and each have a per-card ef2 file; this card has none.
+
+### 3. The affinity case
+
+Table: `boltz2-5caj-atp-affinity` on linux-gfx1201 (Radeon RX 9070 XT), 3fb10e59, ROCm 10.2.0, one fresh process per run on an idle card (tolerance 0.05 log10 IC50, 0.01 binder, around -0.1421 / 0.3305).
+
+| arm | runs | tokens | log10 IC50 (margin left) | binder (margin left) | CA RMSD | PDB md5 | gate |
+|---|---:|---|---|---|---:|---|---|
+| **default** | 4 | **affinity: 227 of 292 tokens** | -0.1749 (0.0172) | 0.3214 (**0.0009**) | 1.764 | `61213059`, all four | ok |
+| `--f32` | 1 | affinity: 223 of 292 tokens | -0.1421 (0.0500) | 0.3305 (0.0100) | 1.780 | `128f73aa` | ok |
+| `ROCBLAS_USE_HIPBLASLT=0` | 1 | affinity: 228 of 292 tokens | -0.1242 (0.0321) | 0.2975 (0.0230 past) | 1.738 | `9003ed97` | **MOVED** |
+
+- The case did not miss, so the last two rows were not owed; they are the gfx942 porter's experiment 2 and its control.
+- The GEMM routing moves the crop on this card too, and turning hipBLASLt off makes the case fail. It also took 49.6 s against 7.4 s. So the gfx942 pin should not be extended to this card.
+- Three token counts from one card (223, 227, 228) fit the porter's reading that the case tests a near-tie. The noise distribution (experiment 4) that would show it was not run.
+
+### 4. Repeats
+
+Table: linux-gfx1201 (Radeon RX 9070 XT), 3fb10e59, ROCm 10.2.0.
+
+| test | failed / runs |
+|---|---:|
+| `af2/gate.py --only=multi`, all cores | 0 / 12 |
+| `af2/gate.py --only=multi`, `taskset` to one core | 0 / 24 |
+| cf-af3 fresh short starts, one at a time (openbind0, 6MRR, `--steps=1 --recycles=0`, 60 s limit) | 0 hung, 0 failed / 200 |
+
+The starts took 1.32 s median and 1.42 s at most, with one output hash (`2bbc8154`) for all 200. No stack was needed.
+
+### 5. Host: one kernel oops during the job, cause unknown
+
+`/proc/sys/kernel/tainted` read 12288 when the job started and 12928 at 04:23 UTC, which adds the oops (`D`) and warning (`W`) bits; `/sys/kernel/oops_count` and `warn_count` both read 1. The kernel log is not readable from the container, so what oopsed and when is not known. The state that broke this card on 2026-12-21 also showed as amdgpu oopses.
+
+Nothing in the runs shows an effect: every gate and arm ended with the exit code its results explain, all repeats passed, and the four affinity runs are identical. Start-up checks (small HIP program) passed 50 of 50 before the gates and 100 of 100 after, plus `rocminfo` 20 of 20. c3:00.0 has 15608 MiB free, the same as at the start, and no process. **For a person: read the host's kernel log for 2026-12-23 03:57 to 04:23 UTC before the next job on this host.**
+
+### 6. Closing checks
+
+- CUDA no-regression compile: recorded at this head by the review above (nvcc 12.8.93); not repeated, no nvcc here.
+- `python3 utils/jargon.py --port colabfold-cuda`: clean. README documents the ROCm build.
+- Integrity: `git status --porcelain` empty in the clone and in `cpp`, HEAD `3fb10e59`.
+- Not run: the af2 and ef2 oracle arms (no data here), the af3-model cases and served-seeds row (weights rule), `--gpus=2`, long-sequence timings, the affinity noise distribution. No lock was taken.
+
+### Questions for a person (linux-gfx1201 validator)
+
+1. **Add `ef2/gate-baseline.radeon-rx-9070-xt.json`?** Recommendation: yes, a porter's commit written on this card under ROCm 10.2, under the per-card rule that gave the other four cards theirs. It is the only thing between this card and a pass of the gates that ran. The default agrees with `--f32` within 0.003 A, so it would not hide a kernel error.
+2. **The affinity gate case.** This card passes by 0.0009 of binder probability, so any change to its rounding can flip it. Recommendation: the gfx942 porter's, a fixed first-fold structure for the affinity pass. That is upstream's gate, so it is your call.
+3. **The af2 oracle data for this host.** Recommendation: copy the regenerated set from the MI300X host before the next validation here, so that the oracle arms run on this card.
