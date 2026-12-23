@@ -2044,3 +2044,5 @@ Round 13's verification (26/26 same-seed ids, 14/14 `select_features` GPU ids, t
 - 5e8b7046 and ddec40a3 Test Plans run `python first_fit_probe.py`, which exists in no repository; inline it or point at the pytest ids.
 - 5e8b7046 body: add that Windows CPU `randomized_search` sampling also changes (to Linux's sequence).
 - The three 20501163 message items from round 11.
+
+Evidence for the lesson's "ROCm 7.14 was not affected" (review round 13 asked for it), 2026-12-22: `MSYS2_ARG_CONV_EXCL="*" D:/Develop/TheRock/.venv/Lib/site-packages/_rocm_sdk_core/lib/llvm/bin/clang-cl.exe -### -x hip --offload-arch=gfx1151 /O2 -nogpulib -c t.hip` (TheRock ROCm 7.14, clang 23) puts `-O3` on the `amdgcn-amd-amdhsa` cc1 and on the host cc1. The same check with ROCm 10.2.0 and nightly 10.2.0a20261016 puts no `-O` on the device cc1; with 10.4.0a20261221 the device gets `-O3`. The cross-port inventory behind this is in D:/Develop/moat/agent_space/o0inv/table.txt.
