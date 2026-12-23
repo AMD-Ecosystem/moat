@@ -283,3 +283,8 @@
 {"kind":"phase","ts":"2026-12-22T22:45:48Z","phase":"test","seconds":367.35,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300c-20261222-142145-warp118-rncheck-gfx942-prompt/moat/agent_space/scripts/v3.sh q1_3 1800 GPU_MAX_HW_QUEUES=1"}
 {"kind":"phase","ts":"2026-12-22T22:51:44Z","phase":"test","seconds":356.888,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300c-20261222-142145-warp118-rncheck-gfx942-prompt/moat/agent_space/scripts/v3.sh base3 1800"}
 {"kind":"phase","ts":"2026-12-22T22:57:40Z","phase":"test","seconds":355.092,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300c-20261222-142145-warp118-rncheck-gfx942-prompt/moat/agent_space/scripts/v3.sh q1_4 1800 GPU_MAX_HW_QUEUES=1"}
+{"kind":"session","ts":"2026-12-23T10:32:02Z","epoch":1798021922.17851,"event":"start","platform":"windows-gfx1151"}
+{"kind":"phase","ts":"2026-12-23T10:36:04Z","phase":"compile","seconds":101.354,"exit":0,"cmd":"bash /d/Develop/moat/agent_space/w118win/build_novs.sh"}
+{"kind":"session","ts":"2026-12-23T10:36:08Z","epoch":1798022168.920923,"event":"start","platform":"windows-gfx1151"}
+{"kind":"phase","ts":"2026-12-23T10:38:07Z","phase":"compile","seconds":6.864,"exit":0,"cmd":"bash /d/Develop/moat/agent_space/w118win/wheel.sh"}
+{"kind":"phase","ts":"2026-12-23T10:39:47Z","phase":"test","seconds":7.339,"exit":8,"cmd":"bash /d/Develop/moat/agent_space/w118win/smoke.sh"}
