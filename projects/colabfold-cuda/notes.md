@@ -8574,3 +8574,99 @@ Everything section 7 of the review asks for: the af2, af3 and ef2 gates to compl
 1. **Reset PCI 0000:43:00.0 from the host** (HIP index 0 here; check by bus id, tools number the cards differently) with that card's `amdgpu_gpu_recover`, and save the kernel log around 04:04 to 04:06 UTC first: the page-fault lines name the process that faulted. No question to rule on; the standing approval covers the reset.
 2. Then smoke-test, `python3 utils/moatlib.py set-blocked colabfold-cuda linux-gfx1100 --clear`, and dispatch this validation again.
 3. **Start with the ef2 gate alone, one GPU process on the card.** If it faults alone, it is a real failure at this head: record `validation-failed`, and compare 18f399fc built with ROCm 10.2.0 and 3fb10e59 built with 10.1.0 to tell the port from the ROCm version. If it passes alone, repeat it beside cf-af2 folds only after all the gates are recorded, since that may wedge the card again.
+
+## Validation 2026-12-23 (linux-gfx90a, MI250X, validator; 3fb10e59, first full run after the start-up and capture fixes and the cf-af3 compile flag; TheRock ROCm 10.2.0 wheels): PASSED, `completed`
+
+**Verdict: `completed` at `3fb10e597c4b414ab7f9769ea288f7397ae75fbc`, linux-gfx90a, ROCm 10.2.0.** The miss that failed this card at 18f399fc is gone: `boltz2-5caj-atp-affinity` keeps 223 of 292 tokens and gives -0.1421 / 0.3305, the baseline to the four printed digits.
+
+Validator (Claude Opus 5.6), fleet job, GPU 3 pinned by the dispatcher (`HIP_VISIBLE_DEVICES=3`; `amd-smi process -g 3` empty before the first gate and again before the af3 gate). Every number is from an MI250X (gfx90a) with ROCm 10.2.0: the image's TheRock wheels, hipcc HIP 7.17.26434, AMD clang 24 `bdc35841`; ROCm 10.1 was not run, since no 10.2 result failed. GPU commands under `ulimit -c 0` and `timeout -s TERM -k 1800`. Fresh recursive clone at `projects/colabfold-cuda/src` (`cpp` @ `e81cee2d`). Weights: the cached AF2 five, boltz2, intellifold2, opendde (v1), openbind0, ef2-fast-600m with esmc_600m; no AlphaFold 3 weights, no `--accept-model-terms`, an explicit non-af3 `--model=` on every cf-af3 run. No baseline file written, no fork commit.
+
+### Build, MI250X (gfx90a), ROCm 10.2.0
+
+`bash build.sh` (README command): exit 0, 0 `error:` lines, 610 `warning:` lines (this card's earlier count). md5: cf-af2 `d541807b`, cf-af3 `b206af2f`, cf-ef2 `a54a737c`. `ldd` resolves hipBLAS, hipBLASLt, rocBLAS, the HIP runtime and ROCr to the 10.2.0 wheels.
+
+`python3 utils/codeobj_diff.py <18f399fc binaries> <3fb10e59 binaries>`, both built with ROCm 10.2.0 for gfx90a: cf-af2 and cf-ef2 identical (68 and 63 exports, device ISA), cf-af3 `device ISA differs`. That is the expected reach of the delta on this card: `-ffp-contract=on` changes cf-af3's device code only.
+
+### Gates, MI250X (gfx90a), ROCm 10.2.0
+
+```
+python af2/gate.py --tmp=<dir>
+python af3/gate.py --only=boltz2,intellifold2,opendde,openbind0,defaults --tmp=<dir>
+python ef2/gate.py --tmp=<dir>
+```
+
+An uncommitted wrapper runs each gate unchanged, prints the baseline file it opens and saves every command's output.
+
+Table: gates at 3fb10e59, MI250X (gfx90a), ROCm 10.2.0.
+
+| gate | baseline file opened | result |
+|---|---|---|
+| af2, default | `af2/gate-baseline.mi250x-mi250.json` | exit 0: 12 of 12 folds, 2 of 2 refusals, served, batch, multi ok |
+| af2 folds, `--f32` | same | exit 0: 12 of 12 |
+| af2 folds, `--no-fp8` | same | exit 0: 12 of 12, PDBs byte-identical to the default's (FP8 is not used on this card) |
+| af3 | `af3/gate-baseline.json` (A100; this card has none) | exit 0: 6 of 6, `--defaults rows` ok |
+| ef2 | `ef2/gate-baseline.mi250x-mi250.json` | exit 0: 8 of 8, served, batch, samples ok |
+| `dev/test_trunk.py` af2 (model_1_ptm), af3 (boltz2), ef2 (ef2-fast-600m) | none | PASS, each with `--f32`, `--no-fp8` and the default |
+
+- Every served, batched and multi row is rms 0.0000 A from its cold fold.
+- **The af2 oracle arm did not run:** there is no `af2/data-*` oracle data on this host. So `data-test59`, the ruled FP8 exception, was not exercised here either. The ef2 oracle arm did not run for the same reason.
+- af2's 12 default folds and ef2's 24 PDBs are byte-identical to this card's 18f399fc run with ROCm 10.2.0, so the host-code commits changed no result.
+- The af3 gate and the start counts had the card to themselves. The af2 and ef2 gates, the `--f32` and `--no-fp8` folds and the trunk tests ran side by side on this one GPU, so their fold times mean nothing.
+
+Table: af3 gate folds, MI250X (gfx90a), ROCm 10.2.0 (RMSD A / pLDDT / pTM).
+
+| case | 3fb10e59 | 18f399fc (this card's section of 2026-12-22) |
+|---|---|---|
+| boltz2-6mrr | 0.580 / 96.48 / 0.8112 | 0.580 / 96.48 / 0.8111 |
+| intellifold2-6mrr | 1.609 / 85.20 / 0.7008 | 1.611 / 85.20 / 0.7007 |
+| openbind0-6mrr | 1.694 / 83.73 / 0.7947 | 1.697 / 83.73 / 0.7947 |
+| opendde-6mrr | 0.822 / 89.58 / 0.8737 | 0.819 / 89.58 / 0.8737 |
+| boltz2-5caj-template | 0.267 / 97.75 / 0.9758 | 0.267 / 97.75 / 0.9757 |
+| boltz2-5caj-atp-affinity | 1.750 / 95.59 / 0.9623 | 1.746 / 95.59 / 0.9628 |
+
+### The affinity case, MI250X (gfx90a), ROCm 10.2.0
+
+`affinity: 223 of 292 tokens around chain B, 1574 atoms`.
+
+Table: `boltz2-5caj-atp-affinity`, MI250X (gfx90a), ROCm 10.2.0; margin is tolerance minus distance from the baseline, at the four digits the gate compares.
+
+| value | 3fb10e59 | baseline | distance | tolerance | margin | 18f399fc |
+|---|---:|---:|---:|---:|---:|---:|
+| log10 IC50 | -0.1421 (-0.142117381) | -0.1421 | 0.0000 | 0.05 | 0.0500 | -0.1449 |
+| binder probability | 0.3305 (0.330533981) | 0.3305 | 0.0000 | 0.01 | 0.0100 | 0.3117 |
+
+One run (PDB `a5c253c1`). It passed, so the brief's `--f32` and `ROCBLAS_USE_HIPBLASLT=0` runs were not needed and not made.
+
+### cf-af3 starts one at a time, MI250X (gfx90a), ROCm 10.2.0
+
+A start is a fresh `./cf-af3 --model=openbind0 --sequence=<6MRR> --steps=1 --recycles=0 --out=<pdb>`; limit 120 s, then gdb stacks and TERM.
+
+Table: cf-af3 starts one at a time, idle card and quiet host (load average about 1.6 on 128 cores), MI250X (gfx90a), ROCm 10.2.0.
+
+| starts | hung | failed | process wall, median (quartiles; max) | distinct PDBs |
+|---:|---:|---:|---|---:|
+| 200 | **0** | 0 | 4.12 s (4.07 to 4.12; 4.22) | 1 (`b1fadcf5`) |
+
+No older build was started here as a control, so this says that 3fb10e59 does not stop on this card, not that an earlier commit did.
+
+### `--multi` repeated, MI250X (gfx90a), ROCm 10.2.0
+
+`python af2/gate.py --only=multi --tmp=<dir holding the folds arm's PDBs>`; one core means the same command under `taskset -c <core>`. The six lanes (two on all cores, four each held to a core of its own; six runs a lane) ran side by side on the one GPU, each with its own copy of the cold folds.
+
+Table: `af2/gate.py --only=multi`, MI250X (gfx90a), ROCm 10.2.0.
+
+| arm | failed / runs |
+|---|---:|
+| all cores | **0 / 12** |
+| one core (`taskset`) | **0 / 24** |
+
+Both lanes' folds are rms 0.0000 A from their cold folds in every run, and the lane that cannot start ended the process each time. The run inside the full af2 gate passed too. No build from before the capture lock was run as a control on this card.
+
+### Checks
+
+- `python3 utils/jargon.py --port colabfold-cuda`: clean.
+- Integrity: `git status --porcelain --untracked-files=no` empty in the clone and in `cpp/`; HEAD `3fb10e59`.
+- CUDA gate: not repeated; recorded at this head in "Review 2026-12-23 (linux-gfx950 ... 18f399fc..3fb10e59 ...)", nvcc 12.8.93, sm_75 to sm_120.
+- Documentation: README's ROCm paragraph is the build used here.
+- Telemetry: the first af2 gate was started from a script I stopped to run the other arms beside it; the gate itself ran to its end undisturbed, exit code in `stats.jsonl`.
+- Not run: the af2 and ef2 oracle arms (no data on this host), the af3 gate's served, served-seeds and batch arms (they start AlphaFold 3, which the weights rule excludes), ROCm 10.1, `--gpus=2`, timings.
