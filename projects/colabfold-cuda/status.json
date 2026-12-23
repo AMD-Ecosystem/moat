@@ -8,7 +8,7 @@
   "ext_type": "shell-nvcc",
   "stage": "porting",
   "adopted_at": "2026-12-16T23:53:36Z",
-  "updated_at": "2026-12-23T04:44:59Z",
+  "updated_at": "2026-12-23T04:48:46Z",
   "head_sha": "3fb10e597c4b414ab7f9769ea288f7397ae75fbc",
   "depends_on": [],
   "waivers": {
@@ -81,13 +81,13 @@
       "last_agent": "validator"
     },
     "linux-gfx1100": {
-      "blocked": true,
-      "blocked_reason": "Host, not a verdict on the code: at 3fb10e59 (ROCm 10.2.0) the pinned W7800 (PCI 0000:43:00.0) wedged one minute into the gates and hangs every kernel; it needs amdgpu_gpu_recover from the host. cf-ef2 reported illegal memory accesses before the wedge, cause unknown (four arms shared the card): run the ef2 gate alone first. See notes \"Validation 2026-12-23 (linux-gfx1100\".",
+      "blocked": false,
+      "blocked_reason": null,
       "validated_sha": "18f399fc51b60a561a51d4f420652b80ebddf832",
       "failed_sha": "85a9706446bb02f91d5f40a4c2ea94125be1aab6",
       "started_at": "2026-12-17T19:08:12Z",
       "completed_at": "2026-12-22T03:25:36Z",
-      "updated_at": "2026-12-23T04:27:35Z",
+      "updated_at": "2026-12-23T04:48:46Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
