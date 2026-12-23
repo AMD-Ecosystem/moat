@@ -209,3 +209,78 @@ This can fail any test on this host that compares through host memory. Rerun a f
 - Not tested: a real Aperio or Philips slide, a second GPU (`device="cuda:1"`), a runtime-only ROCm install (VA-API driver name), beside torch. The last two belong to packaging. RPATHs in the copied `.so` files still name the build tree.
 
 - 2026-12-22 (jeffdaily): the first release line is `cucim-26.12` (upstream `release/26.12`), scaffolded once the development line passes review; 26.08 and 26.10 only if someone needs them. MONAI (dev, moat-port) pins `cucim-cu13>=26.6.0` only in its `nvimgcodec` extra (and notes cucim>26.8 needs NumPy 2.x, which MONAI validated with 2.5.5); its `cucim` extra is unpinned, so 26.12 satisfies MONAI. The plan's MONAI check with our wheel on gfx1100 is the proof.
+
+## Porter round 2 (2026-12-22, linux-gfx1100, fork 89e46bb)
+
+The wave32 run Jeff asked for. No wave32 defect was found in the kernels, and no test tolerance or kernel was changed for gfx1100. One port defect was found and fixed: a crash at exit in programs that link libcucim (not specific to wave32). One commit on top of e8e3daa: 89e46bb, `[ROCm] Do not close hipFile from a static destructor`.
+
+Host: Radeon Pro W7800 48GB (gfx1100, warpSize 32, 64 KiB shared memory per block), amdgpu 7.1.9, ROCm 10.2.0 wheels, CuPy 14.2.0 ROCm release wheel, Python 3.12.3, NumPy 2.5.5, SciPy 1.18.1, scikit-image 0.26.0.
+
+### Results
+
+| suite | commit | result |
+|---|---|---|
+| `cucim.skimage`, `cucim.core`, `tests/unit/core`, default settings, cold kernel cache, 24 workers | e8e3daa | 17432 passed, 9 failed, 245 skipped (vendored 3004, transform 1239, filters+morphology 9280+4 failed, measure 1646+5 failed, feature+segmentation+restoration 493, rest+core 1770) |
+| the same, warm cache, 26 workers | 89e46bb | 17437 passed, 4 failed, 245 skipped |
+| filters+morphology and measure again, `GPU_PINNED_MIN_XFER_SIZE=100000`, 20 workers | e8e3daa sources | 9284 and 1650 passed, 0 failed (one more skip: a test that needs 4 GB of free GPU memory; it passed in the runs above) |
+| the 9 tests that failed first, alone, 3 times | 89e46bb | 9 passed each time |
+| `python/cucim/tests` without `unit/core`, serial | 89e46bb | 163 passed, 0 failed, 19 skipped (same skips as gfx942) |
+| `cucim_tests` | 89e46bb | 16 of 17 cases, 1150 of 1151 assertions; the failing case opens the private `philips_tiff_000.tif` |
+| `cuslide_tests` | 89e46bb | 2 of 3 cases, 1252 of 1253 assertions; same missing file |
+
+The total of 17441 tests is the same as on gfx942. No default-settings run of the whole suite was free of failures. All 13 failures are attributed to the device-to-host copy defect below, not to the port.
+
+### Kernels the plan names, checked against SciPy on wave32
+
+Largest absolute differences: spline prefilter (order 3, mirror, both axes, 1 to 1100 lines, 33 to 40000 samples) 5.5e-7 for f4 and 6.7e-16 for f8, and 5.3e-7 for complex64 of shape (32769, 1025); distance transform `_pba_2d`/`_pba_3d` on seven shapes 4.5e-7; Gaussian filter in 2D and 3D, sigma 1, 3 and 6, three modes, 3.6e-7 for f4 and 5.6e-16 for f8; median (`histogram_median` where it applies) equal for u1, i1 and u2 with 5, 15 and 31 wide footprints. u2 over the full range needs more shared memory than the 64 KiB there is and takes the sorting path with cuCIM's own warning, as designed.
+
+Also the same as on MI300X: `Device().attributes` is wrong (0, 0, 0, 1), an out-of-range `double` to `int64` gives 0x7FFFFFFF00000000, and `cp.linalg.eigvalsh` on (262144, 3, 3) returns `rocblas_status_internal_error`.
+
+### rocJPEG on gfx1100
+
+Queried before the first decode: supported, baseline only, 1 core reported, ROI decode, 64x64 to 16384x16384, subsampling 444/440/422/420/400, no hardware RGB conversion. So JPEG tiles decode on the GPU here. Through `CuImage`, against `device="cpu"`, on a 2048x2048 photograph: at most 3 apart for 4:4:4, 1 for RGB tiles, 25 (mean 0.5) for 4:2:2 and 36 (mean 0.7) for 4:2:0, the chroma upsampling difference round 1 describes; 48x48 tiles are equal and warn that they are decoded on the CPU. Repeated reads with 4 workers are equal. No stream without scan data was fed to the decoder.
+
+### The defect fixed
+
+`cucim_tests` ended with SIGSEGV after its summary, every time. libcucim loads hipFile with dlopen, and in a program that links libcucim the dynamic linker finalizes hipFile first; `~CuFileDriverInitializer` then called `hipFileDriverClose()`, which clears a destroyed map (`hipFile::BatchContextMap::clear`). HIP builds no longer make that call. Python loads libcucim at run time and exited cleanly before too. Round 1 did not record an exit status, so gfx942 probably crashed as well.
+
+### Device-to-host copies lose data now and then (not cuCIM; seen on gfx1100 too)
+
+Round 1's finding, on a second GPU and driver. Registered as `hip-d2h-pageable-copy-holes`.
+
+- An out-of-tree pytest plugin made `cp.asnumpy` copy the same unchanged array three times. The copies disagreed 7 times (64 to 1235 values) in default-settings runs, and never with `GPU_PINNED_MIN_XFER_SIZE=100000`.
+- `test_filter_axis_views.py` with `test_separable_filtering.py`, 4 or 5 workers per copy, complete runs only: default settings 10 of 10 copies had a failure (28 failed tests); with the variable 0 of 11.
+- The failures show runs of zeros or stale values in results that are otherwise right.
+- The perimeter and solidity tests fail because scikit-image's reference is computed from a damaged host copy of the labels.
+- Plain CuPy with the same array size (12 processes, 969 copies) did not reproduce it. There is still no standalone reproducer.
+- The variable is a diagnostic and is not set anywhere in the port. It can silently give a user wrong pixels, so it matters beyond the tests.
+
+### Slow spells on this host
+
+For minutes at a time everything in the job venv ran 10 to 50 times slower: a bare `import cupy; cp.ones(3).sum()` took 15 to 45 s, then 0.8 s a few minutes later, alone or with 24 others. Several repeat runs of the two files above hit their time limit in such a spell; they are left out of the counts. cuCIM is not involved. The cause was not found. Other jobs kept the load at 40 to 65.
+
+### Commands
+
+As in round 1, with `device-gfx1100` and `MAX_JOBS=8`; the venv was made with `uv venv --seed` because the image's Python 3.12 has no `ensurepip`. yasm 1.3.0 came from an unpacked Ubuntu package.
+
+    CONDA_PREFIX=<openslide prefix> CUCIM_ENABLE_HIP=ON ./run build_local all release
+    cd python/cucim
+    PYTHONPATH=src python -m pytest -q -n <N> --dist=worksteal <shard paths>
+    PYTHONPATH=src python -m pytest -v tests --ignore=tests/unit/core      # serial, nothing else on the GPU
+
+### What the review must check
+
+- **This is not the whole port. Later rounds owe packaging (phase 6) and then cuslide2 (phase 5).** Packaging includes the wheel `cucim-rocm-10-2`, the runtime-only install test, the check beside torch, **and the README's ROCm section: no document in the fork mentions ROCm yet**. cuslide2 is last by Jeff's ruling of 2026-12-22; `run build_local all` skips it in HIP builds until then.
+- **CUDA compile with nvcc on the mi355 host: still owed.** The list in round 1 stands; 89e46bb adds only a `CUCIM_ENABLE_HIP` block to `cufile_driver.cpp`.
+- **Re-run on gfx942 at 89e46bb:** `cucim_tests` with its exit status (expect 1 from the missing slide, not 139) and the reader tests. No kernel or Python file changed, so round 1's skimage and core results are for the same sources.
+- 89e46bb: hipFile is not closed when a process unloads libcucim without exiting. hipFile stays loaded (`RTLD_NODELETE`), so the cost is one open driver.
+- A failure in a parallel run that shows a run of zeros or stale values: rerun it alone before calling it a port defect.
+- Open from round 1, unchanged: corrupt JPEG tiles end to end on a GPU; `RocJpegProcessor::request` against `NvJpegProcessor::request`; `examples/cpp/CMakeLists.txt.examples.release.in` names the CUDA language; a real Aperio or Philips slide; a second GPU (`device="cuda:1"`); RPATHs in the copied `.so` files.
+
+## Lesson for cuda-to-rocm: Do not call a dlopened ROCm library from a static destructor
+
+For `faults-memory-streams.md`. cuCIM opens hipFile in a static constructor and closed it in the matching destructor. In a program that links the project's library, the dynamic linker finalizes a library that was loaded with dlopen before the one that loaded it, so the close call ran on destroyed objects: SIGSEGV at exit, after every test had passed. The same library loaded from Python exits cleanly, so a Python suite does not show it. Skip the call at process exit, and check the exit status of C++ test programs, not only their summary. (cucim, hipFile 0.6.0, ROCm 10.2)
+
+## Lesson for cuda-to-rocm: Copy twice to tell a bad host copy from a bad kernel
+
+For `diagnosis.md`. When a comparison fails now and then under parallel load with a run of zeros or stale values, replace `cupy.asnumpy` in a pytest plugin with a version that copies the same array three times and logs any difference. Copies of an unchanged array that disagree clear the kernel. `GPU_PINNED_MIN_XFER_SIZE=100000` (no pinning of pageable host memory) then tells whether the pinned path is involved. A test's CPU reference can be the damaged side, if it is computed from a host copy. (cucim, ROCm 10.2, gfx942 and gfx1100)

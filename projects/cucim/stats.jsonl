@@ -9,3 +9,7 @@
 {"kind":"phase","ts":"2026-12-22T22:11:21Z","phase":"compile","seconds":10.729,"exit":2,"cmd":"bash -c cd projects/cucim/src && ./run build_local libcucim release"}
 {"kind":"phase","ts":"2026-12-22T22:12:02Z","phase":"compile","seconds":20.843,"exit":0,"cmd":"bash -c cd projects/cucim/src && ./run build_local libcucim release"}
 {"kind":"session","ts":"2026-12-22T22:28:30Z","epoch":1797978510.43772,"event":"end","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-22T23:26:58Z","epoch":1797982018.303435,"event":"start","platform":"linux-gfx1100"}
+{"kind":"phase","ts":"2026-12-22T23:37:39Z","phase":"compile","seconds":372.592,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/rx7900-20261222-152447-port2-cucim-prompt/moat/projects/cucim/src && ./run build_local all release"}
+{"kind":"phase","ts":"2026-12-22T23:57:47Z","phase":"compile","seconds":6.877,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/rx7900-20261222-152447-port2-cucim-prompt/moat/projects/cucim/src && ./run build_local all release"}
+{"kind":"session","ts":"2026-12-23T00:22:18Z","epoch":1797985338.140924,"event":"end","platform":"linux-gfx1100"}
