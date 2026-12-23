@@ -140,6 +140,20 @@
       "upstream_issue": null,
       "created_at": "2026-12-23T03:35:27Z",
       "decided": null
+    },
+    {
+      "id": "rocjpeg-destroy-after-failed-create-segfault",
+      "kind": "rocm-bug-report",
+      "component": "rocJPEG",
+      "summary": "rocJpegCreate that fails after the VA display was opened returns a handle, and rocJpegDestroy on it crashes in vaDestroyContext: va_context_id_ is missing from the RocJpegVappiDecoder initializer list, and the destructor tests it against 0. Measured on gfx942 with TheRock pip packages: ROCm 10.2.0 exit 139 with the runtime wheels as installed (vaInitialize fails there), 10.3.0rc1 exit 139 in 6 of 6 runs with the VA driver file hidden to force the failure, 10.4.0a20261222 no crash in 6 of 6 runs. rocm-systems main has va_context_id_{0}; release/therock-10.2 and release/therock-10.3 (c6a97ad0d9) do not. So main is fixed; what is left is whether to ask for the one-line fix in 10.3. cuCIM no longer destroys such a handle. Reproducer (ctypes) in notes.md, Porter round 6.",
+      "refs": [
+        "projects/cucim/notes.md \"## Porter round 6\"",
+        "https://github.com/ROCm/rocm-systems/blob/main/projects/rocjpeg/src/rocjpeg_vaapi_decoder.cpp"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-23T03:49:10Z",
+      "decided": null
     }
   ]
 }

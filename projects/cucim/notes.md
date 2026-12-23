@@ -1292,3 +1292,91 @@ As in the checks at f8daea5 and 70e6681, once per commit, then:
     # cu13 name: a script called nvcc, first on PATH, that prints: nvcc --version | sed 's/12\.8/13.0/g'
     PATH=<stand-in dir>:$PATH python -m pip wheel python/cucim --no-deps --no-build-isolation -w <dir>
     unzip -p <wheel> '*/METADATA' | grep -E '^(Name|Requires-Dist)'
+
+## Porter round 6 (2026-12-23, linux-gfx942, fork c8b93f4)
+
+Answers "Review 4": finding 1 (blocking) and findings 2 to 7. Four commits on 82c57a2, no history rewritten. cuslide2 was not started and the two upstream loader issues were not touched. The state is `delta-ported`; the work lock is released.
+
+| finding | commit | change |
+|---|---|---|
+| 1 | b49fae8 | a failed `rocJpegCreate` no longer leads to `rocJpegDestroy`; GPUs without a JPEG decoder are remembered; the error names `LIBVA_DRIVER_NAME` |
+| 2 (code), 6 | 929deaa | `LIBVA_DRIVER_NAME` is set only if `rocm_version.txt` says 10.2; every exception of `rocm_sdk` is caught |
+| 4, 5, 7 | a1eef8b | `./run`: `CUCIM_ENABLE_HIP` is converted to ON or OFF once, other values stop the build; no cuslide2 copy in a HIP build; help text |
+| 2 (docs), 3 | c8b93f4 | README: which images take the GPU path, and `LIBVA_DRIVER_NAME` |
+
+After any other failure of `rocJpegCreate` each read asks again and leaks one handle. That is on purpose: the cause can go away (access to `/dev/dri`), and the caller gets an exception each time.
+
+### The rocJPEG defect
+
+Deferral `rocjpeg-destroy-after-failed-create-segfault`. `RocJpegVappiDecoder` does not list `va_context_id_` in its constructor. If `vaInitialize` fails, the destructor finds a VA display, compares the uninitialized value with 0 and calls `vaDestroyContext` with it.
+
+| ROCm (TheRock pip packages, gfx942) | how `rocJpegCreate` was made to fail | destroy | without destroy |
+|---|---|---|---|
+| 10.2.0 | nothing needed: it fails on the runtime wheels; same with `LIBVA_DRIVER_NAME=radeonsi` | exit 139, 10 of 10 (4 as installed, 6 with the driver file renamed) | exit 0 |
+| 10.3.0rc1 | driver file renamed in the test venv | exit 139, 6 of 6 | exit 0 |
+| 10.4.0a20261222 | driver file renamed in the test venv | exit 0, 6 of 6 | exit 0 |
+
+With 10.3.0rc1 and 10.4 `rocJpegCreate` succeeds whatever `LIBVA_DRIVER_NAME` or `LIBVA_DRIVERS_PATH` says, so there only a missing or broken driver leads to the crash.
+
+Source (rocm-systems, `projects/rocjpeg/src/rocjpeg_vaapi_decoder.cpp`, 2026-12-23): `main` (5b5fb764b2) has `va_context_id_{0}`; `release/therock-10.2` (43fa692e56) and `release/therock-10.3` (c6a97ad0d9) do not. So it is fixed for 10.4 and open in 10.3. The commit that fixed `main` was not looked up: the `gh api` query for the file's history needs an approval that a headless job cannot get. Nothing was drafted.
+
+Reproducer, no cuCIM needed:
+
+    cat > destroy.py <<'EOT'
+    import ctypes, rocm_sdk, sys
+    p = [str(x) for x in rocm_sdk.find_libraries("amdhip64", "rocjpeg")]
+    ctypes.CDLL(p[0]); rj = ctypes.CDLL(p[1])
+    h = ctypes.c_void_p()
+    print("create", rj.rocJpegCreate(0, 0, ctypes.byref(h)), "handle", hex(h.value or 0), flush=True)
+    if sys.argv[1] == "destroy": print("destroy", rj.rocJpegDestroy(h), flush=True)
+    print("alive", flush=True)
+    EOT
+    python destroy.py destroy; python destroy.py keep      # 10.2: exit 139, exit 0
+    # 10.3 and later: first rename <site-packages>/_rocm_sdk_core/lib/rocm_sysdeps/lib/librocm_sysdeps_gallium_drv_video.so
+
+### Results (MI300X, ROCm 10.2.0 wheels, CuPy 14.2.0 ROCm wheel, Python 3.12.3)
+
+| check | result |
+|---|---|
+| `./run build_local all release`, HIP, all 25 ROCm 10.2 Linux targets | rc 0; 25 targets in the plugin; every RUNPATH is `$ORIGIN:$ORIGIN/../../_rocm_sdk_core/lib` |
+| new tests | 11 passed; on the 82c57a2 wheel 5 failed: both reads with a wrong driver name end with SIGSEGV, and 3 of the 9 import tests fail |
+| reader tests (all of `tests` except `unit/core`), source tree, runtime wheels only, serial, no suite running | 193 passed, 19 skipped, rc 0 (182 before, 11 new) |
+| skimage, core, tests/unit/core, `GPU_PINNED_MIN_XFER_SIZE=100000` | 17505 passed, 0 failed, 245 skipped |
+| `cucim_tests` | rc 1: 19 of 20 cases, 1174 of 1175 assertions; private `philips_tiff_000.tif` |
+| `cuslide_tests` | rc 1: 2 of 3 cases, 1252 of 1253 assertions; same file |
+| README install in a new venv, wheel of this build | installs, `pip check` clean, smoke test passes, every ROCm library comes from the venv |
+| GPU without a JPEG decoder, simulated by preloading a `rocJpegCreate` that returns `ROCJPEG_STATUS_HW_JPEG_DECODER_NOT_SUPPORTED` | 20 reads equal the CPU path with 1 create call and 0 destroy; 82c57a2 makes 20 and 20 |
+| `CUCIM_ENABLE_HIP=1 ./run build_local all release` with a planted cuslide2 file | rc 0; HIP build, libraries byte-identical to those of `ON`, no cuslide2 in `clara/` |
+| `./run build_local all release` with a stand-in cmake, 13 values of `CUCIM_ENABLE_HIP` | the true spellings all give the HIP build, the false ones, empty and unset the CUDA build with cuslide2 as before, `maybe` stops with rc 1 |
+| `jargon.py --port cucim`, codespell, ruff format | clean |
+
+The builds, suites and tests ran just before the commits were made, on the same files. The skimage suite ran from a copy of `python/cucim` without the C++ libraries, which it does not use; `diff -r` against the tree showed no difference. Not repeated: the suites against the installed wheel, PyTorch in the same process, and the CUDA wheel names with a stand-in `nvcc` (`setup.py` did not change). The reader tests were not run on ROCm 10.3 or 10.4, so the skip of the new test for a rocJPEG that ignores `LIBVA_DRIVER_NAME` is untested.
+
+### Commands
+
+As in "Porter round 5", plus:
+
+    cd python/cucim
+    PYTHONPATH=src python -m pytest -q tests/unit/test_rocm_setup.py tests/unit/clara/test_rocjpeg_decoding.py -k "rocm_setup or wrong_driver"
+    LIBVA_DRIVER_NAME=radeonsi PYTHONPATH=src python -c "from cucim import CuImage; CuImage('jpeg.tif').read_region(device='cuda')"      # RuntimeError, was exit 139
+
+On this image `python3.12 -m venv` fails because ensurepip is missing. Use `--without-pip` and install pip with `python -m pip --python <venv>/bin/python`.
+
+### What the review must check
+
+- **CUDA check with a real nvcc on the mi355 host at c8b93f4: owed again**, because CUDA builds use `run` and `cucim/__init__.py`. It must show that `./run build_local all release` without `CUCIM_ENABLE_HIP` still builds and packs cuslide2, that the wheels are still `cucim-cu12` and `cucim-cu13` with upstream's requirements, and that `import cucim` leaves `LIBVA_DRIVER_NAME` alone. `librocjpeg.cpp` is not compiled there.
+- `./run build_local` now stops for a `CUCIM_ENABLE_HIP` that is neither true nor false. CMake would have taken most such values as false.
+- The pool still calls `rocJpegDestroy` in two places (its destructor, and after a failed `rocJpegDecodeBatched`). Both only see handles whose creation succeeded.
+- `LIBVA_DRIVER_NAME` is decided by the ROCm version of the build. The package requires the same minor version, so only an environment that breaks that requirement can differ.
+- Unchanged and still open: the gfx1100 runs, a manylinux_2_28 build of the wheel, Python 3.13 and 3.14, `test_rocjpeg_decoding.py` not asserting that the hardware decoder ran, and cuslide2 as the next phase.
+- Squash list, in addition to the earlier ones: b49fae8 folds into e8e3daa; 929deaa and the cuslide2 and `CUCIM_ENABLE_HIP` parts of a1eef8b into 8213ade; the help text of a1eef8b into 70fba3a; c8b93f4 into 82c57a2.
+
+### Questions for Jeff
+
+1. **A TIFF with one bad tile size hangs `read_region(device="cuda")` (upstream code, `cuda-read-hangs-on-bad-tile-size`). Fix it in the next porter round?** The CPU path raises an error; the GPU path never returns. Recommendation: yes, in its own commit without the `[ROCm]` prefix, because a damaged file should not hang a user's process.
+2. **A patch across the image border keeps one unfilled row per empty tile on the GPU (upstream code, `cuda-border-patch-unfilled-row`, a missing `+ 1` in `ifd.cpp`). Fix it in the next porter round?** The row holds old GPU memory instead of the background value. Recommendation: yes, in its own commit with a test against the CPU path; the wrong pixels are silent.
+3. **New: `rocJpegDestroy` crashes after a failed `rocJpegCreate` in ROCm 10.3.0rc1; `main` is fixed (`rocjpeg-destroy-after-failed-create-segfault`). Ask the rocJPEG team to take the one-line fix into 10.3?** On 10.3 it needs a missing or broken VA-API driver, and cuCIM no longer runs into it. Recommendation: yes, while 10.3 is still a release candidate, since the change is one initializer; a draft would be brought to you first.
+
+## Lesson for cuda-to-rocm: Do not destroy the handle of a failed rocJpegCreate
+
+For `libraries.md` (rocJPEG). `rocJpegCreate` can return an error and still set the handle. Passing that handle to `rocJpegDestroy` crashes in `vaDestroyContext` on ROCm 10.2.0 and 10.3.0rc1 if the VA-API driver could not be loaded (fixed in the 10.4 nightly of 2026-12-22). A user reaches this with `LIBVA_DRIVER_NAME` set to another driver. Leave the handle alone and report the error. If the status is `ROCJPEG_STATUS_HW_JPEG_DECODER_NOT_SUPPORTED`, remember it per device, so that a fallback to the CPU does not leak a handle on every call. Test it in a child process with a wrong `LIBVA_DRIVER_NAME`.
