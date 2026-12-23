@@ -127,6 +127,19 @@
       "upstream_issue": null,
       "created_at": "2026-12-23T01:50:57Z",
       "decided": null
+    },
+    {
+      "id": "rocjpeg-destroy-after-failed-create-crash",
+      "kind": "rocm-bug-report",
+      "component": "rocJPEG",
+      "summary": "rocJPEG 10.2.0 (pip SDK, MI300X): when rocJpegCreate fails in vaInitialize (LIBVA_DRIVER_NAME=radeonsi on the runtime-only wheels) it still returns a handle, and rocJpegDestroy on it crashes in vaDestroyContext, because RocJpegVappiDecoder never initializes va_context_id_. Reproduced with ctypes, no cuCIM. Not rerun on a newer ROCm; later bundled libva ignores the variable, so another way to fail vaInitialize is needed there.",
+      "refs": [
+        "projects/cucim/notes.md: Review 4 2026-12-23"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-23T03:35:27Z",
+      "decided": null
     }
   ]
 }
