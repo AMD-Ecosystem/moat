@@ -94,14 +94,22 @@
       "id": "rocm-gfx1201-vmem-handle-create-false-oom",
       "kind": "rocm-bug-report",
       "component": "hip",
-      "summary": "ROCm 10.2.0, RX 9070 XT (gfx1201), amdgpu 6.12.12: hipMallocAsync intermittently returns hipErrorOutOfMemory on a nearly empty card. hsa_amd_vmem_handle_create fails with status 4104 for a 128 MiB block while HIP reports 15.6 GB of 17.1 GB free. Seen in 4 of 15 starts of the Warp suite with two worker processes, at be309f82 and e52e8c16. Differs from rocm-systems#17242, which needs a full card. No reproducer without Warp yet; not tried on newer ROCm.",
+      "summary": "amdgpu 6.12.12 on kernel 6.11 (seen on gfx1201): hipMallocAsync returns hipErrorOutOfMemory on a nearly empty card when the process has registered host memory in the first 128 MiB of its address space. KFD refuses the 128 MiB va=0 VRAM block with EADDRINUSE, and ROCr/HIP report it as out of memory. Reproduced without Warp (25 of 200 natural runs, 20 of 20 forced), the same with the ROCm 10.3.0rc1 and 10.4.0a20261223 runtimes. Mainline Linux v6.18 has the fix; a fixed driver was not tested. DEBUG_HIP_MEM_POOL_VMHEAP=0 avoids it. Bug report draft in notes.md, waiting for jeff.",
       "refs": [
         "notes.md: Validation 2026-12-23 (linux-gfx1201, validator), e52e8c16"
       ],
       "status": "open",
       "upstream_issue": null,
       "created_at": "2026-12-23T18:32:07Z",
-      "decided": null
+      "decided": null,
+      "summary_history": [
+        {
+          "summary": "ROCm 10.2.0, RX 9070 XT (gfx1201), amdgpu 6.12.12: hipMallocAsync intermittently returns hipErrorOutOfMemory on a nearly empty card. hsa_amd_vmem_handle_create fails with status 4104 for a 128 MiB block while HIP reports 15.6 GB of 17.1 GB free. Seen in 4 of 15 starts of the Warp suite with two worker processes, at be309f82 and e52e8c16. Differs from rocm-systems#17242, which needs a full card. No reproducer without Warp yet; not tried on newer ROCm.",
+          "by": "agent (linux-gfx1201 investigation)",
+          "at": "2026-12-23T18:47:49Z",
+          "reason": "Cause found and reproduced without Warp; the old text said there was no reproducer and no newer-ROCm run."
+        }
+      ]
     }
   ]
 }

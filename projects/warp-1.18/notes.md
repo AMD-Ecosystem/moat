@@ -4766,3 +4766,119 @@ Two-GPU session and two-GPU full suite (the job is pinned to one card), so `test
 1. I recorded this platform `completed` on one clean full suite out of three attempts, because the failure also occurs at `be309f82` and comes from below HIP. Do you accept that, or should the release wait for the ROCm cause?
 2. Should the false out-of-memory become a ROCm bug report? It first needs a reproducer without Warp and a run on newer ROCm.
 3. A user on this card could meet the same failure. Is a release-note caveat wanted?
+
+## Investigation: gfx1201 false out-of-memory
+
+2026-12-23, linux-gfx1201, fleet job `gfx1201-20261223-103407-warp118-oom-gfx1201-prompt`, requested by jeff Daily (away until 2027-01-04). Subject: deferral `rocm-gfx1201-vmem-handle-create-false-oom`. Investigation only: no lock, no platform state, no fork change. Dispatcher pin `HIP_VISIBLE_DEVICES=0` kept, `ulimit -c 0` on every run, no reboot or GPU reset. Files were in this job's `agent_space/oom` (not kept); what is needed to repeat the result is below.
+
+**Result: cause found; it is not memory.** The kernel driver refuses the allocation with `EADDRINUSE` (errno 98), and the ROCm runtime reports every refusal as out of memory. `hipMallocAsync` gets its memory in 128 MiB blocks requested without an address (`va=0`). The amdgpu driver on this host takes the 0 as a real address and refuses the block if the process has any registered host memory in the first 128 MiB of its address space. HIP registers host buffers for copies, and this `python` is not position-independent, so its heap starts at a random low address and sometimes lands there. Reproduced without Warp, at will. Mainline Linux has the fix from v6.18; ROCm 10.3.0rc1 and the 10.4 nightly runtimes do not avoid it.
+
+### 1. Host state: leaked VRAM is not the cause
+- 18:38 UTC, before any GPU use, from sysfs: `mem_info_vram_used` 544247808 bytes (519 MiB) on both cards, `gpu_busy_percent` 0, `/sys/class/kfd/kfd/proc` empty. So the 12.2 GB on `c3:00.0` and 2.9 GB on `e3:00.0` seen earlier today are gone. The host booted at 16:23:14 UTC (`uptime -s`), after those readings.
+- What held that memory is still not known; a container may not see other containers' processes.
+- It does not explain the failure: the `e52e8c16` failures came after the boot, on a card that started at 519 MiB. Around the logged refusal (`hlog3`) `USED_VRAM` was 1574 to 1749 MiB from 1.1 s before to 1 s after.
+- After this work both cards again read 519 MiB.
+
+### 2. Cause
+- An `LD_PRELOAD` wrapper around `ioctl` logged the driver calls during starts of the Warp suite (`python -m warp.tests -s autodetect --maxjobs 2`). Start 1 failed after 89 s (`create_fail=4`); start 2 was stopped by me once the errno was known. Every refused call: `AMDKFD_IOC_ALLOC_MEMORY_OF_GPU va=0 size=134217728 flags=0x90000001`, return -1, **errno 98 (`EADDRINUSE`)**. ROCr turns that into `HSA_STATUS_ERROR_OUT_OF_RESOURCES` (4104) and HIP into `hipErrorOutOfMemory`.
+- Driver source, `kfd_ioctl_alloc_memory_of_gpu` in `kfd_chardev.c` (torvalds/linux): v6.11, v6.12, v6.14, v6.16 and v6.17 return `-EADDRINUSE` when an SVM range overlaps `[va_addr, va_addr + size)`, with no exception for `va_addr` 0. v6.18, v6.19 and master skip the check for "a special case that allocates VRAM without VA". The commit was not looked up. This host runs the separately packaged amdgpu 6.12.12 on kernel 6.11.0-21; its source was not read, but it behaves like the versions without the exception.
+- Heap placement in the earlier logs (the pool pointer HIP prints is on the heap): the two processes that were refused had it at 57 MiB (`hlog3`) and 112 MiB (this job's start 1). The others were at 84 MiB and above. The two that passed at 84 and 95 MiB show that a low heap alone is not enough: a registered buffer has to be in the range when a new block is needed.
+- Why it is intermittent: the heap start is random per process. Warp also takes its first 128 MiB block at init, before any host buffer is registered, so only a later block can be refused. Outside graph capture the port uses `hipMalloc`, which is not affected; `hipMallocAsync` runs while a graph is captured (or with the allocation cache off).
+
+### 3. Counts (HIP 0)
+Without Warp. `fixed`: a 4 MiB host buffer mapped at a chosen address, copied to the device, then `hipMallocAsync`. `heap`: the buffer comes from `malloc` and the program is linked `-no-pie`. Pool release threshold `UINT64_MAX`; one process per try, 4 at a time.
+
+| case | runtime | processes | out of memory |
+|---|---|---|---|
+| `heap`, `-no-pie` (random address) | 10.2.0 | 200 | **25**; every refused buffer at 112 MiB or lower, every accepted one at 130 MiB or higher |
+| `heap`, position-independent | 10.2.0 | 40 | 0 |
+| `fixed` 64 MiB | 10.2.0 | 20 | **20** |
+| `fixed` 256 MiB | 10.2.0 | 20 | 0 |
+| `fixed` 64 MiB / 256 MiB | 10.3.0rc1 | 20 / 20 | **20** / 0 |
+| `fixed` 64 MiB / 256 MiB | 10.4.0a20261223 | 20 / 20 | **20** / 0 |
+| `fixed` 64 MiB, `DEBUG_HIP_MEM_POOL_VMHEAP=0` | 10.2.0 | 20 | 0 |
+
+- The edge is the block size: buffers at 16, 64 and 120 MiB are refused, those at 128, 256 and 1024 MiB are not, once each, both with a plain copy and with `hipHostRegister`. The reproducer in the draft below gives the same at 64, 124, 128 and 256 MiB, 5 of 5 each, on all three runtimes.
+- About 15.6 GB is free at every refusal.
+- Runtimes: `pip install --no-deps --target <dir> --index-url https://rc.repo.amd.com/rocm/whl-next/ rocm-sdk-core==10.3.0rc1`, and `https://nightly.repo.amd.com/rocm/whl-next/` with `10.4.0a20261223`, chosen with `LD_LIBRARY_PATH`. Only the user-space runtime changes; the kernel driver was the same in every run.
+
+Warp at `e52e8c16` (the validation's wheel), one process, 3 runs per cell. "Low": `setarch -R`, which puts the heap right after the program. "High": the same, with the heap first grown by 1 GiB.
+
+| tests | low | high | low + `DEBUG_HIP_MEM_POOL_VMHEAP=0` |
+|---|---|---|---|
+| `TestAsync`, `-k c2f_d2d -k c2c_h2d` (80) | **3 of 3 fail**: OOM at `warp.cu:1197`, then segfault (rc 139) | 3 of 3 OK | 3 of 3 OK |
+| `TestDeterministicCounter` alone (31) | 3 of 3 OK (it registers nothing low) | 3 of 3 OK | 3 of 3 OK |
+| the pool-off `TestAsync` copies, then `TestDeterministicCounter` (408) | **3 of 3 fail** | 3 of 3 OK | not run |
+
+- The last row is the validation's failure exactly: `test_counter_phase0_suppresses_strided_gap_view_cuda_0` ERROR with the OOM, then `test_counter_reproducibility_cuda_0` FAIL after `check_kernel_launch`. It also explains why those tests passed alone.
+- One wrong turn: a small Warp script (a 4 MiB copy, then `wp.zeros` in a capture) passed at every heap address, 40 of 40 random and 6 of 6 low, because the block taken at init was enough for it.
+- "Phase 3 check, 67342f9f", full suite 1, failed at the same two tests with the same lines. This is a likelier cause than the full card it was put down to, but that run logged neither errno nor VRAM.
+- Not tested: a kernel or amdgpu driver with the fix (this host may not be rebooted), other GPU archs, and what `DEBUG_HIP_MEM_POOL_VMHEAP=0` costs in speed. Nothing in the cause is specific to gfx1201; which driver the other hosts run was not checked.
+
+### 4. Existing issues (ROCm/rocm-systems, read-only search)
+No match for `hsa_amd_vmem_handle_create`, `hipMallocAsync out of memory`, `already allocated by SVM`, `EADDRINUSE`, or the other terms tried. #17242 (open) is the bad state after a failed `hipMallocAsync`; the segfaults above look like it. #11693 (open, gfx1201) is about wrong data. ROCm/ROCm could not be searched (the query was refused).
+
+### Draft bug report (for jeff; not posted)
+Repository ROCm/rocm-systems, labels `bug`, `project: clr`, `project: rocr-runtime` (all exist).
+
+Title: `[HIP] hipMallocAsync false out-of-memory when host memory is at a low address`
+
+````markdown
+My agent came up with this analysis, but I've read and approved it.
+
+**Problem:** `hipMallocAsync` returns `hipErrorOutOfMemory` on a nearly empty device when the process has registered host memory in the first 128 MiB of its address space. A pageable copy is enough to register it. Programs that are not position-independent, including some Python builds, have a heap that starts at a random low address, so they fail intermittently.
+
+**Cause:** the pool allocates 128 MiB blocks with `hsa_amd_vmem_handle_create`, which calls `AMDKFD_IOC_ALLOC_MEMORY_OF_GPU` with `va_addr = 0`. Before Linux v6.18 the driver compares `[0, size)` with the process's SVM ranges and returns `EADDRINUSE` if one overlaps. ROCr reports that as `HSA_STATUS_ERROR_OUT_OF_RESOURCES` and HIP as out of memory. v6.18 skips the check for VRAM allocated without an address.
+
+**Environment:** Radeon RX 9070 XT (gfx1201), kernel 6.11.0-21, amdgpu 6.12.12. Same result with the ROCm 10.2.0, 10.3.0rc1 and 10.4.0a20261223 runtimes from the Python wheels.
+
+**Reproducer:**
+
+```cpp
+#include <hip/hip_runtime.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+int main(int argc, char** argv) {
+    size_t n = 4 << 20, avail = 0, total = 0;
+    void* at = (void*)(strtoull(argv[1], 0, 0) << 20);  // host buffer address in MiB
+    void* host = mmap(at, n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+    if (host != at) return 2;
+    memset(host, 1, n);
+    void *dev = nullptr, *p = nullptr;
+    hipStream_t s;
+    hipMalloc(&dev, n);
+    hipStreamCreate(&s);
+    hipMemcpyAsync(dev, host, n, hipMemcpyHostToDevice, s);  // or hipHostRegister(host, n, 0)
+    hipStreamSynchronize(s);
+    hipError_t e = hipMallocAsync(&p, n, s);
+    hipMemGetInfo(&avail, &total);
+    printf("host buffer at %p: hipMallocAsync %s, %zu of %zu MiB free\n", host, hipGetErrorName(e), avail >> 20, total >> 20);
+    fflush(stdout);
+    _Exit(e != hipSuccess);
+}
+```
+
+```
+$ hipcc low.cpp -o low
+$ ./low 124
+host buffer at 0x7c00000: hipMallocAsync hipErrorOutOfMemory, 15608 of 16304 MiB free
+$ ./low 128
+host buffer at 0x8000000: hipMallocAsync hipSuccess, 15478 of 16304 MiB free
+```
+
+With a `malloc` buffer in a `-no-pie` program, 25 of 200 runs fail. `DEBUG_HIP_MEM_POOL_VMHEAP=0` avoids it.
+
+**Request:** include the driver fix in the packaged amdgpu driver, and have the runtime avoid the refusal on kernels without it, or at least not report `EADDRINUSE` as out of memory.
+````
+
+Before posting: check whether the newest packaged amdgpu driver already has the v6.18 change; it could not be tested here, and the first request depends on it.
+
+### For validators
+- linux-gfx1201: to tell this failure from a full card, look for `Failed hsa_amd_vmem_handle_create! ... 4104` with `AMD_LOG_LEVEL=1` while plenty of memory is free. To provoke it, run the tests under `setarch -R`. `DEBUG_HIP_MEM_POOL_VMHEAP=0` avoids it, but it also changes the allocation path under test, so a validation run with it is not equivalent.
+
+### For jeff
+1. Post the draft report? A reproducer without Warp and the newer-ROCm runs, which question 2 of the validation above asked for, are now done.
+2. Release-note caveat for 1.18? The failure needs a kernel driver without the v6.18 change and a non-position-independent Python, and it hits allocations during graph capture. It is not a defect in the port, and earlier release lines may be exposed too (not tested).
+3. May this host get a kernel or amdgpu driver with the fix? That would confirm the fix and end these suite failures.
