@@ -4889,3 +4889,26 @@ Before posting: check whether the newest packaged amdgpu driver already has the 
 - gfx1201 false out-of-memory investigation collected (section above); the radix-sort comparison on gfx1100 is still running.
 - gfx1250: the MI450 host still has one host-wide GPU process at about 50% busy; not dispatched.
 - Slurm login node still in maintenance.
+
+## Validation 2026-12-23 (windows-gfx1151, validator), e52e8c16
+
+Radeon 8060S APU (gfx1151, 20 CUs), Windows 11, Python 3.12.10, ROCm 10.2.0 wheels (HIP 7.17), torch 2.15.0+rocm10.2.0 in the test venv. Fork clone checked out at `e52e8c16` (detached, `git lfs pull`, `git status --porcelain --untracked-files=no` empty before and after). Phase 4's scripts reused unchanged (`agent_space/w118win/`: `build_novs.sh`, `wheel.sh`, `smoke.sh`, `runfiles.sh`, `cppex.sh`, and `heldrun2.sh`, `heldrun.sh` less the large-copy and large-fill entries). Laptop rules kept: AC power, one GPU process at a time, per-file `timeout 900`, scratch and caches under `agent_space/w118win`, Display event 4101 count 0 before, after every file and at the end. CUDA no-regression gate: not run here (no CUDA toolkit on this host; the Linux validations carry it).
+
+Delta since Phase 4 (`078091a5`..`e52e8c16`): `03b2533f` (sort.cu copy-back grid), `be309f82` (docstring), `e52e8c16` (test_peer_access in a subprocess; two devices needed, skips here).
+
+| Area | Result at e52e8c16 | Phase 4 (67342f9f + docs 078091a5) |
+|---|---|---|
+| Build | `utils/timeit.sh warp-1.18 compile -- bash build_novs.sh` (vswhere path, no VS environment): "Warp build succeeded", 62 warning lines, no `redeclared without 'dllimport'` | same, 62 |
+| warp.dll | 9,344,000 bytes, sha256 `195e961397a4550571b2160fad33bdd3bdbec981198baea56884feb10a80df5f` | same size, sha differs (sort.cu changed) |
+| Wheel | `warp_lang-1.18.0+rocm10.2.amd0-py3-none-win_amd64.whl`, 34,990,623 bytes, sha256 `fde15206d994ec2989a2dd8678eb816a346678c5e39b3325946b27a977ebd34d`; installed warp.dll equals the build's; load check: banner "Warp 1.18.0+rocm10.2.amd0 initialized: ROCm 10.2, HIP runtime 7.17", cuda:0 gfx1151, kernel result correct | 34,990,747 bytes |
+| windows_import_library_smoke | `ctest` rc 0xc0000135 until the HIP runtime DLLs (amdhip64_7, rocm_kpack, hiprtc0717, hiprtc-builtins0717, amd_comgr) are copied beside the executable, then 1 of 1 passed | same behavior |
+| Suite, per file, wheel, `-m 2` | 206 files, all rc=0 OK: **9442 tests, 177 skipped, 0 failures, 0 errors** | 9442 / 177 / 0 / 0 |
+| Per-file comparison | identical (tests, skips, status) in every file; test_hip_alloc_cache.py: `test_peer_access` skipped "Requires two devices with memory pool access support" | |
+| Held tests (alone) | 15 `test_large.py` tests OK, `test_examples.py` Ran 53 OK (231 s); 16 of 16 rc=0 | 17 + 53 + 4 copy + 1 fill |
+| C++ examples (HIP, Ninja, clang) | 27 of 27 targets built; ctest 4 of 4 passed (cubin_launch_test, source_include_test, apic_visualization_smoke, apic_visualization_cpu_smoke) | same |
+
+`Warp CUDA error` lines in the suite logs: 3 x 719 and 2 x 1 in test_launch/test_tape (provoked by passing tests, as Phase 4), plus 7 x 906 legacy-stream capture refusals in test_streams (`test_legacy_stream_wait_during_capture`, `test_readback_during_capture`, both OK; the same 906 lines 1.17's laptop suite had, Phase 4 happened to show none). No hipError, HSA_STATUS, memory access fault, traceback, timeout or Display 4101 in any log.
+
+Not run, by the laptop rules: `test_tape_record_func_jacobi_cuda_0` and `test_tape_record_func_jacobi_capture_cuda_0` (about 200 back-to-back launches); `test_copy_large_stride_*` (4) and `test_fill_large_cuda_0` (about 8 GB); `test_large_arrays_cpu` and `test_large_arrays_cuda_0` (about 2.1 GiB allocations each). The 100-million-segment sort check of `03b2533f` is not in the Windows suite and was not run; its Linux evidence stands. `test_peer_access` itself needs two GPUs and skips here, so the subprocess change is exercised only by the Linux two-GPU sessions. `jargon.py --port warp-1.18` clean; the Windows documentation (`078091a5`) is in the head.
+
+No question for jeff.

@@ -736,3 +736,5 @@
 {"kind":"phase","ts":"2026-12-23T19:37:20Z","phase":"test","seconds":7.23,"exit":8,"cmd":"bash D:/Develop/moat/agent_space/w118win/smoke.sh"}
 {"kind":"phase","ts":"2026-12-23T20:17:55Z","phase":"test","seconds":2425.189,"exit":0,"cmd":"bash D:/Develop/moat/agent_space/w118win/runfiles.sh"}
 {"kind":"phase","ts":"2026-12-23T20:23:42Z","phase":"test","seconds":303.271,"exit":0,"cmd":"bash D:/Develop/moat/agent_space/w118win/heldrun2.sh"}
+{"kind":"phase","ts":"2026-12-23T20:25:00Z","phase":"test","seconds":37.798,"exit":0,"cmd":"bash D:/Develop/moat/agent_space/w118win/cppex.sh"}
+{"kind":"session","ts":"2026-12-23T20:26:40Z","epoch":1798057600.304895,"event":"end","platform":"windows-gfx1151"}
