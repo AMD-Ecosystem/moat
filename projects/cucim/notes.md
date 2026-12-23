@@ -928,3 +928,101 @@ The environment is a `cp -al` copy of the porter job's, with paths rewritten in 
 ### Questions for Jeff
 
 The two of "Porter round 4" stand, with the same recommendations: fix `cuda-read-hangs-on-bad-tile-size` (yes) and fix `cuda-border-patch-unfilled-row` (yes), each in its own commit in the next porter round. This review adds none.
+
+## CUDA 12.8 compile check at 70e6681 (2026-12-23, linux-gfx950, no NVIDIA GPU)
+
+Fork `moat-port` 70e6681 (round 4) against upstream 529796fc, with f8daea5 built again beside them, so round 4's own effect is measured. nvcc and NVRTC 12.8.93, GCC 13.3, CMake 4.4.5, Python 3.12.3, CuPy 14.3.0 (`cupy-cuda12x`). Run time: **`cuda-not-validated`** (no NVIDIA GPU; no kernel ran). Notes only: no state, lock or fork change.
+
+**Result: no compile or link regression. Both round-4 fixes work on CUDA: `cufile_stub.cpp.o` is byte-identical to upstream's again, and the outside consumer compiles and runs with nvcc against both headers. One small difference in `helper.h` is left (below).**
+
+"Review 3" passed the same head on another host while this ran, and lists this check as owed; this section answers it.
+
+### The findings of the check at f8daea5
+
+| finding | at 70e6681 |
+|---|---|
+| 1. `cuFileDriverClose_v2` looked up instead of `cuFileDriverClose` | **Fixed.** See "cuFile names". |
+| 2. `cufile_driver.cpp` when `cuFileDriverGetProperties` fails | Unchanged, deliberate: the message is printed as upstream; the cache sizes become 128 MiB where upstream leaves 0. Failure path only. |
+| 3. `dynlib/helper.h` interface | **Fixed** for the vector overload, mode -1 and `unload_library(nullptr)`. One difference is left; see "helper.h". |
+| CMake warning about the unused `CUCIM_ENABLE_HIP` in cuslide2 | Still there, cosmetic. |
+
+### cuFile names
+
+Three independent looks give the same names, in the same order, at upstream and 70e6681 (14 lookups, 13 names; `cuFileDriverOpen` is looked up twice):
+
+- **Object:** `cufile_stub.cpp.o` is byte-identical. It holds both `cuFileDriverClose` (the lookup) and `cuFileDriverClose_v2` (the function the stub defines, renamed by `cufile.h`). At f8daea5 only the `_v2` string is there.
+- **Preprocessor:** the CUDA branch expanded against the 12.8 `cufile.h`.
+- **Run on the host:** each tree's stub object, linked into a small program, loads the toolkit's libcufile 1.13.1, and `LD_DEBUG=symbols` lists the `dlsym` calls. Upstream and 70e6681 ask for `cuFileDriverClose`, f8daea5 for `cuFileDriverClose_v2`.
+
+### helper.h
+
+| test, with nvcc | upstream | f8daea5 | 70e6681 |
+|---|---|---|---|
+| `consumer.cpp` of round 4, as `.cpp` and as `.cu`, C++17 and C++20, `-Wall -Wextra -Werror` for the host compiler | `bad 0` | does not compile (vector overload) | `bad 0` |
+| the same as `.cu`, C++11 and C++14 | `bad 0` | not run | `bad 0` |
+| the same against the installed `include/` | `bad 0` | not run | `bad 0` |
+| `cucim_tests "[test_dynlib.cpp]"` | no such test | no such test | 3 cases, 24 assertions pass |
+
+- **Left over, not blocking:** upstream's header includes `../macros/defines.h`; ours does not. Outside code that includes only `helper.h` and uses a macro from there (tested: `CUCIM_PLATFORM_LINUX`) compiles against upstream and not against 70e6681. Nothing in the tree depends on it. Adding `#include "cucim/macros/defines.h"` would close it. "Review 3" found the same and asks for it in the next porter round.
+- `get_last_load_library_error()` with no pending error returns an empty string; upstream builds a `std::string` from a null pointer. An improvement, no valid caller is affected.
+
+### C++ build
+
+`./run build_local <component> release` for libcucim, cuslide, cuslide2, cumed and cucim, all three commits at the same absolute path. All components and the wheel build at each.
+
+| compared | upstream / 70e6681 | f8daea5 / 70e6681 |
+|---|---|---|
+| compile commands, 1294 | `-DCUCIM_ENABLE_HIP=0` added to 33; new `test_dynlib.cpp` | new `test_dynlib.cpp` |
+| compiler warnings | same | same |
+| link lines, 299 | same, except `test_dynlib.cpp.o` in `cucim_tests` | same exception |
+| objects, 863 | 860 identical, 1 new | 862 identical, 1 new |
+| NEEDED, RUNPATH, SONAME, exported and undefined dynamic symbols | same | same |
+| installed files (2652 in `install`, 36 for the plugins, 1 for the binding) | same lists; 5 differ | same lists; `helper.h` and `libcucim.so` differ |
+| wheel `cucim_cu12-27.2.0`, 364 files | same list and metadata | same list and metadata |
+
+- The 3 objects that differ from upstream (4 at f8daea5): `cucim_plugin.cpp` (only `Plugin::try_load`, the inlined error path of `helper.h`), `cufile_driver.cpp` (the default size in the constructor, and line numbers), `ifd.cpp` (line numbers).
+- The 5 installed files are those found at f8daea5: `helper.h`, `cucim-config.cmake`, `cucim-targets.cmake`, `libcucim.so`, `cucim.kit.cuslide`.
+- `cucim_tests` without a GPU or sample files: 13 passed and 4 failed cases at upstream and f8daea5, 16 and 4 at 70e6681. The same 4 assertions fail at upstream and 70e6681. The Python binding loads at all three.
+
+### Device code
+
+No CMake target compiles a `.cu` file; CuPy compiles them at run time. **Nothing under `python/` differs between f8daea5 and 70e6681**, so round 4 cannot change device code. The kernels of upstream and 70e6681 were compiled again with NVRTC, behind the same no-op stand-in for the CUDA runtime; test results under it mean nothing. **Every recorded kernel compiled, at both commits and both targets.**
+
+| upstream / 70e6681 | sm_80 | sm_90 |
+|---|---|---|
+| kernels recorded | 7722 / 7780 | 7533 / 7599 |
+| failed to compile | 0 / 0 | 0 / 0 |
+| paired | 7551 | 7300 |
+| paired, device code really differs (one fresh NVRTC process per kernel) | 59 | 61 |
+
+| source | pairs, sm_80 / sm_90 | device code |
+|---|---|---|
+| `pba_kernels_2d.h`, `pba_kernels_3d.h` | 4 and 2 / 4 and 2 | same |
+| `_hessian_det_appx.cu`, `blob.cu` | 4 and 4 / 4 and 4 | same |
+| `histogram_median.cu` | 96 / 96 | same |
+| `histogram_rank.cu` | 20 / 18 | same |
+| spline prefilter | 698 / 698 | same |
+| regionprops intensity | 47 / 47 | same |
+| separable filtering | 564 / 559 | some differ (`cast()`) |
+| all kernels with `cast()`, separable included | 2661 / 2456 | 59 / 61 differ |
+
+- As at f8daea5, the extra `convert<B>()` call in `cast()` is the only cause of the real differences: with `(B)a` put back, all of them give upstream's code. The opcodes that differ are loads, stores, moves, integer arithmetic and branches. `HFMA2.MMA` also appears, only in the form `-RZ, RZ, constant`, which loads a constant. Results should not change; speed was not measured.
+- The counts differ a little from the check at f8daea5 because tests stop early without a GPU and not at the same place each time. Kernels seen at one commit only: 117 (sm_80) and 230 (sm_90) of the 70e6681 ones contain `cast()`; with upstream's `cast()` text all but 2 give the same code (the `cast()` effect again). The others contain no port text that a CUDA compiler sees, except the regionprops type spelling (`long long` for `int64_t`), which made no difference in the 94 pairs.
+- The sm_80 numbers join the main run and a rerun of the test files that had unpaired kernels. The rerun was cut at 100 s, at 96% or later. The main run of 70e6681 at sm_80 was stopped at 99% (16644 of about 16840 results; no new kernel in its last minutes). The other three main runs finished.
+
+### Not covered
+
+- Anything at run time: GPU decoding, cuFile I/O, the nvJPEG hang, speed.
+- cuslide2 with a real nvImageCodec. It loads the library with dlopen and builds against the headers in the tree; the library was not installed, and the directly linked variant (`WITH_DYNAMIC_NVIMGCODEC=OFF`) was not built.
+- `CUCIM_STATIC_GDS=ON`, debug builds, CUDA 13, GCC 14.
+- The anisotropic distance transform stops in CuPy's Thrust sort without a GPU; its raw kernels are in the PBA files above.
+
+### Commands
+
+As in the check at f8daea5, once per commit, then:
+
+    nvcc -std=c++20 -Xcompiler -Wall,-Wextra,-Werror -Icpp/include consumer.cu -ldl -o consumer && ./consumer      # "bad 0"
+    build-release/bin/cucim_tests "[test_dynlib.cpp]"
+    # stubload.cpp: #include "cufile_stub.h", then int main() { CuFileStub s; s.load(); }
+    nvcc -std=c++20 -DCUCIM_ENABLE_HIP=0 -DCUCIM_SUPPORT_GDS=1 -DCUCIM_STATIC_GDS=0 -Igds/include -Icpp/include stubload.cpp <cufile_stub.cpp.o> <platform.cpp.o> -ldl -o stubload
+    LD_LIBRARY_PATH=/usr/local/cuda-12.8/lib64 LD_DEBUG=symbols ./stubload 2>&1 | grep -E 'symbol=cuFile.*libcufile'
