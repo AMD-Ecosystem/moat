@@ -1829,3 +1829,116 @@ None. The rulings covered the round.
 For faults-memory-streams.md or diagnosis.md. HIP keeps the last error per thread, and PyTorch checks it after its next kernel launch. A HIP call made outside torch (ctypes, a small extension) that returns an error and is handled by the caller still breaks the next unrelated torch operation: `hipExtGetLinkTypeAndHopCount` with a bad ordinal made a later `torch.zeros` raise `AcceleratorError: CUDA error: invalid device ordinal`. Call `hipGetLastError()` after a handled failure; reading the error clears it. Mocked tests do not show this; make the call fail on a real GPU.
 
 To call a HIP function torch does not expose, look it up through torch's extension module, `ctypes.CDLL(torch._C.__file__, mode=os.RTLD_NOLOAD)`. The lookup searches the module's dependencies, so it finds the runtime torch uses, with no library name to guess and no second copy loaded. (physicsnemo)
+
+## Review 2026-12-23, round 7 delta (linux-gfx1100, reviewer, fleet job rx7900-20261222-164721-review6)
+
+Requested by Jeff Daily: review `137e9d2d..a5efc2d5` (porter round 7) on a PCIe pair, with the code run. The GPUs are two AMD Radeon Pro W7800 48GB (gfx1100), at PCI buses 0x26 and 0x46: the dispatcher pinned `HIP_VISIBLE_DEVICES=1,3`, a different pair of the same model from the earlier rounds (`0,1`). `ulimit -c 0`, a timeout on every GPU run, one GPU suite at a time. A child agent fact-checked every finding from the source; its corrections are folded in.
+
+**Verdict: review-passed at `a5efc2d5`, no blocking finding.** One of 20 static-shard runs was unexplainedly slow (see Evidence). The query reports PCIe (type 2) in both directions, and both ranks choose funcol with no rendezvous, no probe and no warning.
+
+### Environment
+
+The review-5 job's venv was hard-linked (`cp -al`) into this job, and the 151 text files naming that job were replaced by rewritten copies. The originals are unchanged (checksums of two of them checked), and no non-`.pyc` file or symlink in the copy names another job. The fork is a fresh clone at `a5efc2d5`, and each suite ran from its own clone. torch `2.13.0+rocm10.2.0`, Warp `1.17.0+rocm10.2.amd0`.
+
+To hide the GPUs here use an empty `HIP_VISIBLE_DEVICES`. `HIP_VISIBLE_DEVICES=-1` aborts the process in the SDK (`agent.cpp:216 Sequence '-1' ... not recognized`), unrelated to this port.
+
+### Port Review: physicsnemo (moat-port, delta 137e9d2d..a5efc2d5)
+
+All non-blocking.
+
+1. `physicsnemo/domain_parallel/shard_utils/halo_scatter.py:367-374`: `_warn_funcol` ends every warning with "PHYSICSNEMO_HALO_BACKEND overrides the choice". That is the right hint when the query failed, but not after a lost signal or with mixed links: `symm_mem` then skips the link check and the probe, and a wait on a lost signal spins forever (deferral `torch-symm-mem-signal-hang-gfx1100`). Fix: give the hint only for a failed query, or add that forcing `symm_mem` skips these checks and can hang.
+2. No committed test makes the real HIP call. One test replaces `ctypes.CDLL`, the other `_hip_link_type`, and a query that always fails only makes `test_halo_scatter_symm_mem_equivalence_1d` skip. A ROCm GPU test could assert that `_hip_link_type(0, 1)` answers (two GPUs), and that a bad ordinal raises `RuntimeError` and the next torch operation works (one GPU).
+3. `:367-374`: with warnings turned into errors, `_warn_funcol` raises on rank 0 only, while the other ranks go on to the exchange and would wait for it. Reproduced on two gloo ranks with a failing mocked query and `simplefilter("error")`: rank 0 raised, rank 1 returned False. New in this round, and narrow.
+4. Finding 5 of the round 6 review (a local error inside the probe leaves peers waiting) is unchanged, as the porter says.
+
+### What the porter asked to be checked
+
+- **Collectives:** the two extra `all_gather_object` calls run only after an all-reduce answered no, so all ranks enter them together, and `next(...)` always finds an error. World size 1 passes the link check with no links. Read by two reviewers, and run for the cases below.
+- **The loaded runtime:** `dladdr` puts `hipExtGetLinkTypeAndHopCount`, `hipGetLastError` and `hipLaunchKernel`, looked up through `torch._C`, in `_rocm_sdk_core/lib/libamdhip64.so.7`. That is the only `libamdhip64` mapped, before and after, also with Warp initialized and with a second copy of the library first on `LD_LIBRARY_PATH`.
+- **Constants:** ROCm 10.2 `hsa/hsa_ext_amd.h:2550-2570` has PCIE 2 and XGMI 4; the signature at `hip/hip_runtime_api.h:2841` matches the call.
+- **Error clearing:** needed and working. With `hipGetLastError()` disabled, the rank whose query failed crashed in the next `torch.zeros` (`AcceleratorError: CUDA error: invalid device ordinal`). With it, tensor operations, an all_reduce and `synchronize` ran after the failure.
+- **CUDA path:** `_check_symm_mem_ipc`, `_symm_mem_usable` and `select_halo_backend` are textually identical to `137e9d2d`. With `torch.version.hip` forced to None: one rendezvous, no link query, no probe. Not run on NVIDIA.
+- **`wp.init()`:** `init()` creates the runtime only once. The callers opened all go on to use Warp, CPU paths included.
+
+### Evidence
+
+`probe.py` (the porter's, extended: library check, tensor operations and all_reduce after the choice), two NCCL ranks:
+
+| case | both ranks chose | steps run | warning (rank 0 only) |
+|---|---|---|---|
+| real query, 3 runs | funcol, 0.03 to 0.35 s | none | none |
+| ranks number the GPUs in opposite order (real) | funcol, type 2 both ways | none | none |
+| real failing call (ordinal 99) on both ranks, on rank 0, on rank 1 | funcol | none | `returned HIP error 101` |
+| real failing call (a GPU with itself) | funcol | none | `returned HIP error 1` |
+| symbol missing (planted) | funcol | none | `undefined symbol` |
+| XGMI on rank 1 only (mocked) | funcol | none | `XGMI links only some of the group's GPUs (HSA link types [2, 4])` |
+| XGMI on both (mocked), real signals | funcol, 10.1 s | rendezvous, probe | `a signal between the GPUs was lost in the probe` |
+| each rank sees one GPU | funcol | none | `the GPU of rank 1 is not visible to rank 0` |
+| the same, link check bypassed | funcol | rendezvous | `the workspace rendezvous failed (... detected allocations from overlapping devices ...)` |
+| `torch.version.hip = None` | symm_mem | rendezvous | none |
+| failing call on rank 0, `hipGetLastError()` disabled | crash, as expected | - | - |
+
+Suites, `PHYSICSNEMO_HALO_BACKEND` unset, one Inductor cache per rank:
+
+| suite | runs | result |
+|---|---|---|
+| static shard: `torchrun --standalone --nproc-per-node 2 -m pytest test/ --multigpu-static -p no:cacheprovider -p lane_plugin -rfE --timeout=900 -q` | 10, then 10 more with a stall logger | 1071 passed, 235 xfailed, 4 failed in all 20; the failures are `test_knn_1dmesh` x4 (deferral `physicsnemo-sharded-knn-unregistered-op`). 123 to 197 s, except run 7 at 990 s (below) |
+| halo file: `torchrun --standalone --nproc-per-node 2 -m pytest test/domain_parallel/test_halo_scatter_compile.py --multigpu-static -p no:cacheprovider -p lane_plugin -rs -q --timeout=250` | 5 | 4 passed, 8 skipped (6 cpu, 2 equivalence, with the new skip text) in every run, 19 to 21 s |
+| dynamic shard: `python -m pytest test/ --multigpu-dynamic -p no:cacheprovider -rfEs --timeout=900 -q` | 1 | 36 passed, 0 failed, 7:41 |
+| `python -m pytest test/distributed/test_halo_scatter_gloo.py -p no:cacheprovider`, GPUs hidden | 1 | 17 passed, 1:56 |
+| `test/mesh/spatial/test_cluster_tree.py -k fresh_process` | before / after | with the `physicsnemo` package of `137e9d2d`: 1 failed, `'NoneType' object has no attribute 'cuda_devices'`; at the head: 1 passed |
+| `test/core/test_function_spec.py` | 1 | 24 passed |
+
+In every static and halo run both ranks logged type 2 and only `-> funcol`, and the warning function was never called.
+
+**One slow static run, not explained.** Run 7 took 990 s and then ended with the same results as the others. It did not hang, but about 14 minutes were lost. The link query and the transport choice came 57 s before its end, against 49 s in run 6, so the time was lost before this round's halo code ran. No kernel log was readable and no test timed out. The host was busy with another job's CPU tests at the time, which may or may not be the cause. Ten more runs, with a logger that names any test running over 40 s and prints its stacks, took 123 to 136 s and logged no stall. The other nine runs of the first ten, and the ten of round 6, had none either.
+
+Planted faults in scratch copies, new gloo tests only: no `hipGetLastError()`, PCIe's value used for XGMI, peers taken by rank number, the warning on every rank, and no agreement after the rendezvous each fail an assertion; no agreement after the link query deadlocks and was killed at 75 s.
+
+**Gates:** `jargon.py --port physicsnemo` clean, `audit-commits` OK, `audit-clean` OK, `prose.py` clean on both messages, `ruff check` and `ruff format --check` clean on the six files, fork tree clean and 0 commits behind `main`. Titles 51 and 63 characters, `[ROCm]` only on `a5efc2d5`, `Signed-off-by: Jeff Daily`, "Authored with Claude.", no trailer. Nothing was pushed to the fork.
+
+**Not covered:** NVIDIA, GPU partitions (CPX), more than two GPUs, and a machine where only some links are really XGMI. The XGMI side rests on the porter's MI300X runs.
+
+### Squash list (commit messages only, do not block)
+
+- `a5efc2d5`: replace "Two GPUs connected over PCIe were not run with this change" with the result here: two Radeon Pro W7800 over PCIe report PCIe both ways and choose the all-to-all transport without a warning.
+- `a5efc2d5`: say that the missing symbol and the PCIe answers on MI300X were simulated.
+- `a5efc2d5`: "PyTorch's symmetric memory cannot rendezvous in that layout either" was measured with torch 2.13 on one MI300X pair and now on one W7800 pair; name the version.
+- `a5efc2d5`: say that the torchrun suites used one Inductor cache per rank.
+- The porter's own item: when `a5efc2d5` is folded into `137e9d2d`, drop amdsmi from the message, and drop `0ace1970`, which is now redundant. The two `137e9d2d` amdsmi and mocking items of round 6 fall away with that; the two `4a52180f` items of round 5 still stand.
+
+### Lessons
+
+"A failed HIP call made through ctypes surfaces later as a torch error" agrees with what was measured here. When promoting it, note that this was seen for one function (`hipExtGetLinkTypeAndHopCount`, errors 1 and 101). The amdsmi numbering remark in the round 6 review still holds for ports that use amdsmi.
+
+### Questions for Jeff
+
+1. **Should findings 1 to 3 (warning text, a real-GPU test of the query, warnings turned into errors) be fixed before validation, or left for a later round?** Recommendation: leave them and validate `a5efc2d5` now. None affects the transport chosen, any fix moves the head and makes both platforms validate again, and they can go into the next round that has to touch this code.
+2. **Is one unexplained slow static run in 20 acceptable for passing this round?** Recommendation: yes. It finished with the usual results, the time was lost before the changed halo code ran, and it did not come back in ten instrumented runs. The gfx1100 validator should load the logger below in its static runs, so that a repeat names the test.
+
+### Stall logger (`stall_plugin.py`, `PYTEST_ADDOPTS="-p stall_plugin"`)
+
+Do not use `faulthandler.dump_traceback_later` for this: here it crashed pytest with SIGSEGV at its first dump, in 2 of 2 runs.
+
+```python
+# logs phases and tests over 5 s; a thread logs the current test and the Python stacks (taken with the GIL) when one runs over 40 s
+import os, sys, threading, time, traceback, pytest
+B = os.environ["LOGSEL"] + ".stall.rank" + os.environ.get("LOCAL_RANK", "0")
+F = open(B, "a", buffering=1); T0 = time.time(); cur = ["startup", T0]
+def w(m): F.write(f"{time.strftime('%H:%M:%S')} +{time.time()-T0:.0f}s load {os.getloadavg()[0]:.0f} {m}\n")
+def watch():
+    while True:
+        time.sleep(20)
+        if time.time() - cur[1] > 40:
+            w(f"STALL {time.time()-cur[1]:.0f}s in {cur[0]}")
+            for t, f in sys._current_frames().items():
+                if t != threading.get_ident(): F.write("".join(traceback.format_stack(f)[-6:]) + "--\n")
+threading.Thread(target=watch, daemon=True).start(); w("start")
+def pytest_collection_finish(session): w(f"collected {len(session.items)}"); cur[:] = ["run", time.time()]
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_protocol(item, nextitem):
+    cur[:] = [item.nodeid, time.time()]; yield
+    if time.time() - cur[1] > 5: w(f"{time.time()-cur[1]:.1f}s {item.nodeid}")
+    cur[:] = ["between tests", time.time()]
+def pytest_sessionfinish(session): w("finish")
+```
