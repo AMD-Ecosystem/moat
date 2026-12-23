@@ -167,6 +167,32 @@
       "upstream_issue": null,
       "created_at": "2026-12-23T04:15:54Z",
       "decided": null
+    },
+    {
+      "id": "cuslide-lzw-read-past-end",
+      "kind": "other",
+      "component": null,
+      "summary": "Upstream cuCIM: a corrupt LZW tile makes the decoder read past the end of the compressed data (cpp/plugins/cucim.kit.cuslide/src/cuslide/lzw/lzw_libtiff.cpp:439, 451), because the end-of-data check was removed from NextCode. Shown under ASan. Reached by the default plugin on CUDA and ROCm, and by cuslide2 on ROCm. Waits for Jeff: fix it in the shared decoder?",
+      "refs": [
+        "projects/cucim/notes.md Review 6"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-23T05:24:39Z",
+      "decided": null
+    },
+    {
+      "id": "cuslide-jpeg2000-subsampled-rgb-read-past-end",
+      "kind": "other",
+      "component": null,
+      "summary": "Upstream cuCIM: a JPEG 2000 tile with subsampled chroma decoded as RGB (compression 33005) reads past the component buffers (cpp/plugins/cucim.kit.cuslide/src/cuslide/jpeg2k/color_conversion.cpp:377-382). Shown under ASan. Reached by the default plugin on CUDA and ROCm, and by cuslide2 on ROCm (also for 34712). Waits for Jeff: fix it in the shared decoder?",
+      "refs": [
+        "projects/cucim/notes.md Review 6"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-23T05:24:39Z",
+      "decided": null
     }
   ]
 }

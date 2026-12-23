@@ -1705,3 +1705,98 @@ Copied libraries look for ROCm relative to the Python package. Without `LD_LIBRA
 4. **A patch across the image border keeps one unfilled row per empty tile on the GPU (upstream code, `cuda-border-patch-unfilled-row`). Fix it in the next porter round?** Recommendation: yes, in its own commit with a test against the CPU path; the wrong pixels are silent.
 5. **`rocJpegDestroy` crashes after a failed `rocJpegCreate` in ROCm 10.3.0rc1; `main` is fixed. Ask the rocJPEG team to take the one-line fix into 10.3?** Recommendation: yes, while 10.3 is a release candidate; the draft comes to you first.
 6. **rocJPEG returns `EXECUTION_FAILED` instead of `HW_JPEG_DECODER_NOT_SUPPORTED` on a GPU without a JPEG decoder (`rocjpeg-no-decoder-wrong-status`). Prepare a bug report?** Recommendation: yes, after a repeat on the 10.4 nightly with `noring.c` and a search for existing issues. cuCIM no longer depends on it.
+
+## Review 6 2026-12-23 (linux-gfx942, fork 64ddce3)
+
+Verdict: `review-passed`. Range c8b93f4..64ddce3, eight commits, 12 files, read commit by commit. One child agent read the diff on its own, a second tried to refute each finding; it refuted none, and the text below has its corrections. Nothing was pushed to the fork. Finding 1 of "Review 5" (no JPEG decoder) and its findings 2 to 4 are fixed.
+
+None of the findings blocks: no valid file gave wrong pixels, a wrong error or an invalid memory access. Findings 1 to 4 need a damaged or hostile file. The next porter round should fix all of them. D is `cpp/plugins/cucim.kit.cuslide2/src/cuslide/nvimgcodec`, C is `cpp/plugins/cucim.kit.cuslide/src/cuslide`.
+
+### To fix in the next porter round
+
+1. **D/hip_decoder.cpp:359: the CPU path allocates and fills whatever tile size the file declares.** It uses `checked_mul3`, which only catches an overflow; the GPU path (:558) uses `checked_tile_size` (2 GiB, `CUCIM_MAX_TILE_BYTES`). A 300x420 image with TileWidth 16000000 takes 6 GB, and one with 2130706560 asks for about 760 GB. Several threads do this at once, also for empty tiles. The default plugin raises OverflowError for a region inside the image. Use `checked_tile_size` if `stream.is_tiled`. Not for strips: one strip of more than 2 GiB is valid. Add a test.
+2. **D/hip_decoder.cpp:388-400, C/jpeg2k/color_conversion.cpp:377-382: heap over-read for a JPEG 2000 tile with subsampled chroma that is decoded as RGB** (33005, or 34712 without YCbCr photometric). `has_jpeg2000_size` checks only the image size. Shown under ASan with a 64x64 codestream with 2x2 chroma. The default plugin reaches the same upstream function for 33005; CUDA's cuslide2 does not. In the same place, a 12-bit codestream under an 8-bit tag is cut to its low 8 bits without an error. Require equal component sizes and 8-bit precision, in cuslide2 or in `libopenjpeg.cpp` for both plugins (question 3).
+3. **C/lzw/lzw_libtiff.cpp:439 and :451: a corrupt LZW tile is read past its end.** Upstream removed libtiff's end-of-data check from `NextCode` (:228). Both plugins reach it. There is no fixed bound. The usual result is an error, but if the bytes behind the tile happen to complete it, the pixels come from other heap memory. The port's own test `lzw_corrupt` relies on the over-read ending in an error. Same question 3.
+4. **D/hip_decoder.cpp:405-409: a Deflate tile that decodes to too few bytes is accepted**, and the missing part is background (or, with a predictor, what differencing makes of it). LZW and uncompressed tiles raise an error. `decode_deflate` never looks at `out_size`. The default plugin has the same gap. Compare with `stored_size`, because a short last strip is valid.
+5. **codespell fails, so upstream's pre-commit would fail**: `renderD ==> rendered`, C/jpeg/librocjpeg.cpp:81, 140, 145. c8b93f4 had one of them, `main` none; the "codespell clean" of round 6 was wrong for that file. CONTRIBUTING.md:94 says to extend `ignore-words-list` in `python/cucim/pyproject.toml`; with `renderd` added it passes.
+6. **`test_cuslide2_rocm.py`: no test fails if rocJPEG is never used.** GPU pixels are only compared with an upper bound, which libjpeg-turbo meets. On a GPU with a decoder, assert that stderr has no "JPEG tiles are decoded on the CPU with libjpeg-turbo" for the 4:2:0, 4:4:4 and RGB files.
+7. **README.md:191, `CUCIM_MAX_DECODER_THREADS`**: not "the number of CPU threads for a read". With a cache, a single read decodes one tile after another; so do JPEG tiles that rocJPEG refuses; and each group of 64 patches of a batch has its own set of threads.
+8. **D/hip_decoder.cpp:564-578: GPU memory is kept per directory and device until the image is closed.** Measured: 8 open 4096x4096 JPEG images keep 446 MiB, 56 MiB each; the default plugin keeps 2 MiB. A data loader with hundreds of open slides can run out of memory. At least say so in the README.
+
+### The points the review was asked to check
+
+- **The two failures with `ENABLE_CUSLIDE2=1` would fail on CUDA too** (read, not run). `test_load_rgba_image_metadata` wants shape `[32, 32, 4]` for a one-channel file, but CUDA's `num_channels` is nvImageCodec's plane count (`nvimgcodec_tiff_parser.cpp:827`) and nothing in cuslide2 expands to RGBA. `test_load_slow_path_warning` wants a message that only the default plugin's source contains (C/tiff/ifd.cpp:327). Upstream's `ci/` never sets `ENABLE_CUSLIDE2`.
+- **The double delete is upstream's and CUDA has it.** `tiff.cpp` with the `#ifdef` block taken out, which is upstream's text, was built with ASan and a file opened through a `shared_ptr` on the CPU only: "attempting double-free" in `~TIFF`, called from the handle's deleter. With the block: clean. The plugin itself does not hit it, because `parser_open` moves the handle out of the object first; `TIFF::open` and `cuslide2_tests` do. HIP-only is correct but needlessly narrow: without the guard it is right for `parser_open`, `parser_close` and the constructor's error path as well.
+- **Speed of JPEG batches**: the porter's explanation is right, now measured. 256 patches on the tile grid: cuslide2 50 ms, cuslide 48 ms. At random places, batches of 64: 137 ms against 52 ms, with 669 tile decodes instead of 256. `batch_size=256` does not help (149 ms), because `NvImageCodecProcessor` splits batches into groups of 64.
+- **Installed wheel**: tested, see below. The fleet guard allowed the installs, since the venvs are inside `$FLEET_VENV`.
+- **Pre-commit**: ruff 0.16.3 check and format, shellcheck and whitespace clean; codespell 2.4.3 see finding 5. The command in bf73790's Test Plan (README.md only) was run and passes, so that line can stay. The config has no clang-format hook. clang-format 23.1.8 with the repository's style would change 45 diff lines in `hip_decoder.cpp`, 7 in `hip_tiff_parser.cpp` and none in the other new code; `tiff.cpp` has the same 201 as upstream's version. Not a finding. The copyright hook was not run.
+
+### Results (MI300X, ROCm 10.2.0 wheels, CuPy 14.2.0 ROCm wheel, Python 3.12.3; everything built from a clean clone at 64ddce3)
+
+| check | result |
+|---|---|
+| `./run build_local all release`, HIP, all targets, and the wheel | rc 0; cuslide2 has 25 targets, RUNPATH `$ORIGIN:$ORIGIN/../../_rocm_sdk_core/lib`, no undefined nvimgcodec symbol; `libnvimgcodec` occurs only in an error text |
+| README install, new venv | rc 0, `pip check` clean |
+| installed wheel, reader tests, default plugin | 275 passed, 2 skipped (no openslide there; upstream gh-626), 0 failed |
+| installed wheel, the same with `ENABLE_CUSLIDE2=1` | 273 passed, 2 skipped, the 2 failures above |
+| source tree, reader tests, default plugin | 276 passed, 1 skipped, 0 failed |
+| source tree, `ENABLE_CUSLIDE2=1` without the two cuslide2 files | 183 passed, 1 skipped, the same 2 failed (the porter counted 172 passed; the 11 more were not traced) |
+| `cuslide2_tests` | rc 1: 4 of 5 cases, 1439 of 1440 assertions; private `philips_tiff_000.tif` |
+| `cuslide_tests` | rc 1: 2 of 3 cases, 1252 of 1253 assertions; same file |
+| `cucim_tests` | rc 1: 19 of 20 cases, 1174 of 1175 assertions; same file |
+| skimage, core, tests/unit/core, source tree, `GPU_PINNED_MIN_XFER_SIZE=100000` | 17505 passed, 0 failed, 245 skipped |
+| no JPEG rings (`noring.so`), installed wheel, both plugins | one warning, pixels of the CPU path, rc 0 |
+| `LIBVA_DRIVER_NAME=radeonsi`, both plugins | RuntimeError with `ROCJPEG_STATUS_NOT_INITIALIZED`, rc 0 |
+| ASan and UBSan, CPU path, 32 valid files | clean |
+| the same, 74520 files with a few changed bytes | 304 stops: 112 LZW (finding 3), 23 JPEG 2000 (finding 2), the other 158 exceeded ASan's allocation limit or the time limit, and 11 were rejected as too large an allocation; those looked at declare a huge tile (finding 1). No invalid access in the new files themselves |
+| `jargon.py --port cucim`, titles, trailers, ASCII | clean; branch not behind `main` |
+
+The test runs above all had `GPU_PINNED_MIN_XFER_SIZE=100000` set.
+
+**Pixels**, own 1100x1000 images with noise, installed wheel; largest difference for the whole image, an inner region and 40 patches in batches:
+
+| file | cuslide2 CPU to source | cuslide2 GPU to CPU | CPU, cuslide2 to cuslide | GPU, cuslide2 to cuslide |
+|---|---|---|---|---|
+| uncompressed, LZW, LZW with predictor, Deflate, JPEG 2000 (33005) | 0 | 0, 0, 0 | 0, 0, 0 | not supported by cuslide |
+| JPEG 4:2:0 | lossy | 8, 7, 8 | 0, 0, 0 | 0, 0, 0 |
+| JPEG 4:4:4 | lossy | 3, 3, 3 | 0, 0, 0 | 0, 0, 0 |
+| JPEG RGB | lossy | 1, 1, 1 | 0, 0, 0 | 0, 0, 0 |
+
+No fallback warning appeared for JPEG, so rocJPEG decoded it. 8 is more than the porter's 6 for 4:2:0 because these images have more noise; the default plugin gives the same pixels.
+
+### Squash list (commit messages only)
+
+The porter's list stands, except that bf73790 may keep its codespell line. The ASan result can go into cd61701's message if the guard is removed.
+
+### Owed
+
+- The CUDA check with a real nvcc at 64ddce3, running on mi355 in parallel; its result was not seen here. The CUDA side was only read here and looked unchanged.
+- A real Aperio and a real Philips slide; only synthetic files were read.
+- Unchanged: a GPU without a JPEG decoder (gfx1034), the gfx1100 runs, a manylinux_2_28 build of the wheel, Python 3.13 and 3.14.
+
+### Commands
+
+Build, install and suites as in "Porter round 7 (cuslide2)" and the README. For ASan, the host sources of the plugin were compiled again with the commands in `compile_commands.json` plus `-fsanitize=address,undefined -g -O1`, and linked with the libraries in `link.txt` of `cuslide2_tests`. Programs, with `ASAN_OPTIONS=detect_leaks=0:protect_shadow_gap=0`:
+
+    // double delete: argv[1] is any TIFF file
+    { auto t = std::make_shared<cuslide::tiff::TIFF>(argv[1], O_RDONLY); t->construct_ifds(); }
+
+    // damaged files: every directory, whole image, CPU
+    TiffFileParser p(file); uint8_t* out = nullptr; const IfdInfo& i = p.get_ifd(0);
+    decode_ifd_region_nvimgcodec(i, nullptr, 0, 0, i.width, i.height, out, cucim::io::Device("cpu"));
+
+Always cap memory (`ulimit -v`, or `max_allocation_size_mb` for ASan) when reading damaged files with cuslide2 before finding 1 is fixed. Tile size of finding 1:
+
+    tifffile.imwrite(f, np.zeros((300, 420, 3), np.uint8), photometric="rgb", tile=(128, 128), compression="lzw")
+    with tifffile.TiffFile(f, mode="r+") as t: t.pages[0].tags["TileWidth"].overwrite(16000000)
+    # ulimit -v 60000000; ENABLE_CUSLIDE2=1 or 0; CuImage(f).read_region((0, 0), (64, 64))
+
+### Questions for Jeff
+
+1. **Apply the `~TIFF` double-delete fix to CUDA builds too?** Porter's question 1. Recommendation: yes, without the guard and without the `[ROCm]` prefix. ASan shows the double free with upstream's own code, and the change is right in every normal ownership path. It needs one mi355 compile.
+2. **Speed up JPEG batches in cuslide2 before the first release?** Porter's question 2. Recommendation: no. It is only slow when patches share tiles (137 ms against 52 ms for 256 patches), the plugin is opt-in, and the default one is fast. The later fix is to keep decoded tiles between groups; a larger batch does not help.
+3. **New: fix the two over-reads (findings 2 and 3) in the shared cuslide decoders, so that the default plugin and CUDA users get the fix too?** Both are upstream bugs on damaged files. Recommendation: yes, each in its own commit without the `[ROCm]` prefix; a HIP-only check in cuslide2 would leave the default plugin open.
+4. **A TIFF with one bad tile size hangs `read_region(device="cuda")` of the default plugin (`cuda-read-hangs-on-bad-tile-size`). Fix it in the next porter round?** Unchanged. Recommendation: yes, in its own commit without the prefix.
+5. **A patch across the image border keeps one unfilled row per empty tile on the GPU (`cuda-border-patch-unfilled-row`). Fix it in the next porter round?** Unchanged. Recommendation: yes, with a test against the CPU path.
+6. **`rocJpegDestroy` crashes after a failed `rocJpegCreate` in ROCm 10.3.0rc1; `main` is fixed. Ask the rocJPEG team to take the fix into 10.3?** Unchanged. Recommendation: yes, while 10.3 is a release candidate; the draft comes to you first.
+7. **rocJPEG returns `EXECUTION_FAILED` on a GPU without a JPEG decoder (`rocjpeg-no-decoder-wrong-status`). Prepare a bug report?** Unchanged. Recommendation: yes, after a repeat on the 10.4 nightly and a search for existing issues.
