@@ -1038,6 +1038,10 @@
     {
       "id": "test:module-variants",
       "evidence": "test_module_variants.py 13 OK with the allocation cache on and off on two MI300X at bf826edc (Porting session 2), 9 OK on windows-gfx1151 (Porting session 9), and in every e52e8c16 suite; validations at e52e8c16 (notes: 'Validation 2026-12-23 (linux-gfx950|linux-gfx942|linux-gfx1100|linux-gfx1201|windows-gfx1151, validator), e52e8c16'): gfx950 one GPU 9459 OK (skipped=149); gfx942 two-GPU full suite 13767 with 5 known intermittents (4 #16355 pool-off copies, the texture trap child), each OK alone 3 of 3; gfx1100 two-GPU 13779 OK and one-GPU 9461 OK on HIP 1 (each HIP 0 suite had one radix bit-range intermittent, OK alone, present in 1.17.0 too per 'Radix-sort intermittent, 1.17.0 vs 1.18 (linux-gfx1100)'); gfx1201 9461 OK (skipped=149) at --maxjobs 2 (third start; the first two stopped on the false out-of-memory below Warp, 'Investigation: gfx1201 false out-of-memory'); windows-gfx1151 206 files, 9442 tests OK"
+    },
+    {
+      "id": "feature:cmake-build-hip",
+      "evidence": "configure on the ROCm-only laptop (no nvcc, CUDA_PATH/CUDA_HOME/CUDACXX unset, ROCm 10.2 SDK on PATH) at e52e8c16 stops at CMakeLists.txt:52 warp_check_rocm_only_host with the build_lib.py / -DWARP_ENABLE_CUDA=OFF message (notes: CMake configure check (windows-gfx1151), e52e8c16)"
     }
   ],
   "scoped_out": [
@@ -1098,10 +1102,6 @@
     {
       "id": "test:nvidia-libmathdx",
       "reason": "no NVIDIA GPU has run the shared-code segmented-sort change (67342f9f, 03b2533f in sort.cu); the plan's V100 row and 'Ruling: segmented sort copy-back (2026-12-21)' ask for the fork's CUDA build with test_utils, test_apic* and test_tile_sort (Porting session 7, 'For the gfx942, nvcc and V100 jobs'); Slurm down since 2026-12-21. What exists: 'CUDA GPU check of the fork at 5c5d62d4' (CUDA 12.9 with libmathdx on a V100: test_tile_sort and test_tile_reduce in release and debug, test_texture 149, test_texture_compiler 28, test_func_inline 10 with the PTX checks, all tile files 1016 OK), still valid for everything but sort.cu: 5daf7903 is invisible to nvcc ('CUDA compile check (mi355), 5daf7903', release PTX identical) and the rest after it is sort.cu, docs and HIP-only tests; the NVIDIA-wheel checks of the upstream behaviors ('Debug-mode tile radix sort on NVIDIA', 'Captured in-place bsr_axpy on NVIDIA', 'Struct sort with a texture field on NVIDIA')"
-    },
-    {
-      "id": "feature:cmake-build-hip",
-      "reason": "the optional CMake build's configure-time stop on a ROCm-only host (warp_check_rocm_only_host before project()) is not shown at any 1.18 head; plan, Build classification asks for it because CMakeLists.txt changed on both sides and merged cleanly. Needs: cmake -S <src at e52e8c16> -B <tmp> -G Ninja with no nvcc and no CUDA_PATH/CUDA_HOME/CUDACXX, ROCm SDK first on PATH, expecting the 'No CUDA Toolkit was found, but ROCm was' stop (warp-1.17 notes, 'Last two surface items at 01543347')"
     },
     {
       "id": "feature:segment-offset-validation",

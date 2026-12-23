@@ -5358,3 +5358,13 @@ The last two need only a job (a CUDA 13.4 compile on a host with that toolkit, a
 1. **gfx1250 (Q1).** The MI450 host is still in use by another container, so no 1.18 run exists at any head. Under your ruling (a) the release waits. Keep waiting, ship `gfx1250` and `gfx1250-strict` unrun (option (b) of Q1), or leave them out of the 1.18 wheel (option (c))?
 2. **V100 parity for the segmented-sort change.** Your 2026-12-21 ruling asks for a V100 run of the changed cases with the fork's CUDA build. Slurm has been in maintenance since then. Wait for it, or accept the compile-only CUDA evidence for 67342f9f and 03b2533f? Both `feature:segment-offset-validation` and `test:nvidia-libmathdx` stay owed until you rule or the run happens.
 3. Still open from earlier sections, unchanged here: the defer/now ruling on `rocprim-segmented-radix-sort-capture-grid-limit` (re-review at be309f82), the gfx1201 false out-of-memory questions ("Investigation: gfx1201 false out-of-memory"), and whether to chase the radix bit-range intermittent ("Radix-sort intermittent, 1.17.0 vs 1.18 (linux-gfx1100)").
+
+## CMake configure check (windows-gfx1151), e52e8c16
+
+2026-12-23, primary session, for the owed surface entry `feature:cmake-build-hip`. CPU only, no GPU use. Source: the release clone `D:\Develop\warp` detached at `e52e8c16fc25dbf1348823e1792c98b4789a32ca`. `CUDA_PATH`, `CUDA_HOME` and `CUDACXX` unset, no `nvcc` on PATH (`which nvcc`: none), the Phase 4 build venv `agent_space/w118win/bvenv` (ROCm 10.2 SDK, `rocm-sdk.exe`) first on PATH, a fresh build directory under `agent_space`:
+
+```
+cmake -S D:/Develop/warp -B <tmp>/b -G Ninja
+```
+
+Result: configure stops as intended. The message ends "build supports NVIDIA GPUs and CPUs only; build Warp for AMD GPUs with build_lib.py (see docs/user_guide/installation.rst), or configure a CPU-only CMake build with -DWARP_ENABLE_CUDA=OFF.", raised from `CMakeLists.txt:52 (warp_check_rocm_only_host)`, then "-- Configuring incomplete, errors occurred!". `git status --porcelain` in the clone stayed empty; the build directory was removed. `feature:cmake-build-hip` moved to `covered` citing this section.
