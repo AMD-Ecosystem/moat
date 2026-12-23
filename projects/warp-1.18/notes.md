@@ -51,6 +51,8 @@ Added by the linux-gfx1100 two-GPU session of 2026-12-23:
 - `TestDevices.test_devices_can_access_self_cuda_1` failing with `False != True` is test order, not load: it fails whenever `TestHipAllocCache.test_peer_access` ran earlier in the same worker ("Two-GPU session (linux-gfx1100), be309f82"). Fixed in `e52e8c16` (porting session 11); from there on a failure is something new.
 - With both W7800 cards visible, run one pool of 8 workers. Six pools with 24 workers in all stalled for about 8 minutes.
 
+Added by the linux-gfx942 validation at `e52e8c16` (2026-12-23): `TestTileOOB.test_cuda_shared_tile_oob_reports_tile_index_cuda_*` is a load intermittent of the same kind as the texture trap test: its child can hit the 120 s limit when a pool of 8 workers shares the GPU. Rerun it alone (about 1 s) before calling a failure.
+
 ## Intake screen and planning (2026-12-17, windows-gfx1151 host, intake and planner)
 
 Intake: a release line of an already-adopted fork, so the screen is a formality. `set-intake warp-1.18 fork` (duplicate effort: the previous line `release/1.17.0.amd0`, this project's dependency; viable yes), then `screened` (the fork exists). `utils/licenses.py scan-nvidia warp-1.18` on the fork clone: the same 4 license-notice files as 1.14-1.17 (`README.md`, `licenses/cuda-LICENSE.txt`, `licenses/libmathdx-LICENSE.txt`, `licenses/nanovdb-LICENSE.txt`), no proprietary source. Git LFS: the clone carried LFS's `pre-push`; moved to `.git/hooks/pre-push.lfs-original`, then `protect-fork warp-1.18` installed the fork guard.
@@ -4563,3 +4565,75 @@ None new from this run. The question in porting session 11 (rerun or `binary-equ
 
 ### Surface
 No entry moved.
+
+## Validation 2026-12-23 (linux-gfx942, validator), e52e8c16
+
+Requested by jeff Daily (away until 2027-01-04). Fleet job `mi300-20261223-091523-warp118-reval-gfx942-prompt`, two MI300X (`AMD Instinct MI300X HF`, 192 GiB, `gfx942:sramecc+:xnack-`, SPX/NPS1), dispatcher pin `HIP_VISIBLE_DEVICES=0,1` kept, amdgpu 6.16.13, `amd-smi process -g 0 1` empty at the start and end. No lock (validation). A full rerun after the test-only delta `be309f82..e52e8c16` (`warp/tests/cuda/test_hip_alloc_cache.py` +3), including the two-GPU session. No carry-forward was used.
+
+**Verdict: completed at `e52e8c16`.** No regression against the `be309f82` runs. The two-GPU full suite is not clean: 5 of 13767 tests failed, 4 pool-off copies (ROCm/rocm-systems#16355) and the known texture trap child, and each passes alone 3 of 3. One one-GPU tile run had a timeout in another trap test, which passes alone 20 of 20. **The failure the delta targets is gone:** `test_peer_access` and `test_devices_can_access_self_cuda_1` both pass in the two-GPU full suite.
+
+### Environment and build
+- Job venv (Python 3.11.18), ROCm 10.2.0 already there as links to the image's packages (`python -m rocm_sdk version`), so not installed again. Added usd-core 26.11, nlopt 2.11.0, `build`, py-spy 0.4.4, then numpy 1.26.4 again.
+- Fresh fork clone at `e52e8c16fc25dbf1348823e1792c98b4789a32ca`, `git lfs pull`, `git lfs fsck` OK, `protect-fork` installed, push URL `DISABLED`.
+- `python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx942 -j 112 --no-rocm-rpath` -> "Warp build succeeded", 40 warning lines as before. `warp.so` sha256 `13ac02165f9e8a238b6415e79de485d36ac0f5a2cbd4f04b210a2f12ca4f5d1f`, RUNPATH `$ORIGIN`.
+- `python -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64` -> `warp_lang-1.18.0+rocm10.2.amd0-py3-none-manylinux_2_28_x86_64.whl`, 37,196,487 bytes, sha256 `df8595785537466fc40bfbf002ddef68fa3360b789e941eab6823b335ee5d3d3` (one target, a development wheel), `Requires-Dist: rocm<10.3,>=10.2`. Installed with `--no-deps`; its `warp.so` equals the build's. **Every test ran from this installed wheel.**
+- Every run: `ulimit -c 0`, `timeout -k 30`, a fresh `WARP_CACHE_PATH`, cwd outside the tree. The compiler's own cache outside `WARP_CACHE_PATH` was not cleared, which is probably why repeated tile runs are much faster (215 s, then 42 s); not checked.
+
+### One-GPU runs and the CPU-only suite
+`python -m warp.tests -s autodetect ...`. One pool per GPU, GPU 0 and GPU 1 side by side, the CPU-only suite beside them. "Per test" is a comparison of the JUnit files with "Validation 2026-12-23 (linux-gfx942, validator), be309f82".
+
+| run | GPU | result | per test against `be309f82` |
+|---|---|---|---|
+| CPU-only (`HIP_VISIBLE_DEVICES=`), `--maxjobs 24` | none | Ran 4396 in 87.7 s, **OK (skipped=653)** | identical |
+| tile, `-p "test_tile*.py" --maxjobs 8` | 0 | Ran 1021 in 215.0 s, **FAILED (errors=1, skipped=17)** | one test differs, below |
+| the same again, nothing else running | 0 | Ran 1021 in 41.9 s, **OK (skipped=17)** | counts equal |
+| the same | 1 | Ran 1021 in 215.3 s, **OK (skipped=17)** | identical |
+| tile with `--warp-debug` (`suite.py`, one case left out as in "For validators") | 0 | Ran 1020 in 346.1 s, **OK (skipped=17)** | identical |
+
+- The error: `TestTileOOB.test_cuda_shared_tile_oob_reports_tile_index_cuda_0`, `subprocess.TimeoutExpired` at the test's 120 s limit. Its child traps the GPU on purpose. Alone it passes 10 of 10 on each GPU in about 1 s, and it passes in the repeated tile run, the full suite and both debug runs. warp-1.15 has the same timeout under load on gfx942 and gfx950, where it was accepted as load-induced. The kernel log shows the GPU's queues oversubscribed before it. No stack of the child was taken.
+- The kernel log's "retry page fault" at address 0 from `SQC (inst)` is what this kind of trap test leaves; it also appears when the test passes.
+
+Allocation cache off (`WARP_ENABLE_HIP_ALLOC_CACHE=0`, GPU 1, `--maxjobs 6`), all OK with the counts of `be309f82`, 0 error lines: test_utils 115 (skipped=3), test_hash_grid 46, test_sparse 66, test_deterministic* 116 (2), test_hip_alloc_cache 13 (11), test_graph 46 (7), test_linear_solvers 53 (2), test_core_library_binary 4 (1), test_apic* 182 (7).
+
+### Two-GPU session: the 15 files, p2p forced
+`python -m warp.tests -s autodetect -p <file>.py`, `check_p2p()` forced True through `sitecustomize.py`, SDMA on. test_mempool, test_hip_alloc_cache and test_async ran alone with `--maxjobs 6`. The other twelve ran four at a time with `--maxjobs 2` (the last review's way), where the `be309f82` session ran them one at a time; the driver logged queue oversubscription during that part and nothing failed.
+
+| file | result | file | result |
+|---|---|---|---|
+| test_peer | 5 OK (skipped=1) | test_hip_alloc_cache | 24 OK (skipped=2), 2 error lines (OOM test) |
+| test_mempool | 12 OK (skipped=2) | test_unified_memory | 54 OK (skipped=10) |
+| test_multigpu | 5 OK | test_array_fill_capture | 8 OK |
+| test_streams | 56 OK (skipped=4), 15 error lines (14 x 906, 1 x 900) | test_capture_mode | 6 OK |
+| test_graph | 78 OK (skipped=12) | test_utils | 169 OK (skipped=6) |
+| test_ipc | 8 OK | test_kernel_attributes | 39 OK (skipped=2) |
+| test_sparse | 103 OK (skipped=1) | test_devices | 20 OK |
+| test_async | 6317 OK (skipped=2784), 220.1 s | | |
+
+**6904 tests, 0 failures, 2824 skipped, every test with the same status as in "Two-GPU session (linux-gfx942), be309f82".** 2791 skips are "HIP cannot revoke memory pool peer access". No "Peer-to-Peer transfers not supported" skip, so the override took.
+
+### Two-GPU session: suites, one at a time
+| run | result | per test against the `be309f82` session |
+|---|---|---|
+| full default suite, `--maxjobs 16` | Ran 13767 in 678.7 s, **FAILED (failures=4, errors=1, skipped=206)**, 27 error lines | same 13767 ids and skips; only the tests below and that session's own intermittents differ |
+| debug tiles, `GPU_MAX_HW_QUEUES=1`, `suite.py --warp-debug -p "test_tile*.py" --maxjobs 8` | Ran 1481 in 30.6 s, **OK (skipped=33)** | identical |
+| tile, default mode, `HSA_ENABLE_SDMA=0`, `--maxjobs 8` | Ran 1482 in 42.3 s, **OK (skipped=33)** | not run there |
+
+| test failing in the full suite | what | alone |
+|---|---|---|
+| `TestAsync.test_copy_f2fi_d2d_SrcPoolOn_DstPoolOff_Stream1_NoGrad_Graph_AccessSrcDst` | 125184 of 1000000 wrong | 3 of 3 OK |
+| `TestAsync.test_copy_s2c_d2d_SrcPoolOff_DstPoolOff_Stream1_NoGrad_Graph_AccessDstSrc` | 124928 of 1000000 wrong | 3 of 3 OK |
+| `TestAsync.test_copy_s2f_d2d_SrcPoolOn_DstPoolOff_Stream0_NoGrad_Graph_AccessBoth` | 250112 of 1000000 wrong | 3 of 3 OK |
+| `TestAsync.test_copy_s2s_d2d_SrcPoolOff_DstPoolOff_NoStream_NoGrad_NoGraph_AccessSrcDst` | 124928 of 1000000 wrong | 3 of 3 OK |
+| `TestTexture.test_texture_sample_rejects_32bit_int_cuda_0` | child timed out after 120 s | 3 of 3 OK (about 6 s) |
+
+- The four copies have the #16355 signature (a pool-off destination, one or two eighths wrong), and all 6317 `test_async` cases pass in the file run. Four in one run is inside the recorded range (0 to 6 per run for this line). None of the four failed in the two `be309f82` two-GPU runs.
+- `test_devices_can_access_self_cuda_1` passes in the suite and alone 3 of 3. One run does not prove that by itself, since it failed in only one of the two earlier runs; the review's 5 of 5 ordered reproducer does.
+- Error lines: 14 x 906, 6 x 719, 4 x 1, 2 x 2, 1 x 900, the usual two-GPU set. The log was silent for over 200 s near the end; the stack shows `test_large_launch_very_large_kernel` (209 and 215 s), not a stall.
+
+### Gates
+Modified tracked files in the clone: none. `jargon.py --port warp-1.18`: clean (it needs a local `release-1.18` branch in a fresh clone). `surface.py check warp-1.18`: fully accounted for; no entry moved. ROCm install and build are documented in `docs/user_guide/installation.rst`. **CUDA compile not repeated:** the delta is Python test code only, so the compile at `be309f82` (porting session 10) still describes what nvcc builds.
+
+Not run: a separate one-GPU full suite (the two-GPU suite contains all 9459 of its test ids), the default-mode two-GPU tile run with SDMA on (it stalls on this host, see warp-1.17), and the C++ examples.
+
+### For jeff
+No question; nothing blocks this record. Porting session 11's question (carry-forward or rerun) needs no answer for gfx942: it was rerun.
