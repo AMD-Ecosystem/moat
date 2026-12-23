@@ -1903,6 +1903,68 @@ The six bodies of `test_xsf.py`, for both archs. The old fusion joins the preamb
 - Three more fusions that need one xsf header, and so compiled before the round: `wofz(z) + erfi(z)` and `sici(z)[0] + shichi(z)[1]` have identical SASS. `digamma(z) * x` does not, but computes the same. In its PTX only register names differ, and which of two registers is set to 0 before it is copied to the other. In SASS that gives other registers on sm_90, and on sm_80 also two moves in place of two `NOP`s.
 
 So 761155aac did regress CUDA for `digamma_erfi_indexing`, and 736e805b4 repairs it. This answers item 1 of "What the review must check" in fix round 2, except for running the tests, which needs an NVIDIA GPU.
+## Review 2026-12-23 (linux-gfx942, reviewer): delta 761155aac..736e805b4
+
+Verdict: **review passed at 736e805b4**. No blocking finding. Finding 1 of the review of 761155aac is fixed. The rest of that review stands for 761155aac, and finding 2 (conflicts with upstream `main`) is still open for jeff. Nothing was pushed to the fork or posted upstream. A child agent checked the statements about the preambles, and its corrections are included.
+
+### The guard
+
+- `to_xsf` and `from_xsf` are defined only in `cupyx/scipy/special/_xsf.py`. All users (`_dawsn`, `_digamma`, `_erfi`, `_lambertw`, `_sici` twice, `_wofz`) take the guarded text from there. The guard starts on its own line in each preamble, and `xsf::cxx::complex` is declared before it in any order.
+- `test_xsf.py`: 6 of 6 fail with the `_xsf.py` of 761155aac (`redefinition of 'to_xsf'`) and 6 of 6 pass at 736e805b4.
+- The tests cover all four preambles on the old fusion, but only two (`digamma.h`, `erf.h`) on the new fusion. The pair run below covered the other two there, and they pass.
+
+### Fusing pairs from every family
+
+A script fused `a(...) + b(...)` for functions with different preambles (61 of them) and compared the result with the same expression without fusion.
+
+| tree | pairs that use one of the seven functions of this round, by order of the two preambles | compile and match | fail to compile |
+|---|---|---|---|
+| a6e01258f versions of the six files | 673 | 358 | 315 |
+| 736e805b4 | 703 | 541 | 162 |
+
+- No pair that worked with the old files fails at 736e805b4, 162 that failed now work, and no result differs. All pairs among the seven functions pass, on both fusion paths.
+- The order of the preambles depends on string hashing, so this ran with several hash seeds. 335 of the 368 pairs ran in both orders. The old files ran on the binaries of the new tree, because the round's other changes do not matter for this question.
+- 9 of the 162 failures did not come up in the same order with the old files. They have the same errors and the same partner functions as the others.
+
+**The remaining failures are older than this round and do not block it.** The files that cause them are unchanged since a6e01258f:
+
+1. Other preambles repeat names without a guard: `MACHEP` (`_beta.py:32`, `_expn.py:37`, `_gammainc.py:49`, `_zeta.py:37`), `MAXLOG` (`_beta.py:30`, `_expn.py:38`, `_gammainc.py:50`, and a macro in `_gamma.py:105`), `polevl`, `Gamma`, `lgam`, `A`, `EUL` and others. In one run over all 61 preambles, 579 of the 1867 fused bodies it compiled fail (item 2 included), for example `beta` with `gammainc`.
+2. Four preambles are an `#include` with no newline at the end (`_voigt_profile.py:9`, `_wright_bessel.py:6`, `_ellip.py:239-240`). The old fusion joins preambles without a separator (`cupy/_core/fusion.pyx:604`), so an `#include` that follows one of them lands on the same line and is ignored: `no member named 'digamma' in namespace 'xsf'`. It happens only in one of the two orders. The round made this less common, because its preambles now end with a newline.
+
+### Tests at 736e805b4
+
+MI300X, ROCm 10.2 Python packages, numpy 2.0.2, scipy 1.17.1, on a copy of the porter's tree. `HIP_VISIBLE_DEVICES=6`, `ulimit -c 0`, a timeout around every run.
+
+| target | result |
+|---|---|
+| `special_tests` | 507 passed, 37 skipped |
+| `core_tests/fusion_tests` | 576 passed, 35 skipped, 1 xfailed |
+| `fusion_tests/test_misc.py`, 20 times | 20 times 31 passed, 2 skipped |
+| full suite, 8 lanes of 6 workers | 102915 passed (192 of them xpassed), 183 failed, 6 errors, 7547 skipped, 856 xfailed |
+
+- **No worker aborted.** The 20 repeats ran four at a time with 6 workers each, beside the full suite (48 workers), at a load average of 131 to 168. The suite ran the file once more and it passed. The abort seen once at 761155aac did not come back, and its cause is still unknown.
+- Against the suite run of the review of 761155aac, `TestFusionTuple::test_tuple` no longer fails and three tests are new. None of them uses the changed file, and each passed 9 of 9 repeats on both commits.
+  - `test_generator_api.py::TestLarge::test_large`: out of memory for 8.6 GB while the other runs shared the GPU.
+  - `TestEigsh::test_clustered_large_k_gaussian`: already known as intermittent on both trees.
+  - `test_linalg.py::TestRng::test_eigsh`: 2 of 6 eigenvalues wrong, once. Not seen before; it may be the same `eigsh` problem, which was not investigated.
+
+`ruff`, `jargon.py --port cupy` and `prose.py` on the message are clean.
+
+### Not covered
+
+- **CUDA.** Nothing ran or compiled for CUDA here (no toolkit on this host). The porter's item 1 is still open: compile the six bodies of `test_xsf.py` with NVRTC on the mi355 host. The guard is plain preprocessor text, so no problem is expected.
+- Wave32 and Windows have not run any commit of this audit round.
+
+### Squash list
+
+No addition. The porter's list and the list of the review of 761155aac both hold.
+
+### Questions for jeff
+
+1. Merge upstream `main` into `moat-fix-10467` before the platforms validate? Recommended: yes, as the next porter round, keeping the int64 checks (finding 2 of the review of 761155aac). The CUDA compile check should then run on the merged commit. Validating first means doing every platform twice.
+2. Fix the older fusion failures (repeated names, missing newlines) in this pull request? Recommended: no. They affect CUDA too and have nothing to do with ROCm; a separate small upstream pull request fits better.
+3. Record `AMD-Ecosystem/cupy` as `fork_url`? Recommended: yes. Pushes to `ROCm/cupy` work only through GitHub's redirect.
+4. Report the texture limits that vary between processes to ROCm? Recommended: yes, if the newest ROCm still shows them. Not checked in this review.
 
 ## Lesson for cuda-to-rocm: compare hard-coded enum values with the installed header
 
