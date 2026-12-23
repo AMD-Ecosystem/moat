@@ -5368,3 +5368,10 @@ cmake -S D:/Develop/warp -B <tmp>/b -G Ninja
 ```
 
 Result: configure stops as intended. The message ends "build supports NVIDIA GPUs and CPUs only; build Warp for AMD GPUs with build_lib.py (see docs/user_guide/installation.rst), or configure a CPU-only CMake build with -DWARP_ENABLE_CUDA=OFF.", raised from `CMakeLists.txt:52 (warp_check_rocm_only_host)`, then "-- Configuring incomplete, errors occurred!". `git status --porcelain` in the clone stayed empty; the build directory was removed. `feature:cmake-build-hip` moved to `covered` citing this section.
+
+## Heartbeat 2026-12-23 15:24 (primary)
+
+- Fleet: no running warp-1.18 jobs before this heartbeat; all earlier jobs already noted.
+- MI450 (linux-gfx1250): host-wide `/sys/class/kfd/kfd/proc` showed 0 processes over six samples 5 s apart (gpu_busy_percent stuck at 38 with no process, read as stale). Dispatched the gfx1250 evidence run at e52e8c16 as job mi450-20261223-152420-warp118-gfx1250-prompt (agent_space/warp118-gfx1250-prompt.txt, default and strict, segmented sort to 100M segments).
+- Slurm login node: still in maintenance; the V100 parity runs (67342f9f, 03b2533f) and `test:nvidia-libmathdx` stay owed.
+- Laptop: Windows work for this line is complete at e52e8c16; nothing needs it.
