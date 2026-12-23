@@ -2241,7 +2241,7 @@ Unit suites ok except Langevin: met. Python: only the 7 documented failures: met
 
 Evidence only, no role: no lock taken, no stage or platform state changed. One CPX slice of an AMD Instinct MI300X (gfx942), `HIP_VISIBLE_DEVICES=16` (dispatcher pin), amdgpu 6.16.13, kernel 6.2.0-25. One GPU process at a time, `ulimit -c 0`, `GPU_PINNED_MIN_XFER_SIZE=100000` in every GPU process (a host driver race corrupts pageable copies otherwise). Files built from `25592f72a8a6d4a6d2564696edfdc142a6696c33` in jeff's manylinux_2_28 container, used in place, never modified; `sha256sum -c SHA256SUMS` OK for all six before and after the runs.
 
-**Verdict: INCOMPLETE, so not yet "artifacts good". Everything that ran matches the validated builds exactly; no defect found. The cp312 Python GPU suite (check 2) and the same-seed Ordered ids (half of check 3) did NOT run.**
+**Superseded by "Part 2" below, which ran the missing checks: artifacts good.** Part 1 verdict as written: **Verdict: INCOMPLETE, so not yet "artifacts good". Everything that ran matches the validated builds exactly; no defect found. The cp312 Python GPU suite (check 2) and the same-seed Ordered ids (half of check 3) did NOT run.**
 
 | File | Bytes | sha256 |
 |---|---|---|
