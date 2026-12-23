@@ -230,6 +230,12 @@ Host: Radeon Pro W7800 48GB (gfx1100, warpSize 32, 64 KiB shared memory per bloc
 
 The total of 17441 tests is the same as on gfx942. No default-settings run of the whole suite was free of failures. All 13 failures are attributed to the device-to-host copy defect below, not to the port.
 
+Also run at 89e46bb: `cumed_tests` (passes), `cucim_benchmarks`, `cucim_primitives_benchmarks`, `cuslide_benchmarks`, `cumed_benchmarks` and `tiff_image` (all exit 0 on the generated 4096x4096 file). `cuslide_benchmarks` links the installed `install/lib/libcucim.so`, whose RPATH fits a wheel only, so it needs `$ROCM_PATH/lib` on `LD_LIBRARY_PATH`. `surface.json` now lists what is covered; the wheel and the cuslide2 parts are `owed`.
+
+### Reading non-JPEG tiles with `device="cuda"` aborts the process (upstream behavior)
+
+A deflate TIFF (`test_data/generated/tiff_stripe_4096x4096_256.tif`) reads exactly with `device="cpu"`, but with `device="cuda"` a worker thread throws `Unsupported compression method` and the process terminates. The check is upstream's: with a batch processor, `IFD::read_region_tiles` accepts JPEG only. The port did not change it, and no reader test covers it. It was read, not run, for CUDA, and LZW and JPEG 2000 take the same branch. So the plan's sentence that those codecs stay on the CPU "as they are on CUDA" holds for `device="cpu"` only; the README must not promise a CPU fallback for them. The libtiff line `Deflate compression support is not configured` is also upstream's (`zlib OFF`).
+
 ### Kernels the plan names, checked against SciPy on wave32
 
 Largest absolute differences: spline prefilter (order 3, mirror, both axes, 1 to 1100 lines, 33 to 40000 samples) 5.5e-7 for f4 and 6.7e-16 for f8, and 5.3e-7 for complex64 of shape (32769, 1025); distance transform `_pba_2d`/`_pba_3d` on seven shapes 4.5e-7; Gaussian filter in 2D and 3D, sigma 1, 3 and 6, three modes, 3.6e-7 for f4 and 5.6e-16 for f8; median (`histogram_median` where it applies) equal for u1, i1 and u2 with 5, 15 and 31 wide footprints. u2 over the full range needs more shared memory than the 64 KiB there is and takes the sorting path with cuCIM's own warning, as designed.
@@ -274,6 +280,7 @@ As in round 1, with `device-gfx1100` and `MAX_JOBS=8`; the venv was made with `u
 - **CUDA compile with nvcc on the mi355 host: still owed.** The list in round 1 stands; 89e46bb adds only a `CUCIM_ENABLE_HIP` block to `cufile_driver.cpp`.
 - **Re-run on gfx942 at 89e46bb:** `cucim_tests` with its exit status (expect 1 from the missing slide, not 139) and the reader tests. No kernel or Python file changed, so round 1's skimage and core results are for the same sources.
 - 89e46bb: hipFile is not closed when a process unloads libcucim without exiting. hipFile stays loaded (`RTLD_NODELETE`), so the cost is one open driver.
+- Non-JPEG tiles with `device="cuda"` abort the process, from upstream code (section above). Decide whether the port leaves it.
 - A failure in a parallel run that shows a run of zeros or stale values: rerun it alone before calling it a port defect.
 - Open from round 1, unchanged: corrupt JPEG tiles end to end on a GPU; `RocJpegProcessor::request` against `NvJpegProcessor::request`; `examples/cpp/CMakeLists.txt.examples.release.in` names the CUDA language; a real Aperio or Philips slide; a second GPU (`device="cuda:1"`); RPATHs in the copied `.so` files.
 

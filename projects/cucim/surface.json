@@ -211,7 +211,32 @@
       "added_by": "planner"
     }
   ],
-  "covered": [],
+  "covered": [
+    "benchmark:cucim_benchmarks",
+    "benchmark:cucim_primitives_benchmarks",
+    "benchmark:cumed_benchmarks",
+    "benchmark:cuslide_benchmarks",
+    "example:tiff_image",
+    "library:cufile_stub",
+    "option:CUCIM_INSTALL_BENCHMARKS",
+    "option:CUCIM_INSTALL_TESTS",
+    "option:CUCIM_SUPPORT_CUDA",
+    "option:CUCIM_SUPPORT_GDS",
+    "option:CUCIM_SUPPORT_NVTX",
+    "test:cucim_tests",
+    "test:cumed_tests",
+    "test:cuslide_tests",
+    "library:cucim",
+    "library:cucim.kit.cuslide",
+    "library:cucim.kit.cumed",
+    "module:_cucim",
+    "cuda:cupy-runtime-kernels",
+    "cuda:cccl-memory-resource",
+    "cuda:nvjpeg",
+    "cuda:cufile",
+    "test:python-skimage-core",
+    "test:python-clara"
+  ],
   "scoped_out": [
     {
       "id": "option:CUCIM_STATIC_GDS",
@@ -226,6 +251,31 @@
       "reason": "Chooses how NVIDIA nvImageCodec is linked; meaningless without it. The replacement codec layer is cuda:nvimagecodec, in scope."
     }
   ],
-  "owed": [],
+  "owed": [
+    {
+      "id": "benchmark:cuslide2_benchmarks",
+      "reason": "cuslide2 is the last phase by Jeff Daily's ruling of 2026-12-22 (notes.md, Rulings); not ported yet. HIP builds skip the plugin."
+    },
+    {
+      "id": "library:cuslide2_core",
+      "reason": "cuslide2 is the last phase by Jeff Daily's ruling of 2026-12-22 (notes.md, Rulings); not ported yet. HIP builds skip the plugin."
+    },
+    {
+      "id": "test:cuslide2_tests",
+      "reason": "cuslide2 is the last phase by Jeff Daily's ruling of 2026-12-22 (notes.md, Rulings); not ported yet. HIP builds skip the plugin."
+    },
+    {
+      "id": "library:cucim.kit.cuslide2",
+      "reason": "cuslide2 is the last phase by Jeff Daily's ruling of 2026-12-22 (notes.md, Rulings); not ported yet. HIP builds skip the plugin."
+    },
+    {
+      "id": "cuda:nvimagecodec",
+      "reason": "cuslide2 is the last phase by Jeff Daily's ruling of 2026-12-22 (notes.md, Rulings); not ported yet. HIP builds skip the plugin."
+    },
+    {
+      "id": "package:wheel",
+      "reason": "Packaging phase, before cuslide2 (notes.md, Porter round 2): the cucim-rocm-10-2 wheel, runtime-only install, RPATH of a source install, README ROCm section."
+    }
+  ],
   "removed_from_floor": []
 }
