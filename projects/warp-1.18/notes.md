@@ -47,6 +47,9 @@ Added by porter session 6 (2026-12-17/18, gfx1100):
 Added by the linux-gfx942 validation of 2026-12-23: run GPU suites one at a time per GPU. Two 8-worker tile runs side by side on one MI300X stalled in module load (queue oversubscription), in default mode too. `TestHipAllocCache.test_no_reuse_across_streams_cuda_0` failed once in an overloaded run (128 elements), unexplained; alone 10 of 10. Rerun it alone and record any new sighting.
 
 Added by the two-GPU session of 2026-12-23 (gfx942): expect the two-GPU full suite on MI300X to fail a few known intermittents (7 tests, then 2, in two runs; up to 6 of them #16355 pool-off copies). In a `d2d` case the lost block can also show up in the source readback. The debug tile suite passes on two GPUs with `GPU_MAX_HW_QUEUES=1`. The log is silent for up to about 3 minutes near the end of the full suite (`test_large_launch_very_large_kernel`); that is not a stall.
+Added by the linux-gfx1100 two-GPU session of 2026-12-23:
+- `TestDevices.test_devices_can_access_self_cuda_1` failing with `False != True` is test order, not load: it fails whenever `TestHipAllocCache.test_peer_access` ran earlier in the same worker ("Two-GPU session (linux-gfx1100), be309f82").
+- With both W7800 cards visible, run one pool of 8 workers. Six pools with 24 workers in all stalled for about 8 minutes.
 
 ## Intake screen and planning (2026-12-17, windows-gfx1151 host, intake and planner)
 
@@ -4137,3 +4140,65 @@ Modified tracked files in the clone: none. `jargon.py --port warp-1.18`: clean. 
 ### For jeff (none blocks the record)
 1. Question 1 of the one-GPU validation is answered: the two-GPU session ran, and it changes nothing in the platform record.
 2. Do you want a failure-rate comparison of the #16355 copies, 1.17.0 wheel against 1.18 on one MI300X host, before the release? These runs cannot tell a higher rate from chance.
+## Two-GPU session (linux-gfx1100), be309f82
+
+2026-12-23, requested by jeff Daily (away until 2027-01-04). This answers the open validator question "is one GPU enough at `be309f82`, or should the two-GPU session run" for gfx1100 by running it. Fleet job `rx7900-20261223-060629-warp118-val2gpu-prompt`, dispatcher pin `HIP_VISIBLE_DEVICES=0,1` kept: two AMD Radeon Pro W7800 48GB (gfx1100, wave32, 45 GiB usable), HIP 0 = `43:00.0`, HIP 1 = `46:00.0` (amd-smi GPUs 2 and 3); banner `CUDA peer access: Supported fully (all-directional)`. `amd-smi process` empty on every card before the runs, and on both of ours at the end. No lock, no platform state change (linux-gfx1100 stays `completed`), no fork edit or push, no GitHub write. Every GPU run under `ulimit -c 0`, `timeout -k 60`, a fresh `WARP_CACHE_PATH`, no `PYTHONPATH`, cwd `/tmp`; the planned runs through `utils/timeit.sh warp-1.18 test`.
+
+**Verdict: no library regression with two GPUs at `be309f82`.** The 15 files, forced p2p and the debug-mode tile files all pass on the first run. The full default suite has **one failure**, `TestDevices.test_devices_can_access_self_cuda_1`; it passes alone 3 of 3. Its cause is found: **the port's own test `TestHipAllocCache.test_peer_access` leaves device state behind**, so the failure depends on which tests share a worker (below). It is a defect in a test we ship, not in the library.
+
+### Environment and build
+- Job venv `$FLEET_VENV` (Python 3.11.18), ROCm 10.2.0 with `rocm-sdk-devel` already present (`python -m rocm_sdk version` 10.2.0), so no ROCm install. Added `usd-core==26.11`, `nlopt==2.11.0`, then `numpy==1.26.4`.
+- Clone at `be309f82c72ee5ee18ff7337397c6ff4f03783bc`, push URL `DISABLED`, LFS objects pulled (72 files, `git lfs fsck` OK, git-lfs 3.4.1 with its release sha256 checked), LFS `pre-push` moved to `pre-push.lfs-original`, `protect-fork warp-1.18`.
+```
+python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx1100 -j 32 --no-rocm-rpath
+python -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64
+python -m pip install --no-deps --force-reinstall dist/warp_lang-1.18.0+rocm10.2.amd0-py3-none-manylinux_2_28_x86_64.whl
+```
+- "Warp build succeeded", 40 `warning:` lines. Wheel 37,219,130 bytes, sha256 `238d7e039b4e1e0442707c96024b77b9543ac4ce3503a067d1afba4d4871875b` (gfx1100 only: a test wheel, not a release file). Installed `warp.so` (`8092f221...9992`) and `warp-clang.so` (`460fe925...cab5`) equal the wheel members; RUNPATH `$ORIGIN` only. Every run imports it from site-packages.
+
+### Results
+| run | result |
+|---|---|
+| full default suite, both GPUs, alone: `python -m warp.tests -s autodetect --maxjobs 8` | **Ran 13779 in 889.4 s, FAILED (failures=1, skipped=198)**, 27 error lines (14 x 906, 6 x 719, 4 x 1, 2 x 2, 1 x 900); cases `cpu` 3031, `cuda_0` 3265, `cuda_1` 3128, other 4355 |
+| 15 files, one runner per file | **4120 tests, 0 failures** (table below) |
+| forced p2p: `python p2p_forced.py warp.tests.cuda.test_multigpu warp.tests.cuda.test_streams warp.tests.cuda.test_unified_memory warp.tests.test_graph warp.tests.cuda.test_async` | **Ran 6510 in 116.6 s, OK (skipped=2810)**, 15 error lines (14 x 906, 1 x 900) |
+| debug tiles, both GPUs: `GPU_MAX_HW_QUEUES=1 python -m warp.tests -s autodetect --warp-debug --maxjobs 7 -p "test_tile*.py"` plus one `-k warp.tests.tile.<file>.` for each of the 32 files other than `test_tile_struct.py` | **Ran 1436 in 372.3 s, OK (skipped=33)**, 0 error lines, no hang |
+| `GPU_MAX_HW_QUEUES=1 python run_except.py debug warp.tests.tile.test_tile_struct test_tile_struct_constructor_assign_stack_cpu`, beside the row above | **Ran 45 in 34.4 s, OK** |
+
+- The full suite's test, skip, per-device and error-line counts equal session 6's two-GPU suite at `5daf7903`; the one failure is the difference. The forced p2p counts equal session 6's.
+- `check_p2p()` returns False here (IOMMU entries in sysfs), hence the forced run. In it `test_multigpu_pingpong`, `test_multigpu_pingpong_streams` and `test_graph_launch_array_access_mode_checked_peer_access_cuda_capture` run and pass; 2790 of the skips are the mempool access revocation gate.
+- Debug tile skips: 24 MathDx, 8 of the 64 KiB budget, 1 NVRTC. The left-out case is the upstream CPU assertion (deferral `warp-cpu-blocks-debug-broadcast-assert`). The hang reproducer without `GPU_MAX_HW_QUEUES=1` was not run, as instructed.
+- Other known intermittents did not appear in the full suite.
+
+The 15 files (`python -m warp.tests -s autodetect -p <file>.py`). Thirteen ran with `--maxjobs 2`, side by side with each other and with the forced p2p run, at most 8 workers in total; `test_mempool` and `test_hip_alloc_cache` ran afterwards, each alone, with `--maxjobs 8`:
+
+| file | result | `cuda_1` ok | file | result | `cuda_1` ok |
+|---|---|---|---|---|---|
+| test_peer | 5 OK (skipped=1) | 1 | test_hip_alloc_cache | 24 OK (skipped=2), 2 error lines (OOM test) | 10 |
+| test_mempool | 12 OK (skipped=2) | 3 | test_unified_memory | 54 OK (skipped=12) | 16 |
+| test_multigpu | 5 OK (skipped=2) | multi-device | test_array_fill_capture | 8 OK | 4 |
+| test_streams | 56 OK (skipped=4), 15 error lines | 24 | test_capture_mode | 6 OK | 3 |
+| test_graph | 78 OK (skipped=13) | 26 | test_utils | 169 OK (skipped=6) | 51 |
+| test_ipc | 8 OK | 4 | test_kernel_attributes | 39 OK (skipped=2) | 17 |
+| test_sparse | 103 OK (skipped=1) | 36 | test_devices | 20 OK | 6 |
+| test_async | 3533 OK | cross-device | | | |
+
+Every file has session 6's test, skip and `cuda_1` counts.
+
+### The failure: `test_devices_can_access_self_cuda_1`
+`test_devices.py:66`, `assertEqual(device.can_access(warp_device), wp.is_mempool_access_enabled(warp_device, device))`: `AssertionError: False != True`. Alone (`python -m unittest -v warp.tests.test_devices.TestDevices.test_devices_can_access_self_cuda_1`): 3 of 3 OK. First sighting on gfx1100; warp-1.17's notes have the same signature on gfx942, twice, without a cause.
+
+- **Mechanism.** With the HIP allocation cache on (the default), `Device.can_access()` follows peer access (`_is_mempool_allocator_access_enabled`, `context.py:9807`), while this upstream test compares it with mempool access. `test_peer_access` (`warp/tests/cuda/test_hip_alloc_cache.py:384`, ours) enables mempool access from `cuda:1` to `cuda:0`, which also enables peer access, and its `finally` puts back peer access only. HIP cannot revoke mempool access, so the process is left with peer off and mempool on. Any later `test_devices_can_access_self_cuda_1` in that worker fails.
+- **Proof.** `python -m unittest -v warp.tests.cuda.test_hip_alloc_cache.TestHipAllocCache.test_peer_access warp.tests.test_devices.TestDevices.test_devices_can_access_self_cuda_1` fails 2 of 2; the whole `test_hip_alloc_cache` module before it fails too. After `test_peer`, `test_mempool`, `test_async`, `test_unified_memory`, `test_multigpu`, `test_graph` or `test_ipc` it passes (once each). Setting the state by hand gives the same: mempool on, OK; then peer off, FAIL; peer on again, OK.
+- **Candidate fix, tried in a scratch copy only:** in the `finally`, restore peer access to `was_peer_enabled or wp.is_mempool_access_enabled(target_device, peer_device)`. The failing pair then passes (one run; the same harness with the shipped cleanup fails). Not committed: a fork change moves `head_sha`, and this job makes no fork push.
+- gfx942's two warp-1.17 sightings fit this cause, but that was not checked there.
+
+### Void first attempt (validator's mistake)
+The full suite was first started as six pattern parts side by side, 24 workers in all, each worker using both cards. All six logs stopped within 2 s of each other after about two minutes and stayed silent for about 8 minutes, with every worker at 100 % CPU and 115 and 127 queues on the two cards. They had started moving again when the runs were stopped, so it was a long stall, not a proven deadlock. No native stack: ptrace is not permitted in this container. Too many queues is the likely cause, not a proven one. Nothing from this attempt is counted above. Two cases had printed ERROR, `test_fem.example_diffusion_3d_cuda_0` and `test_fem.example_adaptive_grid_cuda_0`; the run was stopped before the runner printed why. Both pass in the full suite (5.5 and 9.5 s) and on their own, 3 of 3. One pool of 8 workers then ran the whole suite in 15 minutes.
+
+### Gates
+Integrity: `git -C projects/warp-1.18/src status --porcelain` empty at the end, `audit-clean` OK. `jargon.py --port warp-1.18` clean. The CUDA gate is recorded at this head (session 10), not repeated. No surface entry moved.
+
+### For jeff (none blocks this record)
+1. Fix `test_peer_access`'s cleanup in this line before the review PR, or carry it to the next line? It is test-only, but it ships in the wheel, and it can fail the two-GPU suite of anyone running it with the cache on. Fixing it now moves the head past `be309f82`, so the review and the platform records need the delta handled. No deferral was registered, because deferring it is your ruling.
+2. The question of the one-GPU gfx1100 validation is answered by this session. gfx942 and gfx1201 have no two-GPU run at `be309f82` in these notes yet; their sections ask the same question.
