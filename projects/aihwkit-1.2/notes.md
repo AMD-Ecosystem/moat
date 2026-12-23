@@ -2478,3 +2478,26 @@ Zero failures; the noise-std flake did not fire. Wall times are about 35 to 50 p
 - After all four are built and installed: set the stage to `ported` (the build completes the porter's work), then review of the two-commit delta, then the windows-gfx1151 verdict.
 - Dev line (aihwkit, 058d8c1 revalidation): not started.
 - `scan_o0_names.py` on the 758 scratch kernels: not run.
+
+### Update 2026-12-23: all four Windows wheels built and tested at ec1852cc (windows-gfx1151, laptop)
+
+Resumed with `./chain.sh 311 313 314` (same recipe as cp312; the build output was piped through `grep -v` for the torch-header dllimport/dllexport warning flood and its note/context lines, so each log is about 25 KB instead of 2 GB/h; no compiler flag or source change). Builds: cp311 11174 s (3h06m), cp313 10612 s (2h57m), cp314 10114 s (2h49m), cp312 about 3h23m; all rc 0. Stage then set to `ported` (`set-state aihwkit-1.2 windows-gfx1151 ported`). Fork clone `git status --porcelain` clean. No windows-gfx1151 verdict recorded (review has not run).
+
+| Wheel (1.2.0+rocm10.2.amd1) | Bytes | sha256 | scan_offload | scratch kernels (scan_o0) |
+|---|---|---|---|---|
+| cp311-cp311-win_amd64 | 22534909 | a9315dcb41bf82f02f68a0a50567ae626f11b09e23b2521ca4e4c4e5ceb7f810 | 22 targets, OK 0 | 758 of 5188 |
+| cp312-cp312-win_amd64 | 22535167 | 368b1e5f0e6b164e47ad72c879aeebc5c5cb70069f22a1a5beaf9bc3aeb0e508 | 22 targets, OK 0 | 758 of 5188 |
+| cp313-cp313-win_amd64 | 22534261 | fd4c3dee1102e39713edecdd310e60e73181e3609d93ba0cb38f4224b509c09d | 22 targets, OK 0 | 758 of 5188 |
+| cp314-cp314-win_amd64 | 22601607 | c8477e194471cc6678a6ed80470b807bdf59041cfd901c71bb61cc3827297ed8 | 22 targets, OK 0 | 758 of 5188 |
+
+All four plus SHA256SUMS are in `D:/Develop/release-assets/aihwkit-1.2/win-amd1/`. Every wheel reads `Version: 1.2.0+rocm10.2.amd1`, `torch==2.15.0+rocm10.2.0`, `rocm[libraries]<10.3,>=10.2`; installed `__version__` matches; `pip check` clean; `train_check.py` TRAIN OK on each (cp311 loss 0.1190 -> 0.0711, cp313 0.1097 -> 0.0808, cp314 0.1234 -> 0.0787).
+
+Tests, each wheel in its own clean venv (no build running; one GPU process at a time): all four give 577 passed / 60 skipped (17.8 / 17.8 / 18.8 s for cp311 / cp313 / cp314), 406 / 55 (9.5 / 9.5 / 9.4 s), 566 / 216 (35.2 / 33.8 / 34.0 s), 179 / 29 with 127 subtests (4.5 / 3.9 / 4.1 s); zero failures, and the noise-std flake did not fire. amd0 (cp312, 2026-12-10): 577/60 in 37.5 s, 406/55 in 14.6 s, 566/216 in 56.9 s, 179/29 in 5.5 s; cp313 amd0 had the flake (1 failed). Counts identical, wall times about 35 to 50 percent lower.
+
+### The 758 scratch kernels are not -O0
+
+`scan_o0_names.py` (cp312 pyd, gfx1151): all 758 use exactly 8 bytes of private segment. They sit in a few kernel families: kernelUpdateWBatchFunctor 506, kernelUpdateWBatchSharedWeightOutputFunctor 120, kernelUpdateWBatchSum 38, kernelUpdateWBatchSumBoundCheck 38, kernelPulseCounter 36, kernelUpdateGetCounts_Loop2 14, math 2, and one each of kernelRefreshWeights, kernelQuantizeInt, kernelAddSparsity, kernelMixedPrecTransfer. These are the update kernels that take a hiprand state pointer (one 8-byte spilled pointer/stack slot), a feature of -O3 code, not of unoptimized code. For comparison the 357bee1 dev-line pyd built at -O0 has all 5188 kernels on scratch with sizes 56 to 5920 bytes (median 912). The amd0 wheel scan was 5188 of 5188 too. Name lists: `D:/Develop/aih12w/v6/logs/names312.txt`, `names_devbefore.txt`.
+
+### Left
+
+Review of the two-commit delta, then the windows-gfx1151 verdict. Build logs: `D:/Develop/aih12w/v6/logs/` (build312.log.gz, build311/313/314.log, scan*.log, test*.out).
