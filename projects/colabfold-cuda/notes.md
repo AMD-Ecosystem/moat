@@ -8179,3 +8179,100 @@ Every card: the full af2, af3 (`--only=boltz2,intellifold2,opendde,openbind0,def
 
 1. **Mark the deferral `hip-pool-alloc-vs-stream-destroy-deadlock` as filed against ROCm/rocm-systems#10529?** Recommendation: yes. The issue's title names `hipMallocAsync` and `hipEventSynchronize`; the PR's title ("create the null stream before the pool lock in AllocateMemory") names this cause.
 2. **Pin gfx950's GEMMs as well, for speed?** Still open from the previous review, and the start-up fix it waited for is in. A 6MRR cf-af3 start takes 0.63 s pinned and 3.5 s as shipped on this card. Recommendation: its own change after this round is validated, with cf-af2 and cf-ef2 timed and the full gates run, since the folds' bytes change.
+
+## Validation 2026-12-23 (linux-gfx942, MI300X, validator; 3fb10e59, full run; TheRock ROCm 10.2.0 wheels, hipcc HIP 7.17.26434 / AMD clang 24 `bdc35841`): PASSED, every gate passes under ROCm 10.2 except the ruled `data-test59` under FP8
+
+Validator (Claude Opus 5.6), fleet job on the MI300X host, GPU 0 pinned by the dispatcher (`HIP_VISIBLE_DEVICES=0`). **Every number in this section is from that card, an AMD Instinct MI300X (linux-gfx942), built and run with ROCm 10.2.0.** These are the 10.2.0 TheRock wheels in the image's Python environment (`rocm`, `rocm-sdk-core`, `rocm-sdk-devel`, `rocm-sdk-libraries` and `rocm-sdk-device-gfx942` all read 10.2.0), the same ones the gfx942 porter's 44edb02f and 3fb10e5 rounds used. No ROCm 10.1 run was made: no 10.2 result needed a comparison.
+
+Scope: `moat-port` @ `3fb10e597c4b414ab7f9769ea288f7397ae75fbc` (head_sha = reviewed_sha), `cpp` @ `e81cee2d`, fresh recursive clone. GPU commands under `ulimit -c 0`; processes that needed a limit had TERM with a long kill delay; nothing hung and nothing was killed. Weights: the cached AF2 five, boltz2, intellifold2, opendde (v1), openbind0, ef2-fast-600m with esmc_600m; no AlphaFold 3 weights (`~/.cache/localfold/af3am-af3` checked absent before the af3 gate), no `--accept-model-terms`, an explicit non-af3 `--model=` on every cf-af3 run I started by hand. The oracle data and the small drivers (`arm.py`, `orc.py`, `cmp.py`, `starts.py`, `multi_rep.sh`, `aff.py`, `af3_filtered.py`) are copies of the gfx942 porter's, from the porter's job directory on this host; the oracle's md5s are the ones recorded before (`fbc37073`, `5e057240`, `5a71b0a3`) for the three templated cases. No baseline file written, no fork commit.
+
+### 1. Build
+
+`bash build.sh` (README's ROCm command, default port list): rc 0, 250 s, `built ./cf-af3 ./cf-af2 ./cf-ef2`, arch `gfx942`. md5 cf-af2 `a36a852d`, cf-af3 `ff4a1d2c`, cf-ef2 `bd35a1d0`.
+
+### 2. Gates
+
+Table: gates at 3fb10e59, linux-gfx942 (MI300X), ROCm 10.2.0. The af3 gate had the card to itself; the other rows ran side by side, so their printed fold times mean nothing.
+
+| gate | result |
+|---|---|
+| af3 `--only=boltz2,intellifold2,opendde,openbind0,defaults` (A100 file; this card has no af3 file), idle card | **exit 0**: 6 of 6, `--defaults rows` ok |
+| af3 served and batch, the same four models | exit 0, 0 problems, every fold rms 0.0000 A |
+| af2 (`af2/gate-baseline.mi300x.json`), oracle arm on the default path included | exit 1 on the ruled `data-test59` fast alone (block 0 3.09e-3, bound 2e-3): 12 of 12 folds, oracle 15 of 16, both refusals, served, batch and multi ok |
+| af2 folds and oracles, `--f32` | 12 of 12 folds run, oracle 16 of 16 |
+| af2 folds and oracles, `--no-fp8` | 12 of 12 folds within the rule of `--f32`, oracle 16 of 16 (`data-test59` fast block 0 2.70e-4) |
+| ef2 (`ef2/gate-baseline.mi300x.json`) | **exit 0**: 8 of 8, served, batch, samples, `--samples=3` served and batched ok |
+| `dev/test_trunk.py` af2 (model_1_ptm), af3 (boltz2), ef2 (ef2-fast-600m) | PASS, three arms each |
+| default against `--f32`, the gate's rule | af2 12 of 12, af3 6 of 6, ef2 8 of 8 |
+
+Before the af3 gate: GFX activity 0 %, 284 MB used, no process on GPU 0, load average 2.4 on 384 threads.
+
+**Affinity case** (`boltz2-5caj-atp-affinity`; gate tolerance 0.05 log10 IC50 and 0.01 binder probability around the A100's -0.1421 / 0.3305).
+
+Table: linux-gfx942 (MI300X), 3fb10e59, ROCm 10.2.0.
+
+| arm | tokens | log10 IC50 (margin left) | binder (margin left) | CA RMSD | PDB md5 |
+|---|---|---|---|---:|---|
+| **default** | **affinity: 223 of 292 tokens** | **-0.1421** (0.0500 of 0.05) | **0.3305** (0.0100 of 0.01) | 1.734 A | `7f98fed3` |
+| `--f32` | affinity: 223 of 292 tokens | -0.1421 (0.0500) | 0.3305 (0.0100) | 1.780 A | `e7d4c1a0` |
+
+The gate's own fold, a separate fresh process and the arm run under load give the same three values; the default PDB is the porter's, `7f98fed3`. The case did not miss, so the `ROCBLAS_USE_HIPBLASLT=0` run the brief asks for on a miss was not owed (section 4 has that variable for two other folds).
+
+Table: af3 folds, linux-gfx942 (MI300X), 3fb10e59, ROCm 10.2.0 (CA RMSD A / pLDDT / pTM).
+
+| case | default (gate) | A100 baseline | default - `--f32` |
+|---|---|---|---|
+| boltz2-6mrr | 0.581 / 96.47 / 0.8111 | 0.578 / 96.49 / 0.8093 | +0.000 / -0.01 / -0.0002 |
+| intellifold2-6mrr | 1.612 / 85.19 / 0.7007 | 1.581 / 85.41 / 0.7018 | -0.003 / +0.00 / +0.0000 |
+| openbind0-6mrr | 1.702 / 83.74 / 0.7948 | 1.718 / 83.61 / 0.7926 | +0.002 / +0.02 / +0.0003 |
+| opendde-6mrr | 0.821 / 89.58 / 0.8737 | 0.823 / 89.58 / 0.8727 | +0.001 / +0.01 / +0.0001 |
+| boltz2-5caj-template | 0.267 / 97.76 / 0.9757 | 0.267 / 97.76 / 0.9757 | +0.000 / +0.01 / -0.0002 |
+| boltz2-5caj-atp-affinity | 1.734 / 95.60 / 0.9623 | 1.746 / 95.61 / 0.9620 | **-0.046** (tolerance 0.050) / +0.07 / -0.0012 |
+
+The last row's distance to this card's own `--f32` is within the rule by 0.004 A only. The gate holds the case to the A100 file (0.012 A away), so nothing fails; it is the thinnest margin in this run.
+
+Table: af2 oracle arm, linux-gfx942 (MI300X), 3fb10e59, ROCm 10.2.0 (atoms / pair / block 0; bounds f32 1e-4 / 1e-4 / 1e-5, fast 2e-2 / 5e-3 / 2e-3, `data-1brs` fast 5e-2 / 1e-2 / 2e-3).
+
+| case | f32 | fast | fast with `--no-fp8` |
+|---|---|---|---|
+| data-1brs | 1.15e-5 / 1.73e-6 / 2.65e-7 | 1.31e-2 / 1.67e-3 / 2.22e-4 | 1.31e-2 / 1.67e-3 / 2.22e-4 |
+| data-1brs-template | 5.22e-7 / 5.54e-7 / 3.53e-7 | 7.04e-4 / 5.62e-4 / 2.96e-4 | 7.04e-4 / 5.62e-4 / 2.96e-4 |
+| data-1brs-template-model5 | 2.88e-6 / 4.41e-7 / 3.72e-7 | 1.13e-3 / 4.05e-4 / 3.32e-4 | 1.13e-3 / 4.05e-4 / 3.32e-4 |
+| data-5caj-seq | 2.38e-5 / 8.91e-7 / 2.34e-7 | 1.37e-2 / 1.53e-3 / 2.05e-4 | 1.37e-2 / 1.53e-3 / 2.05e-4 |
+| data-5caj-seq-model3 | 1.01e-5 / 9.37e-7 / 2.36e-7 | 7.86e-3 / 6.52e-4 / 1.93e-4 | 7.86e-3 / 6.52e-4 / 1.93e-4 |
+| data-5caj-template | 2.32e-6 / 7.94e-7 / 5.43e-7 | 3.20e-4 / 2.75e-4 / 1.66e-4 | 3.20e-4 / 2.75e-4 / 1.66e-4 |
+| data-6mrr | 3.30e-7 / 2.91e-7 / 2.17e-7 | 2.57e-3 / 2.43e-4 / 1.86e-4 | 2.57e-3 / 2.43e-4 / 1.86e-4 |
+| data-test59 | 1.10e-6 / 2.71e-7 / 3.38e-7 | 1.88e-3 / 7.17e-4 / **3.09e-3** (ruled) | 5.46e-4 / 2.20e-4 / 2.70e-4 |
+
+**Same results as the porter's run at this head:** the PDBs of all 52 arm folds (af2 12, af3 6, ef2 8, each default and `--f32`) are byte-identical to the ones left in the porter's job directory.
+
+### 3. Repeats
+
+Table: linux-gfx942 (MI300X), 3fb10e59, ROCm 10.2.0.
+
+| test | failed / runs |
+|---|---:|
+| **cf-af3 fresh short starts, one at a time, card otherwise idle** (openbind0, 6MRR, `--steps=1 --recycles=0`, 30 s limit each) | **0 hung, 0 failed / 200** |
+| `af2/gate.py --only=multi`, held to one core with `taskset` (9 workers, each on its own core) | **0 / 36** |
+| `af2/gate.py --only=multi`, all cores (8 workers) | **0 / 16** |
+
+- Starts: wall time median 1.32 s, max 1.52 s; one output hash (`f45e50a2`) for all 200; host load average 7.7 before and 4.9 after on 384 threads, so this is the quiet-host count the reviewer asked for. No stack was needed.
+- `multi` ran after the gates, against cold folds of the same build.
+
+### 4. The reviewer's checklist (section 7 of the review, item 1), linux-gfx942 (MI300X), ROCm 10.2.0
+
+1. **cf-af3 starts, 200 or more, one at a time on an idle host: holds**, 0 of 200 stopped.
+2. **Full af2 gate against the corrected baseline file: holds**, `data-test59` fast is the only miss; `6mrr-x12-monomer` reads its new row to the digit.
+3. **Affinity at 223 tokens: holds.**
+4. **The user's `ROCBLAS_USE_HIPBLASLT` wins: holds.** cf-af3 6MRR, PDB md5 with the variable unset / 0 / 1: openbind0 `ebc3097f` / `ebc3097f` / `7a608954`; boltz2 `12be9367` / `12be9367` / `18a47faf`. The default equals 0 (the pin) and 1 gives other bytes.
+5. **FP8 products still go to hipBLASLt: holds.** `HIPBLASLT_LOG_MASK=32` on cf-af2 `data-test59`: 660 products as shipped, 828 with the variable at 1, **52** e4m3 lines in each and the two sets of lines identical.
+6. **`multi` on one core at least 24 times: holds** (section 3).
+
+### 5. Closing checks
+
+- CUDA no-regression compile: recorded at this head by the gfx950 reviewer (nvcc 12.8.93, seven archs, rc 0) and by the gfx942 porter; not repeated.
+- `python3 utils/jargon.py --port colabfold-cuda`: clean. The README's AMD paragraph documents the build used here.
+- Integrity: `git -C projects/colabfold-cuda/src status --porcelain` empty; the oracle links are removed.
+- Not run: the af3-model cases and the af3 gate's served-seeds row (weights rule), the ef2 oracle arm (no data on this host), `--gpus=2`, kernel traces and timing.
+
+No question for a person from this run.
