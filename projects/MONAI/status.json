@@ -8,7 +8,7 @@
   "ext_type": "torch-extension",
   "stage": "review-passed",
   "adopted_at": "2026-11-06T03:59:55Z",
-  "updated_at": "2026-12-23T00:41:59Z",
+  "updated_at": "2026-12-23T02:25:37Z",
   "head_sha": "2a75b2821b363ee634636218fa9557fb5b529eee",
   "depends_on": [
     "cupy"
@@ -19,11 +19,11 @@
     "linux-gfx1100": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "380cc9e12c5e2c1caef712124100b3c0ae6e2e3c",
+      "validated_sha": "2a75b2821b363ee634636218fa9557fb5b529eee",
       "failed_sha": "91bd2d0c65a2fac0ebb6c446386c4c111c35e149",
       "started_at": "2026-12-22T02:35:06Z",
-      "completed_at": "2026-12-22T04:47:51Z",
-      "updated_at": "2026-12-22T04:47:51Z",
+      "completed_at": "2026-12-23T02:25:37Z",
+      "updated_at": "2026-12-23T02:25:37Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -38,7 +38,10 @@
         "last_session_at": null
       },
       "state": "completed",
-      "last_agent": "validator"
+      "last_agent": "validator",
+      "validated_prior": [
+        "380cc9e12c5e2c1caef712124100b3c0ae6e2e3c"
+      ]
     },
     "linux-gfx942": {
       "blocked": false,

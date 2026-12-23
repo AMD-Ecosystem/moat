@@ -1535,3 +1535,109 @@ None is new from this run; these are still open and do not block this record.
 1. Error text of `load_module`, `monai/utils/rocm.py` (round-6 review, question 2). With `PYTORCH_ROCM_ARCH=gfx942:xnack+` on this `xnack-` GPU it advises "or add this GPU's target to it", and the reviewer measured that `gfx942:xnack+,gfx942` is a build error. "Unset" and the printed example both work. Recommendation: leave it for the next round that changes code; a round now would cost both platforms another validation.
 2. Leave `PYTORCH_ROCM_ARCH` lists containing `native` or `amdgcnspirv` unchecked (rounds 5 and 6, question 1)? Recommendation: yes. They work on this GPU, and raising would break working setups. What remains is a build directory shared between machines with different GPUs, which nobody has measured.
 3. Do the four Generative fixtures in MONAI's `testing_data` (test_autoencoderkl, test_controlnet, test_diffusion_model_unet, test_transformer) count as allowed weights? The 2026-12-21 ruling asks for a licence per file, and the dataset card gives Apache-2.0 for the whole dataset only. gfx942 ran them, gfx1100 did not. Recommendation: yes, accept the card for these four MONAI-made files so both platforms run the same set, and keep the re-hosted SENet and Swin UNETR files excluded.
+
+## Validation 2026-12-23 (validator, linux-gfx1100): completed at 2a75b282
+
+Verdict: **completed at 2a75b2821b363ee634636218fa9557fb5b529eee** on gfx1100 (wave32). Covers porter rounds 4 to 6 since this platform's pass at 380cc9e1. No port failure. The full unit runner passes with no failure or error, and every count difference is explained below. Nothing was pushed to the fork.
+
+Two limits of this evidence:
+- **69 of the 71 CuPy sort/unique cases pass without reaching CuPy's sort.** They got there through cuCIM, which is not installed here by the ruling. CuPy's sort itself was tested directly and works (see "CuPy" below).
+- The first full unit run had one error, a time limit hit while I ran other tests on the same GPU. The verdict rests on a second full run with the GPU to itself.
+
+### Environment
+- AMD Radeon Pro W7800 48GB (gfx1100, as torch names it; earlier sections of this platform say RX 7900 XTX), `HIP_VISIBLE_DEVICES=2` as pinned, `MAX_JOBS=10` split over the parallel builds.
+- Built fresh, nothing copied: no earlier MONAI job is left on this host. `/usr/bin/python3.12 -m venv --without-pip $FLEET_VENV` (the host has no `ensurepip`), then pip added with `uv pip install --python $FLEET_VENV/bin/python pip`. The dispatcher's 3.11 venv is set aside as `venv.dispatcher-py311`.
+- Packages as in the 91bd2d0c recipe, pinned to its versions: Python 3.12, torch 2.15.0+rocm10.2.0, torchvision 0.29.2, triton 3.9.0, TheRock ROCm 10.2.0 (`rocm[libraries,devel,device-gfx1100]`), NumPy 2.5.5, MLflow 3.19.0, transformers 5.27.1, ITK 5.4.8, pydicom 3.0.2, Pillow 13.0.0, pytest 9.2.0, nvsubquadratic 0.2.0.
+- **CuPy per the 2026-12-22 ruling:** `cupy-rocm-10-2` 14.2.0+rocm10.2.amd0, the cp312 manylinux wheel of https://github.com/ROCm/cupy/releases/tag/v14.2.0-amd0, installed by URL. `amd-cupy` and `amd-hipcim` were filtered out of the requirements and never installed.
+- **No `LD_PRELOAD` at all.** The release wheel compiles its kernels without the libamdhip64 preload that `amd-cupy` needed (checked with an empty kernel cache and torch imported first), and without hipCIM its Taskflow preload has no purpose.
+- rocPyDecode 8f3f715f6ecf built in the job, so the GPU rocJPEG tests run in the unit runner. They skipped at 380cc9e1.
+- Fresh fork clone at 2a75b282, `protect-fork MONAI` run. Tests ran from `git archive` exports with the built `_C.so`, one per concurrent run, because the GMM run-time build writes into its source tree and must not point at a checkout. At 380cc9e1 they ran from the clone.
+- Rest as at 380cc9e1: `BUILD_MONAI=1`, `PYTORCH_ROCM_ARCH=gfx1100`, `ROCM_PATH`/`ROCM_HOME`/`LIBVA_DRIVERS_PATH`/`QUICKTEST` unset, `OPENBLAS_NUM_THREADS=32`, `OMP_NUM_THREADS=1`, short `TMPDIR`, private and initially empty MIOpen, CuPy, extension, HF and torch caches, `ulimit -c 0`, a timeout on every GPU run.
+
+### Build
+The 380cc9e1 command: exit 0 in 215 s (three builds at once). `BUILD_MONAI_CPP=True`, `BUILD_MONAI_CUDA=True`, `TORCH_VERSION=21500`, `-DMONAI_ROCM_ARCH_LIST=gfx1100` on all 23 compile lines, 35884 `-Wunused-value` lines as before, 0 errors. `_C.so` holds gfx1100 code only; `rocm_arch_list()` = `gfx1100`, `_compiled_unsupported(cuda)` False. Two more `_C` builds from exports (`setup.py build_ext --inplace`), one target each: gfx1101 (the foreign target) and gfx11-generic.
+
+### Results
+| run | 2a75b282 | earlier on this GPU | difference |
+|---|---|---|---|
+| full unit runner, one process, 380cc9e1 pattern and exclusions, GPU to itself | **Ran 17593 in 1907 s, OK, failures=0, errors=0, skipped=418** | 380cc9e1: 17527 run (17530 found), failures=2, errors=0, skipped=204 | explained below |
+| the same, first run, GPU shared with my other runs | Ran 17593 in 3020 s, errors=1, skipped=418 | | `test_highresnet` `test_script` hit its 800 s limit, see "The stall" |
+| MLflow without the bundle download | 22 passed, 1 deselected | 380cc9e1: same | none |
+| plan test list 1 plus `test_rocm_missing_target.py` | 749 passed, 0 skipped | 380cc9e1: 686 | +63, the new file |
+| plan test list 2 | 98 passed, 8 skipped | 91bd2d0c: same | none (7 nvImageCodec, 1 Kvikio) |
+| `test_spatial_gpu_support.py` and `test_rocm_missing_target.py` on the gfx1101 and the gfx11-generic `_C` | 87 passed on each | 91bd2d0c: 24 passed each (first file) | the new file |
+| allowed-weight modules, network on | Ran 151, OK (skipped=1) | 91bd2d0c: same | none |
+| no-weight modules, downloads blocked | Ran 86, OK | 91bd2d0c: same | none |
+| excluded-weight modules, downloads blocked | Ran 514, errors=44, skipped=185 | 91bd2d0c: same | none; all 44 errors are blocked downloads (checked one by one in the log) |
+
+Unit runner against 380cc9e1:
+- **Tests:** in this environment the two commits' modules load 17530 and 17593 tests, and the only module that differs is `test_rocm_missing_target.py` (0 and 63). At 380cc9e1 the runner reported 17530 found but 17527 run; the 3 are the GPU rocJPEG tests, by inference: that class skipped as a whole there and runs here.
+- **Skips, 204 to 418:** +215 cases that need cuCIM, counted by skip reason (`Requires cucim`, `cuCIM transforms are required`) in a pytest run of the CuPy/cuCIM modules (113 in the cuCIM transform files, 102 in the whole-slide-image files); -1 for the rocJPEG class, which runs now. The 91bd2d0c run, which had rocJPEG too, skipped 203, and 203 + 215 = 418.
+- **Failures, 2 to 0:** `TestCuCIM.test_read_malformats_2/_3` are hipCIM behavior. They are skipped now, not fixed.
+
+### CuPy: the 71 sort/unique errors of the 91bd2d0c validation
+- The eight modules (test_keep_largest_connected_component and its `d` variant, test_hausdorff_distance, test_auto3dseg, test_surface_dice, test_compute_meandice, vista3d test_point_based_window_inferer, test_surface_distance): **467 passed, 0 failed**. No `hipErrorInvalidKernelFile` anywhere.
+- **Only 2 of those 467 tests call CuPy's precompiled sort** (both in test_compute_meandice), counted by wrapping `cupy.cuda.thrust.sort/argsort/lexsort` per test. In the other modules MONAI takes the GPU path only when cuCIM is importable (for example `monai/transforms/utils.py:1209` and `:2626`, `monai/metrics/utils.py:252`) and uses scikit-image or SciPy otherwise. A plain "71 errors gone" would overstate this run.
+- So the sort was tested directly: `cupy.sort`, `argsort` and `unique` (with index, inverse and counts) against NumPy for 16 dtypes and 4 shapes, `lexsort`, and `cupyx.scipy.ndimage.label` followed by `unique`: **195 checks, all equal**. That is the function that failed with `amd-cupy` 14.1.1 on this GPU.
+- All CuPy/cuCIM modules (`grep -rlE "cucim|cupy" tests`, plus the eight): 1059 passed, 228 skipped. pytest also reports 2 errors, which are not tests: it collects the helpers `test_resampler_lazy` and `test_local_inversion` as tests and finds no fixtures. The runner does not collect them.
+
+### Missing target on hardware (`_C` built for gfx1101 only)
+One process per entry: fixed input, forward, backward where there is one, then one more kernel launch. "Off by": maximum absolute difference from the gfx1100 `_C` at 380cc9e1, forward / backward.
+
+| entry | gfx1101 `_C`, 380cc9e1: forward off by | gfx1101 `_C`, 2a75b282 | gfx1100 `_C`, 2a75b282: off by | gfx11-generic `_C`, 2a75b282: off by | two runs of 380cc9e1 differ by |
+|---|---|---|---|---|---|
+| grid_pull | 21, no error | raises | 0 / 4.8e-7 | 0 / 2.4e-7 | 0 / 4.8e-7 |
+| grid_push | 2.2, no error | raises | 2.4e-7 / 4.8e-7 | 2.4e-7 / 4.8e-7 | 2.4e-7 / 3.6e-7 |
+| grid_count | 3, no error | raises | 1.2e-7 / 2.4e-7 | 1.2e-7 / 2.4e-7 | 1.2e-7 / 3.6e-7 |
+| grid_grad | 22, no error | raises | 0 / 9.5e-7 | 0 / 4.8e-7 | 0 / 9.5e-7 |
+| BilateralFilter, approximate | 0.7, no error | raises | 2.4e-7 / 3.6e-7 | 1.8e-7 / 3.6e-7 | 1.8e-7 / 3.6e-7 |
+| BilateralFilter, exact | 0.81, no error | raises | 0 / 0 | 0 / 0 | 0 / 0 |
+| PHLFilter | 0.5, no error | raises | 2.1e-7 / - | 2.1e-7 / - | 1.2e-7 / - |
+| CRF | `invalid argument` from a later operation | raises | 0 / - | 0 / - | 0 / - |
+| TrainableBilateralFilter | 0.72, no error | raises | 0 / 0 | 0 / 0 | 0 / 0 |
+| TrainableJointBilateralFilter | 0.68, no error | raises | 0 / 0 | 0 / 0 | 0 / 0 |
+| LLTM | 2.9, no error | raises | 0 / 0 | 0 / 0 | 0 / 0 |
+
+- Every raise is `monai._C has no code for cuda:0 (gfx1100), it was compiled for: gfx1101. ...`, and the next launch works. At 380cc9e1 a later launch fails instead (`device kernel image is invalid`, `invalid kernel file`, `invalid argument`).
+- The 8 backward functions called directly with real GPU tensors on the gfx1101 `_C` also raise, 8 of 8, next launch fine.
+- **Fallback, gfx1101 `_C`:** Resample, SpatialResample and Warp each call `grid_sample` once and `grid_pull` never, and `torch.equal` the native result; next launch fine. With the gfx1100 and gfx11-generic `_C` each calls `grid_pull` once, within 6.6e-7 / 0 / 1.1e-6 of native. Same as at 91bd2d0c.
+- `GaussianMixtureModel` compiles when created, for `PYTORCH_ROCM_ARCH`, so that variable decides, not `_C` (private source copy and build directory per case):
+
+| `PYTORCH_ROCM_ARCH` | 380cc9e1 | 2a75b282 |
+|---|---|---|
+| unset | sum 256 | sum 256 |
+| `gfx1100`, `gfx11-generic`, `gfx90a,gfx1100` | not run | sum 256 |
+| `gfx90a`, `";"` | compiles, then `CUDA error: invalid device function` | raises the new error, nothing compiled, next launch works |
+| `gfx1101`, `gfx9-4-generic`, `" "` | not run | raises the new error, nothing compiled, next launch works |
+
+  On gfx1100 the old code did not stay silent for this input: an error came out of `learn`/`apply` itself. gfx942 returned unwritten output.
+
+### Integration suite (`tests/integration/test_*.py`, 35 files, one process each)
+29 pass; four of those skip every test (test_auto3dseg_hpo, test_integration_autorunner, test_integration_nnunet_bundle, test_integration_nnunetv2_runner). The six that fail are the six of the 91bd2d0c validation, with the same errors. Run here because rounds 4 to 6 change library code; not rerun at 380cc9e1.
+
+| file | result | class |
+|---|---|---|
+| test_auto3dseg_ensemble, test_integration_gpu_customization | MLflow "filesystem tracking backend ... maintenance mode" | dependency (MLflow 3.19.0) |
+| test_integration_lazy_samples | `KeyError: 'filename_or_obj'` | upstream |
+| test_integration_unet_2d | 20 s limit in 3 runs, then passes in 12 s; a 380cc9e1 export passes in 16 s with the same warmed kernel cache | environment (cold MIOpen kernel compile) |
+| test_integration_segmentation_3d | stored values match; repeatability off by 1.8e-4 (rel 2.3e-3), rerun alone 8.3e-5 (rel 1.1e-3) | ROCm (`miopen-conv3d-wrw-nondeterministic`) |
+| test_integration_workflows | stored values match; repeatability off by 7.0e-6 (rel 7.6e-6) | same |
+
+In the first run test_integration_segmentation_3d also hit the 360 s limit of its `test_timing`, during the stall below. Alone, `test_timing` passes.
+
+### The stall during the parallel runs
+From about 01:12 to 01:25 UTC the unit runner and three integration processes on this GPU all stopped making progress. They resumed when `test_highresnet` `test_script` was killed at its 800 s limit. Alone that test passes in 41 s, three times out of three, and in 39 s in the second full run; `test_integration_workers` took 891 s in the stall and 99 s alone. It was not reproduced, and the kernel log is not readable here, so the cause is unknown. It involves several processes sharing one GPU, and this delta does not touch that network.
+
+### Weights
+As ruled on 2026-12-21. The 22 modules and `test_handler_mlflow` stayed out of the unit run, and the HF and torch caches of both unit runs are empty afterwards. The allowed group fetched the torchvision and lukemelas files of the licence table and `bert-base-uncased`, nothing else. The four Generative fixtures were not loaded, as before on this platform. Untested with their pretrained weights: test_autoencoderkl, test_controlnet, test_diffusion_model_unet, test_transformer, test_senet, test_swin_unetr, test_text_encoding, test_resnet, test_flexible_unet, test_perceptual_loss, test_bundle_download, `test_handler_mlflow::test_dataset_tracking`.
+
+### CUDA gate and content checks
+- CUDA: `cuda-not-validated: no nvcc or conda on this host`, and not owed: `git diff 91bd2d0c 2a75b282 -- setup.py monai/csrc pyproject.toml` is empty, so the CUDA 12.8 compile check at 91bd2d0c (linux-gfx950) still describes the compiled code. The run on a CUDA GPU listed there is still owed.
+- `python3 utils/jargon.py --port MONAI`: clean. `docs/source/installation.md` describes the ROCm build and the new errors, and matches the behavior measured above. The `src` tree has no modified tracked file.
+
+### Questions for Jeff (one per item, each with a recommendation; nothing acted on)
+1. Run the cuCIM-backed paths on gfx1100 once MOAT's `cucim` port has a build for it? 215 cuCIM cases are skipped here, and 69 of the 71 former CuPy errors pass without using CuPy's sort. Recommendation: yes, as a follow-up on the `cucim` side (its build plus this CuPy wheel, running MONAI's CuPy/cuCIM modules). It should not hold this port: MONAI's code is the same on both GPUs, and gfx942 ran these paths with hipCIM.
+
+## Lesson for cuda-to-rocm: check that a test which now passes still reaches the code that failed
+
+For `validation.md`. After swapping a dependency, a test can turn green because it no longer takes the failing path. On MONAI (gfx1100), 71 tests had failed in CuPy's precompiled sort. With a CuPy wheel that has code for the GPU all of them passed, but cuCIM had been removed in the same step, and without it MONAI uses the CPU: only 2 tests still called that sort. Wrap the function that failed, count its calls per test, and test it directly when the count drops.
