@@ -8061,3 +8061,121 @@ Belongs in `faults-memory-streams.md`, and replaces the lesson "a pool allocatio
 The standalone reproducer of the gfx942 porter round above (first pool allocation against `hipStreamDestroy`, `hipFree` or `hipStreamSynchronize` on another thread) is the lock-order inversion reported as https://github.com/ROCm/rocm-systems/issues/10529: `Device::NullStream` taken under a memory pool's lock by the virtual-memory heap. A fix is open as https://github.com/ROCm/rocm-systems/pull/18472 (the legacy stream is fetched before the pool lock in `AllocateMemory`); an earlier fix, PR 11194, was reverted by PR 12092, which is why ROCm 10.1, 10.2 and the 2026-12-06 development build all still hang. So no new ROCm report is owed for it. The workaround in `47a1476` (use the legacy stream once before the first pool) stays until a ROCm release carries the fix. For a person: the deferral `hip-pool-alloc-vs-stream-destroy-deadlock` can be marked filed against #10529; an agent does not rule that.
 
 **Checked 2026-12-23 on an MI300X (gfx942):** the reproducer against three runtimes, hung / 24 attempts for `destroy`, `free`, `sync`: ROCm 10.2.0 23, 24, 24; the PR's base on develop (`b40594a42`) 18, 24, 24; the PR 18472 head (`c519b4838`) 0, 0, 0, and 0 in 1,272 further attempts. Stacks of hung base processes show the #10529 lock pair in all three modes. So PR 18472 closes this deadlock; the workaround in `47a1476` can go once a ROCm release carries it.
+
+## Review 2026-12-23 (linux-gfx950, MI355X, reviewer; pr-review skill, local-branch mode; delta 18f399fc..3fb10e59, first review of `47a1476` and `3fb10e5`): PASSED
+
+Reviewer (Claude Opus 5.6), fleet job on an MI355X host, GPU 4 pinned by the dispatcher (GPU 5, idle, used as well for the `--gpus=2` runs only). ROCm 10.2.0 for every number below (the image's TheRock wheels, hipcc HIP 7.17.26434, AMD clang 24 `bdc35841`); nvcc 12.8.93. GPU commands ran under `ulimit -c 0`; stopped processes were ended with TERM, none with KILL. Weights: the cached AF2 five, boltz2, intellifold2, opendde (v1), openbind0, ef2-fast-600m with esmc_600m; no AlphaFold 3 weights, no `--accept-model-terms`, an explicit non-af3 `--model=` on every cf-af3 run.
+
+**Verdict: review-passed at `3fb10e59` for the whole delta 18f399fc..3fb10e59.** Both findings of the previous review are closed. `f3f7037`, `d68b400` and `22925e7` passed in the two sections before; `e281ecf`'s gap was closed by `d68b400`; `8702fd4` passes now that its exposure is gone; `44edb02`'s file is corrected by `3fb10e5`. One message-only item goes on the squash list (section 6).
+
+### 1. CUDA: PASS
+
+`env PATH=/usr/local/cuda-12.8/bin:$PATH bash build.sh af2 af3 ef2 --archs="75 80 86 89 90 100 120"` at 3fb10e5: rc 0, 134 s with seven other builds running, all three built; `cuobjdump --list-elf` lists sm_75, 80, 86, 89, 90a, 100 and 120 in each. Compile and link only. By reading, the wrapper and its `#define` are inside `common.cuh`'s `#if defined(__HIP__)` block and the other file is data, so neither commit reaches the CUDA build.
+
+### 2. `47a1476`: the diagnosis is right and the fix closes finding 1
+
+The pin's branch does not run on this card as shipped, so "pinned" below means a scratch build with the one string `"gfx942"` of the route test changed to `"gfx950"`. A start is a fresh short 6MRR fold (cf-af3 `--model=openbind0 --steps=1 --recycles=0`, cf-af2 `--recycles=0`, cf-ef2 `--model=ef2-fast-600m --steps=1`). "Stopped" means past the time limit; for cf-af3 at natural timing in the first two rows, only starts whose gdb stacks show the lock pair are counted.
+
+Table: starts at natural timing, MI355X (gfx950), ROCm 10.2.0, pinned builds.
+
+| program | starts run | 44edb02, stopped / starts | 3fb10e5, stopped / starts |
+|---|---|---:|---:|
+| cf-af3 | 8 to 24 at a time, two builds side by side | **9 / 480** | **0 / 480** |
+| cf-af3 | 12 at a time, beside cf-af2 and cf-ef2 | not run | 0 / 300 |
+| **cf-af3** | **one at a time, quiet card** | **9 / 47** | **0 / 106** |
+| cf-af2 | 4 at a time | not run | 0 / 60 |
+| cf-ef2 | 4 at a time | not run | 0 / 60 |
+
+- **On a quiet host the unfixed build stops in about one start in five**, not in one in fifty: a loaded host hides the defect. The 32 starts of the second quiet round had a 4 s limit and no stacks (a normal start takes 0.63 s, 0.70 s at most); all 5 stops of the first round show the pair. A tenth stop, in a timing run without a limit, is not counted.
+- Four starts in the first round (3 of 44edb02, 1 of 3fb10e5) passed the 25 s limit while other builds were compiling. Their stacks show one thread waiting for the GPU and no mutex, so they were slow cold starts and not deadlocks.
+
+Table: cf-af3 with the warm-up thread held in its own `hipStreamSynchronize` until the main thread's first pool allocation returns (the porter's method, my own preload), pinned builds, ROCm 10.2.0.
+
+| build | deadlocked / starts | window really held open |
+|---|---:|---|
+| 44edb02 | **22 / 48** | in the 22 that stopped; the other 26 allocated first |
+| 3fb10e5 | **0 / 180** | 68 |
+
+**Every program and thread.** The method above only reaches cf-af3's warm-up thread. A first try to extend it to the other programs never overlapped an allocation and was thrown away. What settles it is a preload that, around **each thread's first** `hipMallocFromPoolAsync`, runs a helper thread looping `hipStreamSynchronize` on a stream of its own. It asks whether the program is exposed at that moment, whatever its other threads do.
+
+Table: stopped / starts with that helper, MI355X (gfx950), ROCm 10.2.0.
+
+| program | 44edb02 pinned | 44edb02 as shipped (no pin on this card) | 3fb10e5 pinned |
+|---|---:|---:|---:|
+| cf-af3 | **12 / 12** | 0 / 12 | **0 / 12** |
+| cf-af2 | **12 / 12** | 0 / 12 | **0 / 12** |
+| cf-af2 `--multi`, two lanes | **12 / 12** | not run | **0 / 12** |
+| cf-ef2 | **12 / 12** | 0 / 12 | **0 / 12** |
+| cf-af3 `--gpus=2` | **2 / 2** | not run | **0 / 4** |
+
+- All 48 one-GPU stops have two or three threads waiting for mutexes inside `libamdhip64`, one of them in the pool allocation. The two `--gpus=2` stops were seen only as a 40 s limit reached without the allocation returning.
+- This confirms the porter's cause: exposure follows from whether anything used the legacy stream first, not from the warm-up thread's timing. It also shows that joining cf-af3's warm-up thread, which the previous review asked for, would have left cf-af2 and cf-ef2 exposed. **The porter's fix is the better one.**
+- By reading: the only pools in the three programs are `scratchPool()` and `heldPool()` (`common.cuh:218,233`), both made through the wrapper; the `cudaMallocAsync` calls (HIP's default pool) are all in `grad/`, which is not built for ROCm. Both pools are per thread and use the current device, and so does the wrapper's call, so a rank on another GPU makes the right stream. An error of the call is returned and reported by `CK`.
+- The runtime source was not read here (the porter did); the measurements above do not depend on it.
+
+**The standalone reproducer hangs here too.** Built from the text in the porter's section, MI355X (gfx950), ROCm 10.2.0, 20 s limit: `destroy` **16 / 24**, `free` **24 / 24**, `sync` **24 / 24**; with `legacy`, 0 / 60 in each mode (0 / 180). ROCm/rocm-systems#10529 and the fix PR 18472 were both open when I looked today.
+
+**The capture lock of `d68b400`: no interaction.**
+
+| `af2/gate.py --only=multi`, MI355X (gfx950), ROCm 10.2.0, builds as shipped | failed / runs |
+|---|---:|
+| e281ecfc, one core (control) | 5 / 12 |
+| **3fb10e5, one core** | **0 / 36** |
+| 3fb10e5, all cores | 0 / 15 |
+
+A probe with thread A capturing on its per-thread stream while thread B makes the process's first use of the legacy stream through `hipStreamGetId`, then a pool, then an allocation: every call succeeds and A's graph has both its nodes, 5 of 5.
+
+**Cost: none.** One start at a time, quiet card, pinned: 0.637 s (quartiles 0.625 to 0.647) at 44edb02, 0.634 s (0.626 to 0.651) at 3fb10e5. As shipped: cf-af3 3.57 and 3.54 s, cf-af2 2.23 and 2.23 s (4 rounds).
+
+**No device code changed.** Both commits built for `gfx950 gfx942 gfx90a gfx1100 gfx1201`: normalized ISA and exported symbols are identical to 44edb02 for all three binaries on all five targets.
+
+### 3. `3fb10e5`: PASS
+
+`git diff 8702fd4 3fb10e5 -- af2/gate-baseline.mi300x.json` changes one row, `6mrr-x12-monomer` (0.951 to 0.900 A, 81.28 to 81.29, 0.2365 to 0.2350), and that row equals 44edb02's; the other eleven equal 8702fd4's (compared as JSON). `git diff --name-only 8702fd4 3fb10e5` lists that file and `af3/src/common.cuh`, which is `47a1476`.
+
+### 4. Gates at 3fb10e5, MI355X (gfx950), ROCm 10.2.0
+
+README build (`bash build.sh`, rc 0): cf-af2 `78283e0c`, cf-af3 `925689ad`, cf-ef2 `48efe136`. Arms ran side by side, so their printed times mean nothing.
+
+| gate | result |
+|---|---|
+| af2, default | exit 1 on the ruled `data-test59` fast alone (block 0 3.09e-3): 12 of 12 folds, oracle 15 of 16, refusals, served, batch, multi ok |
+| af2 folds and oracles, `--f32` | exit 0: 12 of 12, 16 of 16 |
+| af2 folds and oracles, `--no-fp8` | exit 0: 12 of 12, 16 of 16 (`data-test59` fast block 0 2.96e-4) |
+| af3 `--only=boltz2,intellifold2,opendde,openbind0,defaults` | exit 0: 6 of 6, `--defaults rows` ok |
+| ef2 | exit 0: 8 of 8, served, batch, samples ok |
+| `dev/test_trunk.py` af2 (model_1_ptm), af3 (boltz2), ef2 (ef2-fast-600m) | PASS |
+
+- **Affinity case** (`boltz2-5caj-atp-affinity`): **223 of 292 tokens**, log10 IC50 **-0.1421**, binder **0.3305**, the baseline to the digit; CA RMSD 1.748 A, PDB `44dbe87b`. The same three values with `--f32` (1.780 A, `57076f47`) and with the pin forced (1.729 A, `2299cd74`).
+- **Same results as 44edb02:** 110 of 110 gate PDBs (af2 28, `--f32` 12, `--no-fp8` 12, af3 6, ef2 52) are byte-identical to the ones the previous review's 44edb02 gates left on this host.
+- **`--gpus=2`,** cf-af3 openbind0 6mrr: 6 of 6 at 3fb10e5 and 3 of 3 at 44edb02, all `7e1453de`; pinned 6 of 6, `858062a4`. The first run on a cold GPU 5 took 24 to 38 s on every build, later ones under 1 s.
+
+### 5. The porter's lesson
+
+"use the legacy stream once before the first memory pool, or a pool allocation can deadlock with another thread": accurate, confirmed on a second card, and it should replace the earlier one as it says. Two additions for whoever promotes it. **Count starts on a quiet machine, one at a time:** there the stall rate was 19% against 2% with many starts side by side. **To ask whether a program is exposed at all,** preload a helper thread that loops `hipStreamSynchronize` on its own stream around each thread's first pool allocation; an exposed program then stopped in 50 of 50 starts, and a few starts give the answer.
+
+### 6. Commit messages
+
+Titles 58 and 56 characters, `[ROCm]` fits both, ASCII, "Authored with Claude." in prose, no trailer; `python3 utils/jargon.py --port colabfold-cuda` clean; `moat-port` is not behind `origin/main`.
+
+**Squash list (message only, not blocking), in addition to the previous review's:** `python3 af2/gate.py --only=multi` compares with cold folds of an earlier run and fails without them ("no cold fold at ...: run the folds arm first"). `47a1476`'s Test Plan gives it without that step (those of `d68b400` and `e281ecf` have it); put `python3 af2/gate.py --only=6mrr,5caj-seq-model3,multi` before it.
+
+### 7. What each card's validator must check at 3fb10e59 (ROCm 10.2)
+
+Every card: the full af2, af3 (`--only=boltz2,intellifold2,opendde,openbind0,defaults`) and ef2 gates, since cf-af3's device code changed on every target (`22925e7`) and the host code of all three programs changed; the affinity case with its token count; `af2/gate.py --only=multi` on one core at least 24 times (run the folds arm first).
+
+1. **linux-gfx942, MI300X** (the only card with the pin): cf-af3 starts **one at a time on an idle host**, 200 or more with a limit on each, none may stop (the porter's counts were taken on a loaded host); the full af2 gate against the corrected baseline file, `data-test59` fast the only miss allowed; affinity at 223 tokens expected; one cf-af3 fold with `ROCBLAS_USE_HIPBLASLT=1` set, whose bytes must differ from the default's (the user's value wins); a hipBLASLt log of `data-test59` with the 52 FP8 products.
+2. **linux-gfx950, MI355X:** the gates above, with the three af2 oracle arms (default, `--f32`, `--no-fp8`); this card also has new af2 device code (`f3f7037`). The figures of section 4 are what to expect.
+3. **linux-gfx90a, MI250X:** the affinity case failed here under 10.2 at 18f399fc (binder 0.3117 against 0.3305) and must now pass with a 10.2 build; record the tokens. 200 cf-af3 starts one at a time.
+4. **linux-gfx1100, W7800:** the gates against this card's files where they exist; 200 cf-af3 starts one at a time.
+5. **linux-gfx1201, RX 9070 XT:** the affinity case (-0.2102 / 0.3146) and ef2 `6mrr` missed the A100 files at e281ecfc. The compile flag redraws the first; nothing in this delta addresses the second. If either still misses, follow the gfx942 porter's brief for this card and do not write a baseline to hide it. 200 cf-af3 starts one at a time.
+6. **linux-gfx1151:** blocked as before; nothing asked.
+
+### Not run
+
+`--gpus=2` for cf-af2 and cf-ef2; the ef2 oracle arm (no data here); the af3-model cases (weights rule); anything built with or run on ROCm 10.1; anything on an MI300X; the reproducer on a build with PR 18472.
+
+### Questions for a person (reviewer's recommendations)
+
+1. **Mark the deferral `hip-pool-alloc-vs-stream-destroy-deadlock` as filed against ROCm/rocm-systems#10529?** Recommendation: yes. The issue's title names `hipMallocAsync` and `hipEventSynchronize`; the PR's title ("create the null stream before the pool lock in AllocateMemory") names this cause.
+2. **Pin gfx950's GEMMs as well, for speed?** Still open from the previous review, and the start-up fix it waited for is in. A 6MRR cf-af3 start takes 0.63 s pinned and 3.5 s as shipped on this card. Recommendation: its own change after this round is validated, with cf-af2 and cf-ef2 timed and the full gates run, since the folds' bytes change.
