@@ -2114,6 +2114,36 @@ The one error is the known `TAddingLangevinNoiseTest::LangevinTest` at `test_lan
 
 Same-seed ids, all from that run:
 | Test | Result |
+
+## linux-gfx1100 revalidation at 25592f72 (2026-12-23)
+
+Validator, linux-gfx1100, AMD Radeon Pro W7800 48GB (wave32), ROCm 10.2.0 pip SDK, amdgpu 7.1.9, kernel 6.8.0-149. Head `25592f72a8a6d4a6d2564696edfdc142a6696c33`, fresh fork clone, no modified tracked file after the builds and tests; `jargon.py --port catboost-1.2`: clean. `HIP_VISIBLE_DEVICES=0` (dispatcher pin), `ulimit -c 0`. Validation runs used one GPU process at a time, except that one diagnostic probe run overlapped the Python suite; other jobs loaded the host CPU.
+
+**Verdict: pass. No new failure; every count and reference value recorded at 290fe125 holds.** First full validation on this arch: the unit-suite baseline is the gfx942 and gfx1201 one (run at 21490ef6, carried to 290fe125 as binary-equivalent).
+
+### Build (gfx1100 only)
+- **Deviation: one tree instead of two.** The unit-test binaries, `catboost`, `_catboost`, `_hnsw` and the three comparison tools were all built in the release tree, so the unit tests carry the release flags (`-fPIC`, `--offload-compress`) rather than those of the "Development build and GPU tests" recipe.
+- `ci/build_rocm_release.py configure` and `wheels`, with `rocm_targets()` overridden from a scratch wrapper to return `gfx1100` (fork not edited); `ninja -j10`: 4678 steps for the unit tests, 141 more for the rest, no error, about 15 min. `--offload-arch=gfx1100` is the only target in `build.ninja`.
+- Toolchain: the image's pip-installed ROCm 10.2.0 (clang, `libamdhip64`, `libamd_comgr` and `ocml.bc` hash equal to the `rocm-sdk-core` 10.2.0 wheel from whl-next), AMD clang 24.0.0git, conan 2.35.0, cython 3.0.12, cmake 3.31.10, uv CPython 3.10, numpy 2.2.6. This image has no JDK: job-local Temurin 17.
+- Wheel: cp310 `manylinux_2_38`, 21759704 bytes, sha256 c0521d58876db1d8a0a621db5610fe847be4803de7592f15e337805a3c89cf79; `check --plat-name manylinux_2_38_x86_64`: OK. One-target test artifact, NOT a release artifact, not uploaded. The CLI archive and the 25-target build were not made here.
+
+### GPU unit suites (`--print-times --show-fails`, `LD_LIBRARY_PATH=<sdk>/lib`)
+| Suite | 25592f72 | Baseline | Time |
+|---|---|---|---|
+| cuda_util-ut | ok: 48 | ok: 48 | 315 s |
+| gpu_data-ut | ok: 20 | ok: 20 | 51 s |
+| cuda_lib-ut | ok: 68 | ok: 68 | 340 s |
+| ctrs-ut | ok: 4 | ok: 4 | 47 s |
+| targets-ut | ok: 11 | ok: 11 | 170 s |
+| train_lib-ut | ok: 1 | ok: 1 | 1 s |
+| methods-ut | ok: 29, err: 1 | ok: 29, err: 1 | 1391 s |
+
+The one error is the known `TAddingLangevinNoiseTest::LangevinTest` (test_langevin.cpp:92; fails on NVIDIA too).
+
+### Python GPU suite (installed cp310 wheel, whole file, one process, unmodified `gpu/conftest.py`)
+`7 failed, 375 passed, 688 skipped, 19 xfailed` (1089) in 1535 s, the 290fe125 counts. The 7 are the documented ones: `test_shap_feature_multiclass_probability[GPU]` (0.70300173296919788, as on gfx942) and the six `numba.cuda` tests (`ModuleNotFoundError: numba`).
+
+| Same-seed test | Result |
 |---|---|
 | `test_training_and_prediction_equal_on_pandas_dense_and_sparse_input[GPU-Ordered-*]` | 12 passed, 2 xfailed (`cloudness_small`, upstream xfail) |
 | same, `[GPU-Plain-*]` | 14 passed |
@@ -2137,3 +2167,27 @@ Already recorded at this head in "CUDA compile check at 25592f72 (2026-12-23)". 
 The races fixed by ddec40a3 and 25592f72 were never observed on Linux gfx942, so these passes show no regression here; they are not evidence that the fixes work (that is the windows-gfx1151 evidence).
 
 Scratch (container-local): `~/fleet/jobs/mi300-20261222-171650-cb-val-942/cb/{bin,logs,out,artifacts}`.
+### One-tree probe: both references hold
+- Learn RMSE 0.08381130726473116, first split 39:0.007499675266444683 and all six recorded splits; eval 0.08554833258514957; GPU1 == GPU2 == a later default fit in the same process; CPU 0.08380628604220984 / 0.08557730021207806.
+- Recorded variants also hold: `random_strength=0` 0.08376421224224267, `bootstrap_type='No'` 0.0838055114487478, both 0.0837581588794411.
+- A 290fe125 `_catboost` built here with the same recipe gives identical splits, leaf values and losses for all seven fits.
+- **First attempt mismatched, and the probe was at fault.** `cb_border_probe.py` is not in any repository, so it was rebuilt from its description. The first version loaded the data with `column_description=train.cd`, which declares column 1 as `GroupId`; it gave 0.08386227649464288 and first split 47:0.7530075311660767, at 290fe125 as well as at the head. With the Bayesian bootstrap the result depends on whether group ids are present (inferred: they change the document order the weights are applied in); with `bootstrap_type='No'` it does not. The references need a pool WITHOUT group ids: features are columns 5 and up of `train`/`test`, the label is column 2.
+- Checked on the way: the `BayesianBootstrapImpl` body on this card is bit-equal to the CPU for 1,000,000 weights, and the `bootstrap.cu` device code is identical at both commits.
+
+Probe core, so the next host need not guess:
+```
+r = [l.rstrip('\n').split('\t') for l in open('querywise/train')]          # same for test
+Pool([[float(v) for v in x[5:]] for x in r], [float(x[2]) for x in r])
+CatBoostRegressor(iterations=1, learning_rate=0.03, task_type='GPU', gpu_ram_part=0.0625, devices='0').fit(train, eval_set=test, use_best_model=False)
+```
+
+### e2e
+- CLI, `write_synthetic_data` set, Logloss, 200 iterations, depth 6, seed 42: two GPU runs bestTest 0.1530259094, `test_error.tsv` byte-identical (sha256 bc4c45b8..., the gfx942 file); CPU 0.1580308272. The recorded values.
+- Wheel in the test venv, `python -I`, `LD_LIBRARY_PATH` unset: version `1.2.10+rocm10.2.amd0`, `import catboost.hnsw` OK, two GPU fits identical (Logloss 0.14464466857910158, acc 0.944), CPU 0.15607547181924392, acc 0.937; `_catboost.so` and `libamdhip64.so.7` mapped from the test venv. The smoke script was rewritten here, so these numbers are not comparable to the earlier smokes.
+
+### CUDA gate
+Already recorded at this head in "CUDA compile check at 25592f72 (2026-12-23)".
+
+The races fixed by ddec40a3 and 25592f72 were not observed on Linux at 290fe125, so this run shows no regression; it is not evidence that the fixes work.
+
+Scratch (container-local): `~/fleet/jobs/rx7900-20261222-173057-cb-val-1100/{w,artifacts}`.
