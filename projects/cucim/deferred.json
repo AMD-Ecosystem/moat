@@ -206,6 +206,45 @@
       "upstream_issue": null,
       "created_at": "2026-12-23T05:56:15Z",
       "decided": null
+    },
+    {
+      "id": "cuslide-deflate-predictor-open-crash",
+      "kind": "other",
+      "component": null,
+      "summary": "Upstream cuCIM: opening a valid TIFF with Deflate and a predictor crashes the default plugin (SIGSEGV in _TIFFVGetField on MI300X host, CPU code). cuslide/tiff/ifd.cpp:86 asks libtiff for TIFFTAG_PREDICTOR, but libtiff is built without zlib, so the tag is an unknown field that takes other arguments. Same source on upstream main, read and not run with CUDA. cuslide2 on ROCm reads the file correctly.",
+      "refs": [
+        "projects/cucim/notes.md: Review 7"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-23T06:29:03Z",
+      "decided": null
+    },
+    {
+      "id": "cuslide-batch-decode-error-aborts",
+      "kind": "other",
+      "component": null,
+      "summary": "Upstream cuCIM: in a batch read on the CPU, an exception for a damaged Deflate or JPEG 2000 tile leaves the worker thread of the default plugin and ends the process with abort. taskflow Executor::async calls the task without a try, and ThreadBatchDataLoader::wait_batch only waits for the future. A read of one region raises RuntimeError as it should. cuslide2 on ROCm raises in both cases.",
+      "refs": [
+        "projects/cucim/notes.md: Review 7"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-23T06:29:03Z",
+      "decided": null
+    },
+    {
+      "id": "cuslide-strip-table-read-past-end",
+      "kind": "other",
+      "component": null,
+      "summary": "Upstream cuCIM: opening a TIFF whose RowsPerStrip or image size does not fit its strip table reads past the end of libtiff's offset arrays (cuslide/tiff/ifd.cpp:115-122 copies tdir_count entries, the arrays have td_nstrips). ASan heap-buffer-overflow in the default plugin; cuslide2 on ROCm is not affected.",
+      "refs": [
+        "projects/cucim/notes.md: Review 7"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-23T06:29:03Z",
+      "decided": null
     }
   ]
 }

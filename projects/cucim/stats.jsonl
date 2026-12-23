@@ -43,3 +43,4 @@
 {"kind":"phase","ts":"2026-12-23T04:25:16Z","phase":"compile","seconds":717.524,"exit":1,"cmd":"bash -c cd projects/cucim/src && ./run build_local all release"}
 {"kind":"phase","ts":"2026-12-23T04:57:08Z","phase":"compile","seconds":1942.003,"exit":0,"cmd":"bash -c cd projects/cucim/src && ./run build_local all release"}
 {"kind":"phase","ts":"2026-12-23T05:25:48Z","phase":"compile","seconds":80.543,"exit":0,"cmd":"bash -c cd projects/cucim/src && ./run build_local all release"}
+{"kind":"session","ts":"2026-12-23T06:00:47Z","epoch":1798005647.035513,"event":"start","platform":"linux-gfx942"}
