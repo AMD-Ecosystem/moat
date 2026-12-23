@@ -245,6 +245,19 @@
       "upstream_issue": null,
       "created_at": "2026-12-23T06:29:03Z",
       "decided": null
+    },
+    {
+      "id": "cuslide2-open-leaks-descriptor",
+      "kind": "other",
+      "component": null,
+      "summary": "Upstream cuCIM: every image opened with cuslide2 leaks one file descriptor, also after close() (cuslide2 tiff.cpp:287-298 opens the file and passes it to a CuCIMFileHandle with own_fd false). With the usual limit of 1024 descriptors a process fails after about 1000 images. The default plugin is not affected.",
+      "refs": [
+        "projects/cucim/notes.md: Review 8"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-23T07:29:03Z",
+      "decided": null
     }
   ]
 }

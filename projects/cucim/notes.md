@@ -2360,3 +2360,112 @@ None is new; all are about upstream code or ROCm. 1 to 3 are the most useful to 
 ## Lesson for cuda-to-rocm: Creating a HIP stream for each call costs milliseconds
 
 For `references/performance.md`. On an MI300X with ROCm 10.2, `hipStreamCreateWithFlags` took 2.3 ms and `hipStreamDestroy` 1.0 ms, against 35 and 166 microseconds to allocate and free 2 MiB, and each stream kept 4 MiB of GPU memory. Code that creates a stream with each short-lived object (a decoder, a request) therefore loses more time to the stream than to its buffers, and code that keeps one with each long-lived object (an open file) loses memory. Keep a few streams in a pool that all objects share, and time the parts of a slow constructor before choosing which to cache: here a size limit on the buffers had decided whether the stream was destroyed as well.
+
+## Review 8 2026-12-23 (linux-gfx942, fork 34975c3)
+
+Verdict: `review-passed`. Range 5c4597d..34975c3, one commit, 6 files. No finding blocks. Findings 1 and 2 of "Review 7" are fixed. Nothing was pushed to the fork. One defect of upstream's code was found on the way; it is older than this round and is question 1. A child agent tried to refute it and could not.
+
+### CUDA
+
+No CUDA check is owed. The changed C++ files are `librocjpeg.cpp`, `librocjpeg.h`, `hip_code_stream.h` and `hip_decoder.cpp`. Both plugins' CMake files list them only inside `if (CUCIM_ENABLE_HIP)`, and the only shared file that reaches them, `ifd.cpp:35` of the default plugin, includes them inside `#if CUCIM_ENABLE_HIP`. The rest is `README.md` and `test_cuslide2_rocm.py`. Read from the diff, not compiled.
+
+### Speed
+
+One patch at a random place, 4096x4096 JPEG 4:2:0, one image kept open, ms, median of 5 x 40 reads, two alternating runs, GPU otherwise idle:
+
+| tile, patch | 64ddce3 | 5c4597d | 34975c3 |
+|---|---|---|---|
+| 256, 256 | 0.91, 0.88 | 0.82, 0.81 | 0.80, 0.82 |
+| 256, 512 | 1.68, 1.61 | 4.96, 4.90 | 1.45, 1.62 |
+| 256, 1024 | 4.38, 4.16 | 7.76, 7.53 | 3.79, 4.37 |
+| 512, 256 | 1.47, 1.48 | 4.86, 4.86 | 1.35, 1.48 |
+| 512, 512 | 2.12, 2.13 | 5.62, 5.59 | 1.79, 2.03 |
+| 512, 1024 | 3.89, 3.94 | 7.21, 7.22 | 3.23, 3.76 |
+| 1024, 256 | 4.45, 4.17 | 7.72, 7.84 | 4.05, 4.15 |
+| 1024, 512 | 4.89, 4.77 | 8.47, 8.47 | 4.90, 5.05 |
+
+1024 random 256x256 patches in batches, and the whole image, ms, two alternating runs:
+
+| tile | read | 64ddce3 | 5c4597d | 34975c3 |
+|---|---|---|---|---|
+| 256 | batches of 64 | 523, 531 | 542, 583 | 468, 525 |
+| 256 | batches of 256 | 515, 543 | 546, 562 | 504, 516 |
+| 256 | whole | 42, 45 | 45, 47 | 43, 46 |
+| 512 | batches of 64 | 385, 397 | 408, 414 | 406, 412 |
+| 512 | batches of 256 | 426, 431 | 447, 444 | 356, 376 |
+| 512 | whole | 22, 23 | 24, 26 | 20, 22 |
+| 1024 | batches of 64 | 410, 426 | 444, 463 | 416, 417 |
+| 1024 | batches of 256 | 455, 438 | 428, 449 | 405, 418 |
+| 1024 | whole | 23, 24 | 26, 28 | 22, 23 |
+
+512 in batches of 64 was no faster than 5c4597d here, against 360-388 ms in the porter's runs; with two runs this is not told apart from noise.
+
+### GPU memory
+
+MiB for each open image, `memGetInfo`: 8.0 at 5c4597d and 0.0 at 34975c3 after one patch; 32.1 and 0.0 after a patch from each of four levels; 0.0 and 0.0 after a whole image. For each further idle decoder, 17 threads: 10.2 MiB after 256/256 patches, 20.1 after 256/1024, 24.1 after 512/1024, 8.1 after whole images. The parts, measured alone: 4.0 for a rocJPEG handle and 4.0 for a HIP stream. README.md:191 agrees with all of this.
+
+### Many threads
+
+A preload counted the live HIP streams, rocJPEG handles and `hipMalloc` bytes of the plugin (`count.c`, `threads.py`). Every pixel comparison in the patch reads passed.
+
+| step | decoders | buffers, MiB | peak, MiB |
+|---|---|---|---|
+| one thread, 24 reads | 1 | 0 | 27 |
+| 32 threads, 3 shared images | 3 | 26 | 104 |
+| 32 threads, own images, three rounds | 32, 32, 32 | 226, 240, 237 | 384, 370, 360 |
+| 16 threads, whole images | 32 | 108 | 2364 |
+| 8 threads, batches with 8 workers | 32 | 181 | 360 |
+| 32 threads, 4 levels, two rounds | 32, 32 | 184, 184 | 202, 205 |
+| all images closed | 32 | 184 | 184 |
+
+So the number of decoders is the largest number of reads that ran at the same time and does not grow after that. Reads of one level take turns and share one decoder, so the README's "one for each read that ran at the same time" is an upper limit.
+
+### A shared decoder and the image before
+
+The new risk of this round is that a decoder and its rocJPEG stream handles now go from one image to another. 48 files with three tile sizes, three samplings, restart intervals, optimized Huffman tables, other quantization tables and progressive tiles: 576 rounds of reads in random order in one thread, and 288 with 16 threads, are all equal to those of a fresh process. After an error in the middle of a read (a tile with a wrong height), 20 of 20 following reads are correct.
+
+`test_different_images_share_decoders` fails with a plugin whose `reset()` does not update the color space. Of the memory tests, both fail with the plugin of 64ddce3 and the new one with that of 5c4597d. Six copies of these tests at the same time pass.
+
+### Results (MI300X, ROCm 10.2.0 wheels, CuPy 14.2.0 ROCm wheel, Python 3.12.3, `GPU_PINNED_MIN_XFER_SIZE=100000` exported for the Python suites)
+
+| check | result |
+|---|---|
+| `test_cuslide2_rocm.py` | 86 passed |
+| the other reader tests, default plugin | 200 passed, 1 skipped, 0 failed |
+| reader tests, `ENABLE_CUSLIDE2=1`, without the two cuslide2 files | 183 passed, 1 skipped, 2 failed: `test_load_rgba_image_metadata`, `test_load_slow_path_warning`, as before |
+| skimage, core, tests/unit/core | 17505 passed, 0 failed, 245 skipped |
+| `cuslide2_tests`, `cuslide_tests`, `cucim_tests` | rc 1 each: 1439 of 1440, 1252 of 1253, 1174 of 1175 assertions; the private `philips_tiff_000.tif` is missing |
+| "Review 7"'s 404 damaged files on the CPU, 383 for the GPU | no crash, the same result for each file as at 5c4597d |
+| the 404 files on the CPU, ASan and UBSan | 0 reports |
+| GPU reads with ASan and UBSan (host code): 17 threads; 32 images of 4 levels; the 48 files above | 0 reports |
+| `test_cuslide2_rocm.py` with a driver that reports no JPEG decoder | 85 passed, 1 skipped |
+| ruff 0.16.3 check and format, codespell, whitespace | clean |
+| `jargon.py --port cucim`, title length, trailers, ASCII | clean |
+
+- **No full build of my own.** The suites ran in a copy of the porter's clean clone and build at 34975c3. A new `./run build_local` was started and stopped while it still fetched Boost. The host sources of cuslide2 were compiled again, for the sanitizer and the mutant plugin. The copied C++ test programs have a RUNPATH into the porter's job, so they can load that job's libraries, which are of the same commit.
+- **Not run**: several GPUs in one process, the installed wheel, any GPU but the MI300X.
+- The first sanitizer run had no plugin, because its link failed, and reported 0 files. It was discarded; the numbers above are from the run after the fix.
+
+### Found on the way: cuslide2 leaks a file descriptor for each opened image
+
+Registered as `cuslide2-open-leaks-descriptor`. D is `cpp/plugins/cucim.kit.cuslide2/src/cuslide/tiff`. D/tiff.cpp:287 opens the file and :297 gives the descriptor to a `CuCIMFileHandle` whose `own_fd` stays false, so nothing closes it. `close()`, `with` and garbage collection do not help. Measured: 50 images leave 50 descriptors, with 64ddce3, 5c4597d and 34975c3 alike; the default plugin leaves none. With `ulimit -n 256` the 249th image fails with "Cannot open TIFF file"; the usual limit of 1024 is therefore reached after about 1000 images. Upstream's code, not changed by the port, so CUDA builds should have it too (read, not run there).
+
+### Squash list, in addition to the earlier ones
+
+- 34975c3: "1.8 to 3.3 times slower" should be "1.7 to 3.4 times"; the porter's own table and this one contain ratios of 1.73 and 3.38.
+
+### Commands
+
+As in "Review 7" and "Porter round 9". `count.c` wraps `hipStreamCreateWithFlags`, `hipStreamDestroy`, `hipMalloc`, `hipFree`, `rocJpegCreate`, `rocJpegDestroy` and the rocJPEG stream functions; it needs `dlopen(..., RTLD_NOLOAD)` to find the real ones, because the plugin is loaded with local symbols. The leak:
+
+    n = lambda: len(os.listdir("/proc/self/fd"))
+    a = n()
+    for _ in range(50):
+        with CuImage("x.tif"): pass
+    print(n() - a)      # 50 with ENABLE_CUSLIDE2=1, 0 without
+
+### Questions for Jeff
+
+The nine of "Porter round 9" stand unchanged. One is new:
+
+1. **cuslide2 leaks one file descriptor for each image it opens, so a process fails after about 1000 images (`cuslide2-open-leaks-descriptor`). Fix it in the next porter round?** Recommendation: yes, in its own commit without the `[ROCm]` prefix and with a test. It affects valid files, and the change is small: the file handle must own its descriptor. It touches a shared file, so it goes into the same mi355 compile as questions 1 to 4 of "Porter round 9". It need not hold up validation now, because the plugin is opt-in; if you want the fix in the first release, decide before the validations start, because the fix moves the head.
