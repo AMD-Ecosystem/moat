@@ -4414,3 +4414,79 @@ for label in sys.argv[1:]:
     for t, w in copies: print(f"    16355 {t} {w}")
     for t, w in other: print(f"    other {t} {w}")
 ```
+
+## Review 2026-12-23 (linux-gfx942, reviewer): re-review at e52e8c16
+
+Requested by jeff Daily (away until 2027-01-04). Fleet job `mi300-20261223-090326-warp118-rereview2-prompt`, two MI300X (`AMD Instinct MI300X HF`, `gfx942:sramecc+:xnack-`), dispatcher pin `HIP_VISIBLE_DEVICES=0,1` kept. Lock taken with `set-state warp-1.18 linux-gfx942 reviewing`. Scope: the delta `be309f82..e52e8c16` (one commit, `warp/tests/cuda/test_hip_alloc_cache.py` +3/-0), which answers "The failure: `test_devices_can_access_self_cuda_1`" in "Two-GPU session (linux-gfx1100), be309f82".
+
+**Verdict: review passed, no findings.** The defect reproduces on gfx942 at `be309f82` and is gone at `e52e8c16`.
+
+### Environment
+Job venv (Python 3.11.18), ROCm 10.2.0 (`rocm[devel]` already present), usd-core 26.11, nlopt 2.11.0, numpy 1.26.4, ruff 0.15.20. Fresh fork clone, push URL `DISABLED`, `git lfs fsck` OK. `python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx942 -j 112 --no-rocm-rpath`: "Warp build succeeded", 40 warning lines, `warp.so` sha256 `a490e3c42bc04996c401f2dbfe6181730ddbf0da146693a9fc729f4ab00fac09`. The "before" tree is a worktree at `be309f82` with the same binaries copied in; the two `warp/` trees differ in the test file only (and in the build's object files). Tests ran from the source trees on `PYTHONPATH`, under `ulimit -c 0`, `timeout -k 30`, a fresh `WARP_CACHE_PATH` each, cwd outside the trees.
+
+### The defect and the fix
+| run, both GPUs | `be309f82` | `e52e8c16` |
+|---|---|---|
+| `python -m unittest -v <test_peer_access> <test_devices_can_access_self_cuda_1>`, one process | **fails 3 of 3**, `AssertionError: False != True` | **passes 5 of 5** |
+| `python -m unittest warp.tests.cuda.test_hip_alloc_cache warp.tests.test_devices`, one process | 44, **1 failure** (skipped=2) | 44, OK (skipped=2) |
+| state left in the process by `test_peer_access` (`cuda:0` to `cuda:1`) | pool access True, peer access False | both False |
+
+- The test still tests something. With `set_mempool_access_enabled` made a no-op in the child, the child fails on `assertTrue(wp.is_peer_access_enabled(...))` (line 397) and the parent reports the failure with the child's output.
+- With one GPU visible the test is skipped in the parent, as before.
+- No other test leaves pool access on under HIP: every other use in `warp/tests` that turns it on for a device pair is behind the `is_mempool_access_revocable` skip or `test_async.py`'s access gate (read from the source).
+- This also proves the cause on gfx942, which the gfx1100 section left unchecked. The gfx942 sightings (run 1 of "Two-GPU session (linux-gfx942), be309f82", runs 1 and 5 of 1.17.0 in "Copy-failure rate, 1.17.0 vs 1.18") have the same signature; they were not traced themselves. The released 1.17.0 has the same test with the same cleanup.
+
+### The runner and debug mode
+| run at `e52e8c16` | result |
+|---|---|
+| `python -m warp.tests -s autodetect -p test_hip_alloc_cache.py --maxjobs 8` | 24, OK (skipped=2), 2 error lines (OOM test) |
+| the same with `--warp-debug` | 24, OK (skipped=2), 2 error lines; `be309f82` gives the same |
+
+The porter's reading is right, and now measured: under `--warp-debug` the child reports `wp.config.mode` = `release`. **It does not matter here.** The test checks access flags and one cross-device read, not anything debug mode adds; its only kernel is a one-line copy. Forced to debug mode in the child, the body passes too. Upstream's helper forwards no mode for any caller: `TestMapDebug` works because its `setUpClass` sets the mode again in the child. No change asked for.
+
+### Running the file as a script
+Confirmed: `python warp/tests/cuda/test_hip_alloc_cache.py` on two GPUs gives 24 tests with 1 failure (`module '__main__' has no attribute 'TestHipAllocCache'`); at `be309f82` it passes. `python warp/tests/test_map.py TestMapDebug` fails its two `cuda_0` cases for the same reason, and `python -m unittest warp.tests.test_map.TestMapDebug` passes. The helper is byte-identical to `release-1.18`'s and `test_map.py` calls it the same way there, so this is upstream's own limit, and `python -m unittest` and `python -m warp.tests` are unaffected. Upstream does document the direct run (`AGENTS.md:44`, `uv run warp/tests/test_modules_lite.py`), so someone may meet it; it is a clear failure of this one test and hides nothing. Not a finding: upstream accepts the same limit in `test_map.py`, and the cure belongs in its shared helper.
+
+### The 15 two-GPU files at `e52e8c16`
+`python -m warp.tests -s autodetect -p <file>.py`: **4120 tests, 0 failures, 45 skipped**, the same counts per file as both gfx1100 sessions. `test_hip_alloc_cache`, `test_mempool` and `test_async` ran alone (`--maxjobs 8`); the other twelve ran four at a time with `--maxjobs 2`. p2p was not forced.
+
+| file | result | file | result |
+|---|---|---|---|
+| test_hip_alloc_cache | 24 OK (skipped=2), 2 error lines | test_unified_memory | 54 OK (skipped=12) |
+| test_devices | 20 OK | test_array_fill_capture | 8 OK |
+| test_peer | 5 OK (skipped=1) | test_capture_mode | 6 OK |
+| test_mempool | 12 OK (skipped=2) | test_utils | 169 OK (skipped=6) |
+| test_multigpu | 5 OK (skipped=2) | test_kernel_attributes | 39 OK (skipped=2) |
+| test_streams | 56 OK (skipped=4), 15 error lines | test_async | 3533 OK (143 s) |
+| test_graph | 78 OK (skipped=13) | test_ipc | 8 OK |
+| test_sparse | 103 OK (skipped=1) | | |
+
+Not run: the full suite, forced p2p, a wheel, wave32, Windows, and anything on CUDA (the test runs on AMD GPUs only, and no file nvcc compiles changed).
+
+### Gates
+`jargon.py --port warp-1.18` clean; `audit-commits` does not name `e52e8c16`; `surface.py check warp-1.18` fully accounted for; `ruff check` and `ruff format --check` clean on the file; the port branch is 0 commits behind `release-1.18`. The commit has a 58-character title with a correct `[ROCm]`, the AI disclosure, a fenced Test Plan and no `Co-Authored-By`/noreply trailer. No modified tracked file in the clone.
+
+### Next, and the porter's question for jeff
+The four Linux platforms are recorded at `be309f82` and owe a validation at `e52e8c16`; Windows has not run at any head and goes last. The question in porting session 11 (is `binary-equiv --host-checked` enough, or a rerun?) is still jeff's to answer. My view: a rerun needs no ruling, so it can go ahead while he is away. `--host-checked` states that the delta's host-side code is unchanged, and this delta is host-side Python, so I would not make that statement for it. A two-GPU full suite is the most useful rerun, because that is where the failure appeared.
+
+### Script
+`agent_space/probe/sitecustomize.py`, first on `PYTHONPATH`, with `PROBE_LOG` naming a file:
+```python
+# In the child of run_test_in_subprocess only: record what mode it ran in; optionally break the call under test,
+# or force debug mode, to see what the parent reports.
+import atexit, os, sys
+if os.environ.get("WARP_ISOLATED_TEST_ID"):
+    what = os.environ.get("PROBE_CHILD", "")
+    if what:
+        import warp as wp
+        if what == "break":
+            wp.set_mempool_access_enabled = lambda *a, **k: None
+        if what == "debug":
+            wp.config.mode = "debug"
+    def note():
+        w = sys.modules.get("warp")
+        with open(os.environ["PROBE_LOG"], "a") as f:
+            print(os.environ["WARP_ISOLATED_TEST_ID"], "mode", w and w.config.mode, "cache", w and w.config.kernel_cache_dir,
+                  [n for _, d, _ in os.walk(w.config.kernel_cache_dir) for n in d if "hip_alloc_cache" in n], file=f)
+    atexit.register(note)
+```
