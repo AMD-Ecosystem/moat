@@ -1800,3 +1800,129 @@ Always cap memory (`ulimit -v`, or `max_allocation_size_mb` for ASan) when readi
 5. **A patch across the image border keeps one unfilled row per empty tile on the GPU (`cuda-border-patch-unfilled-row`). Fix it in the next porter round?** Unchanged. Recommendation: yes, with a test against the CPU path.
 6. **`rocJpegDestroy` crashes after a failed `rocJpegCreate` in ROCm 10.3.0rc1; `main` is fixed. Ask the rocJPEG team to take the fix into 10.3?** Unchanged. Recommendation: yes, while 10.3 is a release candidate; the draft comes to you first.
 7. **rocJPEG returns `EXECUTION_FAILED` on a GPU without a JPEG decoder (`rocjpeg-no-decoder-wrong-status`). Prepare a bug report?** Unchanged. Recommendation: yes, after a repeat on the 10.4 nightly and a search for existing issues.
+
+## CUDA 12.8 compile check at 64ddce3 (2026-12-23, linux-gfx950, no NVIDIA GPU)
+
+Fork `moat-port` 64ddce3 (round 7, cuslide2) against upstream 529796fc, with c8b93f4 built again beside them, so round 7's own effect is measured. nvcc and NVRTC 12.8.93, GCC 13.3, Python 3.12.3, CuPy 14.3.0 (`cupy-cuda12x`), nvImageCodec 0.10.1.12. Run time: **`cuda-not-validated`** (no NVIDIA GPU; no kernel ran). Notes only: no state, lock or fork change.
+
+**Result: no compile, link or packaging regression on CUDA. cuslide2's CUDA build is byte-identical to upstream's, both with nvImageCodec loaded at run time and linked directly. Round 7 changes no byte of any CUDA object, library or program. The wheels are still `cucim-cu12` and `cucim-cu13` with upstream's requirements, `import cucim` does not touch `LIBVA_DRIVER_NAME`, and the CUDA instructions in README and CONTRIBUTING are unchanged.**
+
+This is the CUDA check that "Porter round 7" and "Review 6" list as owed. If a later round removes the `#ifdef` around the `~TIFF` fix, `tiff.cpp` changes for CUDA and cuslide2 needs this check again.
+
+### cuslide2
+
+| 529796fc / 64ddce3 | run-time-loaded (default) | directly linked (`WITH_DYNAMIC_NVIMGCODEC=OFF`) |
+|---|---|---|
+| compile commands | 168, same | 166, same |
+| link lines | 38, same | 37, same |
+| compiler and CMake warnings | same | same |
+| objects | 138, all identical | 136, all identical |
+| plugin, `cuslide2_tests`, `cuslide2_benchmarks` | identical | identical |
+| sha256 of the plugin | `3ec8db391f2c95bc...` | `0118bdc42065a97c...` |
+| NEEDED | no nvimgcodec | `libnvimgcodec.so.0`, with 17 undefined nvimgcodec symbols |
+| installed files | 8, identical | 7, identical |
+
+- c8b93f4 gives the same bytes in both variants. The plugin inside all six wheels (three commits, cu12 and cu13) has the first hash.
+- `CUCIM_ENABLE_HIP` is in no compile command of cuslide2, not even as 0, so the `#ifdef` in `tiff.cpp` is off; `tiff.cpp.o` is identical although its text is 8 lines longer. None of the new `hip_*` files or `src/hip` is in a compile command.
+- `test_nvimgcodec_version.cpp`, now added through `target_sources`, keeps its place in the link line.
+- nvImageCodec for the direct variant is the PyPI wheel `nvidia-nvimgcodec-cu12` 0.10.1.12 (its metadata says Apache License 2.0), in its own venv; no NVIDIA installer was used. CMake found the library and headers through the Python interpreter, as upstream's `nvimgcodec.cmake` intends.
+- Both variants load at both commits; only the direct one maps `libnvimgcodec.so.0` at load. `cuslide2_tests` without a GPU or sample files: 5 cases passed, 2 failed, 1 skipped, at both commits and in both variants, with the same output except for the random seed.
+
+### Against the check at c8b93f4
+
+| item | at 64ddce3 |
+|---|---|
+| objects, libraries, programs, installed files | all byte-identical to those of c8b93f4 |
+| CMake warning about the unused `CUCIM_ENABLE_HIP` in cuslide2 | **Gone**; cuslide2 declares the option now. No new warning against upstream is left. |
+| directly linked nvImageCodec variant was not built | **Built**, see above |
+| `cufile_driver.cpp` when `cuFileDriverGetProperties` fails: cache sizes become 128 MiB, upstream leaves 0 | Unchanged, deliberate. Failure path only. |
+| extra `convert<B>()` call in `cast()` changes instruction selection | Unchanged; see "Device code". |
+
+### `./run`, changed in round 7
+
+- `./run build_local all release` gives rc 0 at all three commits. At 64ddce3 the components were first built one by one, three plugins at once, and the literal command was then run on that tree.
+- With a stand-in cmake that records its arguments: the 15 calls are those of c8b93f4, which are upstream's plus `-DCUCIM_ENABLE_HIP=OFF` in the 5 configure calls. Empty, `OFF`, `0`, `off`, `no`, `false` and `N` give the same calls as unset. `maybe` stops with rc 1. cuslide2 is copied to `clara/` as before.
+- **Can CUDA behavior change?** Only for a user who sets `CUCIM_ENABLE_HIP`, or `CUCIM_HIP_ARCHITECTURES`, which adds a CMake variable that a CUDA build does not use. Upstream has neither.
+
+### helper.h
+
+The port replaces the text of `cpp/include/cucim/dynlib/helper.h`; the file is not deleted, and round 7 does not touch it. The outside consumer compiles with nvcc and prints `bad 0` at all three commits: `.cpp` and `.cu` in C++17 and C++20 with `-Wall -Wextra -Werror` for the host compiler, `.cu` in C++11 and C++14, and against the installed `include/`. A file that includes only `helper.h` and uses a macro of `defines.h` compiles too. `cucim_tests "[test_dynlib.cpp]"`: 3 cases, 24 assertions pass.
+
+### Packaging
+
+Wheels from `pip wheel python/cucim --no-deps --no-build-isolation`, for each commit with the real nvcc 12.8 and with a stand-in `nvcc` that reports 13.0. The cu13 wheels hold the binaries built with 12.8, so they test the name and metadata, not a CUDA 13 build.
+
+| 529796fc / 64ddce3 | cu12 | cu13 |
+|---|---|---|
+| file name | same, `cucim_cu12-27.2.0-cp312-abi3-linux_x86_64.whl` | same, `cucim_cu13-27.2.0-cp312-abi3-linux_x86_64.whl` |
+| METADATA headers, with every `Requires-Dist`, and WHEEL | same | same |
+| CuPy requirement | `cupy-cuda12x[ctk]!=14.1.0,>=14.0.1` | `cupy-cuda13x[ctk]!=14.1.0,>=14.0.1` |
+| nvImageCodec requirement | `nvidia-nvimgcodec-cu12[nvjpeg,nvjpeg2k,nvtiff]<0.11.0,>=0.10.0` | `nvidia-nvimgcodec-cu13[...]`, same range |
+| 364 files | same list, no `rocm_version.txt` | same |
+
+- The only METADATA change is the README text in the description: 54 lines added, none removed.
+- `pyproject.toml`, `dependencies.yaml`, `ci/` and `conda/` do not differ from upstream.
+
+**`LIBVA_DRIVER_NAME`.** The unpacked wheels were imported in a CuPy CUDA environment: variable unset without a `rocm_sdk` module, unset with a stand-in `rocm_sdk` on the path, and set to `radeonsi` with the stand-in. For the cu12 wheels of all three commits and the cu13 wheel of 64ddce3 the variable is the same before and after, in Python and in libc, no `putenv` call names it, and `rocm_sdk` is not imported. Control: the 64ddce3 wheel with a `rocm_version.txt` added and the stand-in present does set it, so the test can see a change. `test_rocm_setup.py` passes against the cu12 wheel (9 passed).
+
+**Docs.** Against 529796fc, README.md has two added blocks: the ROCm section (38 lines) and, new in round 7, "cuslide2 on AMD GPUs" (16 lines), placed after upstream's cuslide2 text. CONTRIBUTING.md has one (33 lines). No line is changed or removed.
+
+### C++ build
+
+All three commits built at the same absolute path. The counts are for the default build; the direct variant is above.
+
+| compared | upstream / 64ddce3 | c8b93f4 / 64ddce3 |
+|---|---|---|
+| compile commands, 1294 at upstream | `-DCUCIM_ENABLE_HIP=0` added to 33; new `test_dynlib.cpp` | same |
+| compiler warnings | same | same |
+| link lines, 299 | same, except `test_dynlib.cpp.o` in `cucim_tests` | same |
+| objects | of 863, 860 identical; 1 new | all 864 identical |
+| NEEDED, RUNPATH, SONAME, exported and undefined dynamic symbols | same | same; all 19 libraries and programs byte-identical |
+| installed files (2652 in `install`, 36 for the plugins, 1 for the binding) | same lists; 5 differ | all identical |
+
+- The 3 objects that differ from upstream are the same as at c8b93f4: `cucim_plugin.cpp` (the inlined error path of `helper.h`), `cufile_driver.cpp` (the default size, and line numbers), `ifd.cpp` of cuslide (line numbers). The 5 installed files: `helper.h`, `cucim-config.cmake`, `cucim-targets.cmake`, `libcucim.so`, `cucim.kit.cuslide`.
+- A trap for the next check: configuring an existing build folder again drops 31 taskflow examples and tests from `compile_commands.json` (298 instead of 329 in libcucim). They are not built either way. A port tree configured once in an empty folder has upstream's 328 plus `test_dynlib.cpp`; that is the count in the table.
+- cuFile: the stub, linked into a small program, makes the same lookups in the toolkit's libcufile in the same order, `cuFileDriverClose` among them.
+- `cucim_tests` without a GPU or sample files: 13 passed and 4 failed cases at upstream, 16 and 4 at c8b93f4 and 64ddce3; the same 4 assertions fail. The Python binding loads at all three.
+
+### Device code
+
+No CMake target compiles a `.cu` file; CuPy compiles them at run time. **Under `python/`, round 7 changes only two test files**, so it cannot change device code. The kernels of upstream and 64ddce3 were compiled again with NVRTC, behind the same no-op stand-in for the CUDA runtime; test results under it mean nothing. **No kernel failed to compile, at either commit or target.**
+
+| upstream / 64ddce3 | sm_80 | sm_90 |
+|---|---|---|
+| kernels recorded | 7796 / 7802 | 7742 / 7880 |
+| failed to compile | 0 / 0 | 0 / 0 |
+| paired | 7615 | 7565 |
+| paired, device code really differs (one fresh NVRTC process per kernel) | 59 | 61 |
+
+| source | pairs, sm_80 / sm_90 | device code |
+|---|---|---|
+| `pba_kernels_2d.h`, `pba_kernels_3d.h` | 4 and 2 / 4 and 2 | same |
+| `_hessian_det_appx.cu`, `blob.cu` | 4 and 4 / 4 and 4 | same |
+| `histogram_median.cu` | 96 / 96 | same |
+| `histogram_rank.cu` | 20 / 18 | same |
+| spline prefilter | 698 / 698 | same |
+| regionprops intensity | 48 / 52 | same |
+| separable filtering | 568 / 566 | some differ (`cast()`) |
+| all kernels with `cast()`, separable included | 2669 / 2638 | 59 / 61 differ |
+
+- As before, the `convert<B>()` call in `cast()` is the only cause: with `(B)a` put back, all 120 give upstream's code. The opcodes that differ are loads, stores, moves, integer arithmetic and branches, and `HFMA2.MMA` only in the form `-RZ, RZ, constant`, which loads a constant. Results should not change; speed was not measured.
+- Kernels seen only at 64ddce3: 115 (sm_80) and 210 (sm_90) contain `cast()`; with upstream's text all but 2 (sm_80) give the same code. The others contain no port text that a CUDA compiler sees, except the regionprops type spelling, which made no difference in the 100 pairs.
+- The counts move a little from check to check because tests stop early without a GPU. Both targets join the main run, which finished everywhere, and a rerun of the 39 test files that had unpaired kernels. At 64ddce3 the rerun was cut at 240 s, at 99%.
+
+### Not covered
+
+- Anything at run time: GPU decoding, nvImageCodec decoding through either variant, cuFile I/O, the nvJPEG hang, speed.
+- A CUDA 13 compile, `CUCIM_STATIC_GDS=ON`, debug builds, GCC 14, and the `auditwheel` step of `ci/build_wheel.sh`.
+- The direct variant uses the pip wheel's library; conda's `libnvimgcodec-dev`, which is found with `find_package`, was not tried.
+- The anisotropic distance transform stops in CuPy's Thrust sort without a GPU; its raw kernels are in the PBA files above.
+
+### Commands
+
+As in the check at c8b93f4, once per commit, then the direct variant in the same tree, after `libcucim` is installed:
+
+    python3.12 -m venv nvimg && nvimg/bin/python -m pip install 'nvidia-nvimgcodec-cu12>=0.10.0,<0.11.0'
+    cd cpp/plugins/cucim.kit.cuslide2
+    cmake -S $PWD -B $PWD/build-direct -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=TRUE -DWITH_DYNAMIC_NVIMGCODEC=OFF -DPython3_EXECUTABLE=<nvimg>/bin/python -DCUCIM_INSTALL_TESTS=ON -DCUCIM_INSTALL_BENCHMARKS=ON -DCMAKE_INSTALL_PREFIX=$PWD/install-direct
+    cmake --build build-direct --target install -- -j 64
