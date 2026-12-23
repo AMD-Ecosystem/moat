@@ -500,6 +500,8 @@ then the remaining deferred models. Anything shared from round one is described 
 release, with the speed pass following.
 ## Lesson for cuda-to-rocm: an out-of-bounds index into an unrolled register array can be silent on nvcc and fatal on clang
 
+Promoted to .claude/skills/cuda-to-rocm/references/ in 6e1eae9c.
+
 Belongs in `diagnosis.md` (compiles, runs, wrong numbers). A fully unrolled loop that indexes a local array past its end
 (`float xa[KS][4]` written for `ks` up to 7 when `KS` is 4) is undefined behavior. nvcc kept the stray values in dead
 registers and the CUDA results were right on every card; clang (HIP) let them reach the output, so one specialization of a
@@ -642,6 +644,8 @@ Blackwell (sm_120) for FP8. Not yet run.
 
 ## Lesson for cuda-to-rocm: split "the library has FP8 GEMMs" from "the hand e4m3 tensor-core kernels compile here"
 
+Promoted to .claude/skills/cuda-to-rocm/references/ in 6e1eae9c.
+
 Belongs in `libraries.md` (FP8 section) or `faults-numerics.md`. A CUDA project usually has one predicate for FP8 ("the card has FP8
 tensor cores"), and both its cuBLASLt e4m3 GEMMs and its hand-written `mma.sync ... e4m3` kernels hang off it. On AMD those two
 arrive at different times: hipBLASLt's e4m3 GEMMs work on gfx942 (FNUZ), gfx950 and gfx12 (OCP) as soon as the data type and the
@@ -668,6 +672,8 @@ LocalFold differential driver, neither available here. None of these touch devic
 
 ## Lesson for cuda-to-rocm: an oracle deviation equal in the fp32 and fast arms is a logic difference, and the CUDA baseline tells whose it is
 
+Promoted to .claude/skills/cuda-to-rocm/references/ in 6e1eae9c.
+
 Belongs in `validation.md` (reference comparisons) or `diagnosis.md`. When a port is held to a reference network on identical inputs
 at several precisions, read the two arms together: a deviation that shrinks with precision is arithmetic (summation order, a
 low-precision GEMM) and is argued per card, while one that is the same in float32 and in the fast path to two digits is a feature,
@@ -678,6 +684,8 @@ the CUDA baseline by more than the arithmetic cases do is the port's. Run the re
 when in doubt; the reference's bounds may predate a rework of the path. Found in colabfold-cuda's templated AF2 inputs on gfx942.
 
 ## Lesson for cuda-to-rocm: repeat a fold in fresh processes on each new wavefront width; use a chaotic input as the detector and the f32 path as the control
+
+Promoted to .claude/skills/cuda-to-rocm/references/ in 6e1eae9c.
 
 Belongs in `validation.md` (what a GPU pass must show) or `diagnosis.md`. A port validated bit-reproducible on wave64 can be
 non-reproducible on wave32 while every single-run gate still passes: the gates hold a fold to a baseline within a tolerance, and a
@@ -712,6 +720,8 @@ gate's tolerances. The templated fp32 deviation the gfx942 oracle found is prese
 environment in this job). The verdict above stands on its own ground (the f16 reproducibility defect) and would be
 validation-failed on the oracle evidence too.
 ## Lesson for moat-porting: `timeit.sh` runs its command from the MOAT root, and `$!` after `setsid ... &` is not the job's group
+
+Promoted to .claude/skills/moat-porting/SKILL.md in 6e1eae9c.
 
 Belongs in "Traps in MOAT's own tools" and the "Fleet hosts" setsid item. `utils/timeit.sh` does `cd` to the repository root before
 running the wrapped command, so `timeit.sh <name> test -- python3 af2/gate.py` from a project clone fails with exit 127 or 2 and still
@@ -832,6 +842,8 @@ oracle on gfx942, and this card's `--exact` for them equals gfx942's to the digi
 
 ## Lesson for cuda-to-rocm: run-to-run differences with a reproducible f32 path can be the library's solution choice, not a kernel race
 
+Promoted to .claude/skills/cuda-to-rocm/references/ in 6e1eae9c.
+
 Belongs in `diagnosis.md` (nondeterminism), next to the serialize / f32-control discriminators. Before reading any kernel for a
 wave32 hazard, log the BLAS library's solution choice across the differing processes: `HIPBLASLT_LOG_MASK=32
 HIPBLASLT_LOG_FILE=<run>.log` prints every hipBLASLt matmul as a `hipblaslt-bench` line with its `--solution_index`, and a
@@ -848,6 +860,8 @@ colabfold-cuda on gfx1201 (hipBLASLt 1.3.2, f32 heuristic).
 
 ## Lesson for cuda-to-rocm: a reference built through a JIT compiler is not the reference; rebuild it op by op before blaming the port
 
+Promoted to .claude/skills/cuda-to-rocm/references/ in 6e1eae9c.
+
 Belongs in `validation.md` (reference comparisons), next to the "deviation equal in the fp32 and fast arms" lesson. When a port is held
 to a reference network's dumped intermediates and a float32 arm misses by 1e-2 on some inputs while others agree at 1e-6, check how the
 reference files were produced before reading any kernel: a compiled graph (XLA on a CPU build of JAX here) can round a degenerate
@@ -858,6 +872,8 @@ reference, the same unmodified script) and compare again: the port either agrees
 still misses, which is then a port fault. Found in colabfold-cuda's templated AF2 inputs on gfx942: 9e-3 to 2.5e-2 against a CPU-JIT
 oracle, 4e-7 to 8e-6 against the same reference run op by op, with the port's binary unchanged.
 ## Lesson for cuda-to-rocm: rocBLAS reads ROCBLAS_USE_HIPBLASLT per handle, so one process can route by type
+
+Promoted to .claude/skills/cuda-to-rocm/references/ in 6e1eae9c.
 
 Belongs in `libraries.md` (the cuBLAS / rocBLAS / hipBLASLt section), beside any note on `ROCBLAS_USE_HIPBLASLT`. When only one
 type family misbehaves on rocBLAS's hipBLASLt route (here hipBLASLt's f32 heuristic on gfx12 picking a different solution per
@@ -874,6 +890,8 @@ Also worth knowing: a direct `hipblasLtMatmulAlgoGetHeuristic` probe can come ba
 
 ## Lesson for cuda-to-rocm: an MFMA writes every lane of the wavefront, exec mask or not
 
+Promoted to .claude/skills/cuda-to-rocm/references/ in 6e1eae9c.
+
 Belongs in `faults-wavefront.md` (or the matrix-core section of `strategy.md`). A CUDA kernel's 32-lane warps map two to a
 CDNA wavefront, and code that lets one warp skip a block (`if (warpLive) {...}`, an early `return` for padding rows) is
 common. A `v_mfma_*` issued while only one warp is active still writes the destination registers of the inactive lanes
@@ -885,6 +903,8 @@ wavefronts in flight the slowest wavefront is the kernel's time, and a lone warp
 a launch against 63 us once its partner computed along.
 
 ## Lesson for cuda-to-rocm: a `__noinline__` helper that takes a pointer to a register array puts that array in scratch
+
+Promoted to .claude/skills/cuda-to-rocm/references/ in 6e1eae9c.
 
 Belongs in `diagnosis.md` (compiles, runs, slow). nvcc projects sometimes mark an emulation helper `__noinline__` to keep
 compile time down (`mma1688Emu(float* acc, ...)`, `ldsm4Emu(uint32_t* r, ...)`), passing the caller's accumulators and
@@ -898,12 +918,16 @@ Read `-Rpass-analysis=kernel-resource-usage` for ScratchSize before blaming the 
 
 ## Lesson for cuda-to-rocm: a DPP move inside a conditional reads zeros from the lanes the condition turned off
 
+Promoted to .claude/skills/cuda-to-rocm/references/ in 6e1eae9c.
+
 Belongs in `faults-wavefront.md`. `__builtin_amdgcn_update_dpp` / `mov_dpp` are convergent, so `h ? ror8(x) : y` stays a
 branch under an exec mask rather than becoming a select, and a DPP read from an exec-disabled source lane yields 0 (with
 bound_ctrl) - the result is silently zero in the lanes that took the branch. Issue every DPP move unconditionally and select
 afterwards; the standalone probe of the same DPP outside the conditional was correct, which is the tell.
 
 ## Lesson for cuda-to-rocm: mma.sync fragments map onto one MFMA with two gathers an operand
+
+Promoted to .claude/skills/cuda-to-rocm/references/ in 6e1eae9c.
 
 Belongs in `strategy.md` (matrix cores). A warp-level `mma.sync m16n8k16` fragment puts k-pairs {2t, 2t+1} and {2t+8, 2t+9}
 in quad position t of each lane and rows g, g+8 in lane group g. The k order of a reduction is free, so an MFMA k-block j may
@@ -914,6 +938,8 @@ Ten gathers and two MFMAs per wavefront replaced 32 shuffles, 64 conversions and
 without touching the ~420 kernels written in the mma.sync layout.
 
 ## Lesson for cuda-to-rocm: a synchronous copy on any thread fails while another thread captures a graph on HIP
+
+Promoted to .claude/skills/cuda-to-rocm/references/ in 6e1eae9c.
 
 Belongs in `faults-runtime.md` or wherever the skill treats stream capture and graphs (beside any note on `-fgpu-default-stream=per-thread`).
 CUDA's rule is narrow: a legacy-null-stream operation while a blocking stream is capturing returns `cudaErrorStreamCaptureImplicit`;
@@ -1001,6 +1027,8 @@ release, the current rc and the nightly. Plans: `colabfold-cuda-hipblaslt-f32-or
   host or after a driver change.
 ## Lesson for cuda-to-rocm: on wave32 a per-warp mma.sync is one WMMA with half its columns idle, and gathers beat permlanes for the operands
 
+Promoted to .claude/skills/cuda-to-rocm/references/ in 6e1eae9c.
+
 Belongs in `strategy.md` (matrix cores), beside the wave64 MFMA entry. On RDNA3 (gfx11) a 32-lane wavefront is one CUDA warp, so a
 warp-level m16n8k16 cannot be paired with a partner as on wave64: it is one `v_wmma_f32_16x16x16_f16` with half of N unused, and
 the layout gap is wider than on CDNA. A WMMA A lane holds a whole 16-k row and a B lane a whole column (8 words each, both 16-lane
@@ -1029,6 +1057,8 @@ gfx942, per-kernel tuning (register pressure, kernel-native attention, the small
 drop the gfx120x rocBLAS twin handle once ROCm 10.2 is the floor. After the gfx1201 round: review, revalidate all five platforms,
 CUDA no-regression compile, then round two (ef2).
 ## Lesson for cuda-to-rocm: on gfx12 the WMMA halves split k, so pick the k order that makes each fragment word one gather
+
+Promoted to .claude/skills/cuda-to-rocm/references/ in 6e1eae9c.
 
 Belongs in `strategy.md` (matrix cores), as a note under the wave32 WMMA entry. RDNA4 (gfx12) keeps `v_wmma_f32_16x16x16_f16` but
 changes its operand layouts from RDNA3's: an A or B lane holds 8 k (4 words) of one row or column, the two 16-lane halves of the
@@ -1077,6 +1107,8 @@ One suggestion from that review no longer holds: requiring the served and multi 
 The gfx1201 validation above found the f16 default path is not run-to-run deterministic there.
 
 ## Lesson for moat-porting: build.sh-style fixed /tmp paths collide between concurrent builds on one host
+
+Promoted to .claude/skills/moat-porting/SKILL.md in 6e1eae9c.
 
 colabfold-cuda's `build.sh` writes its log and a pid marker at fixed `/tmp` paths. Two builds of the same project on one host
 (here a validator's hipcc build and a CUDA no-regression compile in another worktree) overwrite each other's log, and a
@@ -1493,6 +1525,8 @@ Found while writing the native-MFMA diffusion token attention (`perf-spike/diffa
 
 ## Lesson for cuda-to-rocm: chained f16 MFMAs into an f32 output lose bits on gfx950
 
+Promoted to .claude/skills/cuda-to-rocm/references/ in 6e1eae9c.
+
 For `references/faults-numerics.md`, "Half-precision GEMM accuracy", next to the long-k entries: this one is per
 instruction and shows at short k (it currently says "gfx9 MFMA keeps fp32 accuracy", which is about long-k drift).
 Corrected in the fix round of 2026-12-19 after review; the earlier wording said the ISA guide says nothing on rounding.
@@ -1693,11 +1727,15 @@ at 4967 in a third. Compare only within a job.
 
 ## Lesson for cuda-to-rocm: a kernel harness's baseline can silently become the kernel under test once that kernel is integrated
 
+Promoted to .claude/skills/cuda-to-rocm/references/ in 6e1eae9c.
+
 A standalone harness that times "baseline vs candidate" by calling the project's generic entry point (`flashGrid<half>`, `flashGrid2R`) measures the new kernel against
 itself once the new kernel is wired into that entry point's dispatch: the triangle attention harness read 101.8% and "candidate vs baseline relRMS 0.000e+00". Set the
 runtime switch that disables the native kernel in the harness before the baseline runs, and check the harness prints a non-zero difference against the baseline.
 
 ## Lesson for moat-porting: do not overwrite a job script under a running job
+
+Promoted to .claude/skills/moat-porting/SKILL.md in 6e1eae9c.
 
 A staged `steps.sh` was overwritten (scp) while the job running it was still reading it; bash reads a script incrementally, so the job ended with a syntax error after all its steps had
 completed and the batch state read FAILED. Stage a new directory, or wait for the job to leave the queue, before replacing a script a job has open.
@@ -2577,6 +2615,8 @@ built for sm_70 to sm_100 (the build log was not kept: its copy out of the sandb
   each with `-DMFMAT_ALL_CDNA`, emulator evidence only).
 
 ## Lesson for moat-porting: a fat binary holds several code objects per target
+
+Promoted to .claude/skills/moat-porting/SKILL.md in 6e1eae9c.
 
 `codeobj_diff.py` reports one verdict per binary. To say which targets changed, split its device-ISA extraction by
 target, and keep a list per target: cf-af2's offload bundle carries three code objects for each gfx target (one per
@@ -4889,6 +4929,8 @@ cf-af2's fold after start-up is 0.7-1.0% slower (+8.6 and +11.8 ms in the two jo
 
 ## Lesson for cuda-to-rocm: changing GEMM layouts can load another hipBLASLt kernel library
 
+Promoted to .claude/skills/cuda-to-rocm/references/ in 6e1eae9c.
+
 For `libraries.md`, hipBLASLt start-up. A second transpose pair can trigger a
 separate Tensile module load even with identical matrix dimensions and data
 types. Check indirect calls too: `hipblasGemmStridedBatchedEx` can reach
@@ -5996,6 +6038,8 @@ When reading the two interleaved sections above, attribute blocks by their conte
 
 ## Lesson for moat-porting: two validators pushing notes sections at once can interleave them
 
+Promoted to .claude/skills/moat-porting/SKILL.md in 6e1eae9c.
+
 Union merging of `notes.md` placed one validator's heading inside another's section, and a later validator compared its card against the other card's table and reported a run-to-run change that never happened. When validators for several platforms run at once, have each write its section in one contiguous append at the very end after a fresh pull, and have every table name its card in a column or caption so a block is attributable without its heading.
 ## Porter round 2026-12-22 (linux-gfx942, MI300X, porter; e1ce0beb -> 18f399fc): the "247.9 s on MI300X" figure, and the native MFMA kernels on gfx942
 
@@ -6103,9 +6147,13 @@ Kernel trace after (cf-af3 7MNL): 8.85 s of kernel time (from 35.29 s). Top: `mf
 
 ## Lesson for moat-porting: a union-merged notes.md can splice one round's section into another's
 
+Promoted to .claude/skills/moat-porting/SKILL.md in 6e1eae9c.
+
 `notes.md` merges by union, so two hosts that append sections at the same time can interleave them: the W7800 and MI300X validations of `ca199dfc` (committed the same hour) left the W7800's af2, af3, ef2 and wall-time tables inside the MI300X section, and a later round quoted the W7800's 247.9 s as the MI300X's, which then became a porter brief ("a 7.6x gap between two cards"). Before quoting a number from another platform's section, check that its section heading and its text agree (the baseline file it names, the card in its scope line), and `git log -S'<the number>' -- projects/<name>/notes.md` names the commit, and so the host, that wrote it. Belongs in the moat-porting skill near "Where a lesson goes" or the synchronization notes.
 
 ## Lesson for cuda-to-rocm: emulating a 32-deep f16 MFMA with two 16-deep ones, sum the halves before adding them to the accumulator
+
+Promoted to .claude/skills/cuda-to-rocm/references/ in 6e1eae9c.
 
 On CDNA3 (gfx942) and CDNA2 there is no `v_mfma_f32_16x16x32_f16`; a kernel written for CDNA4's 32-deep instruction runs on them as two 16-deep ones over the lane's first and last four k slots. Where the sum feeds an f32 output (a residual update), take each half from a zero accumulator and add `c + (lo + hi)`: adding them to `c` one at a time (`c += lo; c += hi`) gave an f32 pair update up to 1.15x the error of the kernel it replaced on small inputs (MI300X, a 1.1x bar), and `c + (lo + hi)` gave 0.97x at the same speed. Belongs in `faults-numerics.md`, next to the entry on f16 MFMAs not returning an exactly rounded sum (colabfold-cuda).
 
@@ -6832,9 +6880,13 @@ Not covered by the change: translation units that do not include `common.cuh` (`
 
 ## Lesson for cuda-to-rocm: one oracle figure of a chaotic case is one draw; measure its distribution under tiny input noise and follow the stable metric
 
+Promoted to .claude/skills/cuda-to-rocm/references/ in 6e1eae9c.
+
 Belongs wherever the skill treats numerical validation against a reference and tolerance choice. A reduced-precision port compared with an f32 reference on an input the model does not determine (here a protein fold 20 A from its crystal) amplified a 1e-3 intermediate error 13 to 25 times into the final coordinates, and the amplification depended on rounding details: the same source read 3.03e-2 with one compiler release and 1.06e-2 with the next against a 2e-2 bound, and turning single kernels on and off moved it at random, which sent two rounds after the wrong kernel. What settled it: perturb the inputs by relative 1e-6 (far below the precision under test), run the comparison 64 times, and compare medians and miss counts between configurations instead of single figures; and rank configurations by the upstream, pre-amplification metric (the pair representation's error), which was stable to two digits and pointed at the bf16 block at once. A single passing or failing figure on such a case proves nothing in either direction.
 
 ## Lesson for cuda-to-rocm: the synchronous-copy capture fault recurs wherever one thread reads back while another captures
+
+Promoted to .claude/skills/cuda-to-rocm/references/ in 6e1eae9c.
 
 Addition to "a synchronous copy on any thread fails while another thread captures a graph on HIP" above. A fix that guards allocation, free and device synchronization but leaves result read-backs (`hipMemcpy` device to host at the end of a job) still fails about one run in three when two worker threads overlap (ROCm 10.1 and 10.2, MI355X). Route every synchronous copy and memset through the same lock the capture holds (or the async-plus-stream-synchronize pair), and measure with tens of repeats: single runs pass two times in three.
 
@@ -7396,6 +7448,8 @@ index 2916863..fc32549 100644
 
 ## Lesson for cuda-to-rocm: when a ROCm upgrade changes results and no single library swap explains it, suspect rocBLAS's routing to hipBLASLt
 
+Promoted to .claude/skills/cuda-to-rocm/references/ in 6e1eae9c.
+
 Belongs in `libraries.md`, beside the existing `ROCBLAS_USE_HIPBLASLT` notes. A port's output and start-up time changed between the ROCm 10.1 and 10.2 libraries on gfx942 under one binary. Swapping in the older hipBLASLt alone, rocBLAS alone, hipBLAS alone, the HIP runtime alone or ROCr alone changed nothing, bit for bit; the three math libraries together restored the old result. The cause was a default, not a kernel: rocBLAS 10.2 hands its half-precision GEMMs (f16 and bf16 operands, single and batched) to hipBLASLt on that card, where rocBLAS 10.1 ran them itself, so the same `hipblasGemmEx` and `hipblasGemmStridedBatchedEx` calls ran other kernels (another rounding order) and hipBLASLt loaded its kernel libraries at first use (1 to 4 s a process). Two one-run discriminators: `ROCBLAS_USE_HIPBLASLT=0` on the untouched new stack reproduced the old libraries' bytes on 26 of 26 outputs, and `HIPBLASLT_LOG_MASK=32` with `HIPBLASLT_LOG_FILE=<file>` listed 2425 hipBLASLt products in a process that calls hipBLASLt nowhere itself (0 with the variable at 0, 0 on the old libraries); the log's operand types name what was rerouted. Single-library swaps are the wrong tool for a routing change: test the routing variable first. rocBLAS reads the variable when a handle is created, so a program can pin the routing per handle.
 
 ## Review 2026-12-23 (linux-gfx950, MI355X, reviewer; pr-review skill, local-branch mode; delta 18f399fc..e281ecfc, the f16 af2 triangle on gfx950 and the `--multi` capture lock): CHANGES REQUESTED, one unlocked `hipFreeAsync`
@@ -7705,6 +7759,8 @@ The hipBLASLt log of the first run holds 2,425 products, all f16 (none e4m3, non
 
 ## Lesson for cuda-to-rocm: creating a hipBLASLt handle while another thread captures a graph exits the process
 
+Promoted to .claude/skills/cuda-to-rocm/references/ in 6e1eae9c.
+
 Belongs in `faults-memory-streams.md`, with the synchronous-copy capture entry, and completes it. In a process that captures graphs on several threads, a lock around captures must cover, on HIP: synchronous copies and memsets and `hipDeviceSynchronize` (they invalidate the other thread's capture), `hipFreeAsync` (refused on the calling thread, the capture survives), and the creation of BLAS handles: `hipblasLtCreate`, and `hipblasCreate` where rocBLAS may route to hipBLASLt, copy on the legacy stream, and the library itself prints error 906 ("operation would make the legacy stream depend on a capturing blocking stream") and calls exit, so no status reaches the caller. Handles made lazily at a thread's first GEMM are the exposed ones. Find the list by probing, not from failures seen: take the binary's imported symbols (`nm -D --undefined-only`), call each on one thread while another holds a capture, and give each hipBLAS call a process of its own, since only first use shows it. Then repeat the threaded test under `taskset` on one core: here it failed 24 of 24 there and 0 of 30 on two cores. (colabfold-cuda, ROCm 10.2.0, gfx942)
 
 ## Review 2026-12-23 (linux-gfx950, MI355X, reviewer; pr-review skill, local-branch mode; delta 18f399fc..44edb02f, second review of the capture lock, first review of the cf-af3 compile flag, the gfx942 GEMM pin and the MI300X af2 baseline): CHANGES REQUESTED, the pin makes cf-af3 stall at start-up, and the baseline commit rewrote eleven rows that did not miss
@@ -7871,6 +7927,8 @@ Titles 57, 41, 60 and 49 characters, `[ROCm]` fits all four, ASCII, "Authored wi
    Recommendation: not in this round. Take it up as its own change after finding 1 is fixed, with cf-af2 and cf-ef2 timed and the full gates run, since the pin changes the bytes of the cf-af3 folds and widens the reach of the deadlock.
 
 ## Lesson for cuda-to-rocm: a pool allocation on one thread can deadlock with a stream destroy, free or synchronize on another
+
+Promoted to .claude/skills/cuda-to-rocm/references/ in 6e1eae9c.
 
 Belongs in `faults-memory-streams.md`. On ROCm 10.1 and 10.2 (seen on gfx950, host runtime code) a process stopped for good with one thread in `hipMallocFromPoolAsync` and another in `hipStreamDestroy`, `hipFree` (also inside `hipblasDestroy`) or `hipStreamSynchronize`, each waiting for a mutex inside `libamdhip64`. The program ran a BLAS warm-up thread beside its weight upload, a common start-up trick on CUDA. It stalled in 1 to 4% of starts, and only when rocBLAS used its own kernels, because then the warm-up ended at the moment the main thread allocated. A change that only makes one thread faster can therefore bring the deadlock out, and a gate of a few dozen processes will usually pass. Join the helper thread before the first pool allocation; moving only its stream destroy to after the join still stalled. To look for it, start the program a few hundred times with a time limit on each and take stacks from the ones that stop; no CPU use and two threads in `futex_wait` is the sign. (colabfold-cuda)
 
@@ -8053,6 +8111,8 @@ nvcc 12.9.86 with the previous porter's unpacked toolkit (hard-linked copy), `ba
 - To keep this file under the size gate, the 2026-12-19 porter and review sections up to the first upstream sync moved verbatim to `notes-archive.md` (27 sections, 170 KB).
 
 ## Lesson for cuda-to-rocm: use the legacy stream once before the first memory pool, or a pool allocation can deadlock with another thread
+
+Promoted to .claude/skills/cuda-to-rocm/references/ in 6e1eae9c.
 
 Belongs in `faults-memory-streams.md`, and replaces the lesson "a pool allocation on one thread can deadlock with a stream destroy, free or synchronize on another", whose advice (join the helper thread) treats one caller and not the cause. On ROCm 10.1 and 10.2 a process stops for good when its first `hipMallocFromPoolAsync` meets `hipStreamDestroy`, `hipFree` (also inside `hipblasDestroy`) or `hipStreamSynchronize` on another thread: the allocation holds the pool's lock and wants the device's, to make the legacy stream; the other call holds the device's lock and wants the pool's. It can only happen while the legacy stream does not exist, which is the case in code that runs on per-thread or explicit streams throughout. Cure: `unsigned long long id; hipStreamGetId(hipStreamLegacy, &id);` before the first pool is made. It costs nothing, since the allocation makes that stream anyway, and it does not disturb a capture on another thread. Anything that happens to use the legacy stream first hides the defect (making a hipBLASLt handle does), so removing such a call elsewhere can bring it out. To test a cure for a race that stalls once in a thousand starts, hold the window open (a preloaded library that makes the other thread repeat its call until the allocation returns) and take stacks, since a slow start on a busy host looks like a stall. (colabfold-cuda, gfx942)
 
@@ -8788,6 +8848,8 @@ python3 noise.py run <src> <dir> 33 f32 --f32
 2. **The affinity gate case.** Recommendation unchanged from the gfx942 porter's: a fixed first-fold structure for the affinity pass. It now also depends on how much memory is free. Upstream's gate, so your call.
 
 ## Lesson for cuda-to-rocm: read free VRAM before and after every gate, because lost memory changes results before anything fails
+
+Promoted to .claude/skills/cuda-to-rocm/references/ in 6e1eae9c.
 
 For `validation.md`. A program that sizes its work by free memory (whole or chunked forms) runs different kernels, with sums rounded in another order, when the card has less free. On an RX 9070 XT whose driver had lost 6 GB to no process, a fold that had been byte-identical over five runs settled elsewhere, exit 0, with no error, and a small health-check kernel still passed. It looked like nondeterminism or a harness bug. Record `mem_info_vram_used` (or `hipMemGetInfo`'s free figure) beside each result, and check it first when a deterministic result moves on an unchanged binary. `amd-smi process` in a container shows only that container's processes; `/sys/class/kfd/kfd/proc` lists the host's.
 
