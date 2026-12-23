@@ -4497,3 +4497,69 @@ if os.environ.get("WARP_ISOLATED_TEST_ID"):
 - gfx1250: the MI450 host still has one host-wide GPU process at 50% busy, so the evidence session is not dispatched. When it is, it runs at e52e8c16, not be309f82.
 - Slurm login node still in maintenance.
 - Laptop: still held by another session; Windows validation waits for it.
+## Validation 2026-12-23 (linux-gfx950, validator), e52e8c16
+
+Requested by jeff Daily (away until 2027-01-04). Fleet job `mi355-20261223-091527-warp118-reval-gfx950-prompt`, one AMD Instinct MI355X (288 GiB, `gfx950:sramecc+:xnack-`), dispatcher pin `HIP_VISIBLE_DEVICES=0` kept; no process on GPU 0 before the runs. No lock (validation). Revalidation after `be309f82..e52e8c16` (`warp/tests/cuda/test_hip_alloc_cache.py` +3/-0). Every GPU run under `ulimit -c 0`, `timeout -k 30`, a fresh `WARP_CACHE_PATH` and a working directory outside the tree (`agent_space/run.sh`, under `utils/timeit.sh warp-1.18 test`).
+
+**Verdict: completed at `e52e8c16fc25dbf1348823e1792c98b4789a32ca`.** The full default suite, the CPU-only suite, the tile tests in debug mode, the allocation-cache-off set and the segmented-sort probe all pass on the first run, with nothing rerun. They match "Validation 2026-12-23 (linux-gfx950, validator), be309f82" per test. `test_texture_sample_rejects_32bit_int_cuda_0` passed.
+
+**What this run does not show:** `test_peer_access`, the one test the delta changes, needs two GPUs and is skipped here, as at `be309f82`. This run proves that the rest of the suite is unchanged; the evidence for the fix itself is "Porting session 11" (gfx1100) and the re-review at `e52e8c16` (gfx942).
+
+### Environment and build
+- Job venv (Python 3.11.18), ROCm 10.2.0 (`python -m rocm_sdk version`), usd-core 26.11, nlopt 2.11.0, numpy 1.26.4, scipy 1.10.1, build 1.5.0.
+- Fresh fork clone of `release/1.18.0.amd0` at `e52e8c16`, `git lfs pull`, `git lfs fsck` OK, `protect-fork` installed, push URL `DISABLED`.
+- Build (`utils/timeit.sh warp-1.18 compile`): `python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx950 -j 112 --no-rocm-rpath`, then `python -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64`. 40 `warning:` lines, the count at `be309f82`. `warp.so` sha256 `643db9ce5eaf2c547b9959db7724794ee014c7d1f343d9c9b77fe43e8c079a20`.
+- Wheel `warp_lang-1.18.0+rocm10.2.amd0-py3-none-manylinux_2_28_x86_64.whl`, 37,210,418 bytes, 732 members, sha256 `ce20b3642d4e86b87fd2f8b8bc1df5665215a5fbffd3a02e8c4f5415d687a733` (a one-target gfx950 development wheel, **not a release file**). `Version: 1.18.0+rocm10.2.amd0`, `Requires-Dist: rocm<10.3,>=10.2`; RUNPATH `$ORIGIN` only; `warp.so.rocm` 10.2.0.
+- **Every test ran from that wheel**, installed in the job venv or with `pip install --no-deps --target` into private copies so that parts could run at the same time.
+- Against the `be309f82` wheel's installed files, only `warp.so` and the changed test file differ. In `warp.so`, `.text` and `.rodata` are identical; `.hip_fatbin` differs (1,274,185 against 1,274,179 bytes), as do the build id and unwind/probe sections. `codeobj_diff.py` answers `indeterminate` ("device-code extraction failed"), so device-code equality is not claimed and no carry-forward was used. Why the section differs was not looked into.
+
+### Full default suite
+`python -m warp.tests -s autodetect --maxjobs <n> -p <pattern>`, seven parts at the same time on the one GPU beside the CPU-only suite, the same split and worker counts as at `be309f82`. Discovery check: 9459 tests in the parts, 9459 in the whole suite, every file in exactly one part.
+
+| part | maxjobs | result | error lines |
+|---|---|---|---|
+| `test_[a-c]*.py` | 6 | Ran 4050 in 216.3 s, OK (skipped=57) | 0 |
+| `test_[d-f]*.py` | 4 | Ran 621 in 365.9 s, OK (skipped=8) | 0 |
+| `test_[g-m]*.py` | 6 | Ran 1401 in 337.6 s, OK (skipped=40) | 5 |
+| `test_[n-s]*.py` | 4 | Ran 1107 in 95.0 s, OK (skipped=9) | 7 |
+| `test_ti*.py` (all tile files) | 8 | Ran 1021 in 150.4 s, OK (skipped=13) | 0 |
+| `test_t[!i]*.py` (textures included) | 4 | Ran 363 in 49.5 s, OK (skipped=9) | 1 |
+| `test_[u-z]*.py` | 6 | Ran 896 in 104.8 s, OK (skipped=13) | 0 |
+| **sum** | 38 | **9459, OK (skipped=149)** | **13** |
+| CPU-only suite (`HIP_VISIBLE_DEVICES=`) | 24 | Ran 4396 in 63.0 s, OK (skipped=653) | 0 |
+
+- Per test against `be309f82`: the same test ids in all eight logs. 9353 GPU-suite and 4322 CPU-suite results could be matched by id in both logs, and none differs. The rest (docstring tests, interleaved worker output) cannot be attributed from the text log; the runner's totals cover them (all OK), and the skip reasons are the same multiset in every part.
+- Error lines, the recorded set: 7 x 906, 3 x 719, 2 x `1: invalid argument`, 1 x `2: out of memory`.
+
+### Tiles in debug mode
+Same runner with `--warp-debug`; `test_tile_struct.py` through `run_except.py` without `test_tile_struct_constructor_assign_stack_cpu` (upstream CPU assertion, "For validators").
+
+| part | result |
+|---|---|
+| `test_tile.py` | 157 OK |
+| `test_tile_[a-m]*.py` | 460 OK (skipped=11) |
+| `test_tile_[n-r]*.py` | 91 OK (skipped=1) |
+| `test_tile_s[!t]*.py` | 130 OK (skipped=1) |
+| `test_tile_st[!r]*.py` | 58 OK |
+| `test_tile_struct.py`, one case left out | 28 OK |
+| `test_tile_[t-z]*.py` | 96 OK |
+| **sum** | **1020 run: 1007 pass, 13 skip**, 0 error lines; equal to `be309f82` |
+
+### Allocation cache off (`WARP_ENABLE_HIP_ALLOC_CACHE=0`)
+`test_utils` 115 OK (skipped=3); `test_hash_grid` 46 OK; `test_sparse` 66 OK; `test_deterministic*` 116 OK (skipped=2); `test_hip_alloc_cache` 13 OK (skipped=11); `test_graph` 46 OK (skipped=7); `test_linear_solvers` 53 OK (skipped=2); `test_core_library_binary` 4 OK (skipped=1). 0 error lines; equal to `be309f82`.
+
+### Segmented sort above the grid limit
+`segsort_many.py` from the wheel, int keys at 1,048,576, 67,108,860, 67,108,861, 67,109,864 and 100,000,000 segments, float keys at 1,048,576, 67,108,861 and 100,000,000: 0 wrong elements in all 8, no error line.
+
+### Gates
+- **CUDA compile at `e52e8c16`: passes.** `utils/timeit.sh warp-1.18 cuda-compile -- python build_lib.py --cuda-path /usr/local/cuda --no-use-libmathdx -j 64` in a separate clone, nvcc 12.8.93, no NVIDIA GPU: "Warp build succeeded", exit 0. `warp.so` 264,390,128 and `warp-clang.so` 69,063,608 bytes, the sizes at `be309f82`; the same 13 pre-_75 deprecation warnings and 2 missing-driver lines. Compile only.
+- Integrity: `git -C projects/warp-1.18/src status --porcelain` empty after the runs. `jargon.py --port warp-1.18`: clean (a fresh clone first needs a local `release-1.18` branch, `git branch release-1.18 origin/release-1.18`). `surface.py check warp-1.18`: fully accounted for. The ROCm build is documented in `docs/user_guide/installation.rst` (unchanged).
+
+### Not run
+The two-GPU session (one GPU was pinned), the 26-target release wheel, wave32, Windows, and anything on an NVIDIA GPU.
+
+### Questions for jeff
+None new from this run. The question in porting session 11 (rerun or `binary-equiv` carry-forward) no longer matters for linux-gfx950, which was rerun.
+
+### Surface
+No entry moved.
