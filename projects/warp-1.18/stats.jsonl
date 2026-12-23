@@ -293,3 +293,7 @@
 {"kind":"phase","ts":"2026-12-23T12:20:31Z","phase":"test","seconds":451.415,"exit":0,"cmd":"bash /d/Develop/moat/agent_space/w118win/heldrun.sh"}
 {"kind":"phase","ts":"2026-12-23T12:22:44Z","phase":"test","seconds":43.091,"exit":0,"cmd":"bash /d/Develop/moat/agent_space/w118win/cppex.sh"}
 {"kind":"session","ts":"2026-12-23T12:24:51Z","epoch":1798028691.973423,"event":"end","platform":"windows-gfx1151"}
+{"kind":"session","ts":"2026-12-23T12:28:09Z","epoch":1798028889.570139,"event":"start","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-12-23T12:29:08Z","phase":"compile","seconds":0.02,"exit":2,"cmd":"/var/lib/jenkins/fleet/jobs/mi300-20261223-042605-warp118-review-prompt/venv/bin/python build_lib.py --rocm-path /var/lib/jenkins/fleet/jobs/mi300-20261223-042605-warp118-review-prompt/venv-base-links/_rocm_sdk_devel --hip-arch gfx942 -j 100 --no-rocm-rpath"}
+{"kind":"phase","ts":"2026-12-23T12:30:49Z","phase":"compile","seconds":68.933,"exit":0,"cmd":"bash -c cd projects/warp-1.18/src && exec /var/lib/jenkins/fleet/jobs/mi300-20261223-042605-warp118-review-prompt/venv/bin/python build_lib.py --rocm-path '/var/lib/jenkins/fleet/jobs/mi300-20261223-042605-warp118-review-prompt/venv-base-links/_rocm_sdk_devel' --hip-arch gfx942 -j 100 --no-rocm-rpath"}
+{"kind":"session","ts":"2026-12-23T12:42:01Z","epoch":1798029721.600741,"event":"end","platform":"linux-gfx942"}

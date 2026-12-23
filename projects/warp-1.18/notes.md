@@ -3467,3 +3467,70 @@ Phase 4 is complete at `67342f9f` plus the documentation commit `078091a5` (the 
 For jeff (no decision blocks Phase 4):
 - The two held Jacobi tape tests (`test_tape_record_func_jacobi_cuda_0`, `..._capture_cuda_0`, about 200 back-to-back launches of a 7-element kernel) were not run on the laptop; they passed in the Linux full suites (for example gfx1100, porting session 6). Whether they may run here alone is yours to rule.
 - The Phase 6 Windows release check should expect four `__FILE__` path strings in warp.dll (1.18 adds `cpu_block_runtime.cpp`), all with the neutral build directory.
+
+## Review 2026-12-23 (linux-gfx942, reviewer)
+
+Requested by jeff Daily (away until 2027-01-04). Fleet job `mi300-20261223-042605-warp118-review-prompt`, one MI300X (`HIP_VISIBLE_DEVICES=0`, dispatcher pin kept). Lock taken with `set-state warp-1.18 linux-gfx942 reviewing`. Scope: the 1.18 delta `79e4ef8a..078091a5` (15 commits, 19 files, +382/-46) and the carry merge's resolutions (`git show --remerge-diff 79e4ef8a`, 20 files). Fork clone `projects/warp-1.18/src` at `078091a5`, built for gfx942 with ROCm 10.2.0 (`python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx942 -j 100 --no-rocm-rpath` -> "Warp build succeeded"); integrity clean before and after. Every GPU run under `ulimit -c 0`, `timeout -k 30`; every Warp run with a fresh `WARP_CACHE_PATH`.
+
+**Verdict: changes requested.** One code defect in the segmented-sort copy-back, one lint failure in a test file, and two lesson findings to fix before promotion.
+
+### Fork findings
+
+1. **`warp/native/sort.cu`, `segmented_sort_copy_back()` and its kernel (`67342f9f`): on HIP the copy-back launch is refused from 67,108,861 segments on, and the sort result is wrong.** The launch uses at least 64 threads per segment in one grid dimension, and HIP refuses more than 2^32 - 1 threads in a dimension. The port already has the remedy for this limit, `WP_LAUNCH_GRID` and `WP_GRID_THREAD_INDEX` (`cuda_util.h:22-38`), but the new kernel computes its index from `blockIdx.x` alone and launches a plain `num_blocks`. When the launch fails, `check_cuda` only records the error (`Warp CUDA error 9`), the native function returns `void`, and the Python wrapper raises nothing. The previous full copy had no such limit, so this is a regression.
+   - Reach: only where the pass count is odd, which among the architectures tested is int keys on gfx950. On gfx942 Warp's own calls (32 bits, 4 passes) never run the copy, so this was measured with a probe, not through `wp.utils.segmented_sort_pairs`.
+   - Probe `agent_space/probes/copyback_cap.hip`: the function and kernel text extracted from `sort.cu`, behind a hipCUB segmented sort with `end_bit` 24 (3 passes, selector 1), two int elements per segment, checked on the device:
+
+   | segments | copy-back threads | launch | wrong elements in the result | wrong in hipCUB's own output |
+   |---|---|---|---|---|
+   | 1,048,576 | 67,108,864 | ok | 0 | 0 |
+   | 67,108,860 | 4,294,967,040 | ok | 0 | 0 |
+   | 67,108,861 | 4,294,967,104 (rounds up to 2^32) | `invalid configuration argument` | 41,475,563 of 134,217,722 | 0 |
+   | 67,109,864 | 4,295,031,296 | `invalid configuration argument` | 41,476,181 of 134,219,728 | 0 |
+
+   - Fix: `const int64_t thread = int64_t(WP_GRID_THREAD_INDEX);` in the kernel and `<<<WP_LAUNCH_GRID(num_blocks, block_dim), block_dim, 0, stream>>>` at the launch. Both macros expand to today's x-only form on CUDA. The same probe with that change (`copyback_fixed.hip`) is right at 1,048,576, 67,108,860, 67,108,861 and 100,000,000 segments.
+   - Proof owed by the porter round: gfx950, `wp.utils.segmented_sort_pairs` with int keys and 67,108,861 segments (about 3 GB of device memory plus the sort's scratch), wrong before and right after; the three invalid-range tests named in `67342f9f`; and the nvcc check of `sort.cu`.
+
+2. **`warp/tests/cuda/test_texture.py:2121` (from the port's `9adeddbf`): fails upstream's own `ruff` hook.** `ruff` 0.16.5 (the version in `.pre-commit-config.yaml`) over the port's 61 changed Python files gives one error: D401, the docstring of `wrap_seam_coords` is not imperative. This answers item 5 of porting session 3's findings. Fix: start it with "Return normalized coordinates ...". (`ruff format` also flags `tools/pre-commit-hooks/check_version_consistency.py`; that is upstream's own formatting, so leave it.)
+
+### Lesson findings (before promotion)
+
+3. **"Lesson for cuda-to-rocm: widening a parameter type for HIP can change which overload CUDA picks" states a CUDA result that was not measured.** It says reductions over such structs "returned wrong values on both backends". For CUDA, the record shows only which overload was selected (the mi355 `-G` PTX) and that the reduce is right on NVIDIA's 1.18.0 wheel and in the fork build at `5c5d62d4`; the fork build with the widened type was never run on an NVIDIA GPU. The wrong values were measured on gfx942. Reword: measured on AMD, and on CUDA the PTX showed the same per-field overload selected, so the same loss is expected there. The body of `da0e84b2` makes the same claim (see the message list below).
+
+4. **"Lesson for cuda-to-rocm: check that a test reaches the code a wavefront-width fix touches" says "the project's whole test suite passed" with the broken sort.** The record shows no GPU full suite on that tree; `c89a7981` landed in Phase 0, before the first one. This review ran the tests that use `tile_sort` on a tree with `c89a7981`'s header change undone: in `test_tile_sort.py` only the new `test_tile_sort_radix_path` fails (9 of 10 pass), and `test_tile_struct.py`, `test_fabricarray.py` and `test_volume_write.py` pass. Reword to "every existing test that uses the tile sort passed". The point of the lesson stands.
+
+### Commit messages (not blocking; for a squash if one ever happens)
+
+- `5daf7903`: its third paragraph attributes the remaining ray and sphere difference to GH-1864's flattened thread index. Session 8 showed that it is code placement, and jeff closed the item on that basis. Do not copy the sentence into the release notes.
+- `da0e84b2`: the "both backends" claim of finding 3.
+
+### Checks run (no finding)
+
+- Carry merge `79e4ef8a`: the resolutions match the plan's table. The remaining `__CUDA_ARCH__` gates without a HIP term are the 37 session 3 listed.
+- `5daf7903`: the HIP loop is 1.17's `bvh_query_next_impl` with `prim_cur` in place of `primitive_counter`, plus 1.18's read-only loads.
+- Fixes proven necessary on this GPU, each by undoing only its library change in a scratch copy of the package: without `c89a7981`, `test_tile_sort_radix_path` fails; without `da0e84b2`, both `test_tile_reduce_struct_texture_field` cases fail. All pass at the head.
+- Ahead-of-time exposure to the DFA jump threading miscompile: `--cuda-device-only -S -O3` for gfx942 with and without `-mllvm -enable-dfa-jump-thread=false` gives identical ISA for all 13 `.cu` units apart from `__hip_cuid_*`, so the hipRTC-only workaround still covers everything.
+- Content gates: `jargon.py --port warp-1.18` clean; `audit-commits` names none of the 17 first-parent commits; titles are 72 characters or fewer; no `Co-Authored-By` or noreply trailer; `surface.py check` fully accounted for.
+- GPU, gfx942, head `078091a5`, `python -m warp.tests -s autodetect`, several files at a time on the one GPU:
+
+| files | result |
+|---|---|
+| `test_utils.py`; again with `WARP_ENABLE_HIP_ALLOC_CACHE=0` | 115 OK (skipped=3), both |
+| `test_apic*.py` | 182 OK (skipped=7) |
+| `test_sparse.py` | 66 OK |
+| `test_graph.py` | 46 OK (skipped=7) |
+| `test_hip_alloc_cache.py`; again with `WARP_ENABLE_MEMPOOLS_AT_INIT=0` | 13 OK (skipped=2), both; the 1 error line is the expected out-of-memory test |
+| `test_func_inline.py` | 10 OK (skipped=2) |
+| `test_texture*.py` | 175 OK (skipped=9) |
+| `test_tile_sort.py`, release and `--warp-debug` | 10 OK, both |
+| `test_tile_reduce.py`, release and `--warp-debug` | 83 OK (skipped=3), both |
+| `test_tile.py` | 157 OK |
+| `test_tile_[a-m]*.py` | 460 OK (skipped=11) |
+| `test_tile_[n-q]*.py`, `test_tile_s[a-n]*.py`, `test_tile_s[p-z]*.py`, `test_tile_[t-z]*.py` | 8 OK; 46 OK (skipped=1); 87 OK; 96 OK (skipped=1) |
+| `geometry.test_bvh*` and `geometry.test_mesh_query*` | 88 OK |
+| `geometry.test_bvh*`, `--warp-debug` | 37 OK |
+| `geometry`: `test_delaunay`, `test_sparse*`, `test_swept*`, `test_volume*`, `test_mesh*` | 311 OK (skipped=1) |
+
+Not run here: the full suite in one run (the validators' job), the C++ examples, and anything on CUDA, wave32, gfx950 or Windows.
+
+### For the porter round
+Finding 1 is a shared-code commit (no `[ROCm]` prefix is needed if it follows `67342f9f`'s form; the limit itself is HIP's, so a `[ROCm]` title also fits). It needs a gfx950 host for the proof and the nvcc check. Finding 2 is a one-line docstring commit. Findings 3 and 4 are edits in this file. The gate validations are owed at the new head in any case, so nothing here adds a run to them. No question for jeff.
