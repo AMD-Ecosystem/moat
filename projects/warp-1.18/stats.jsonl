@@ -301,3 +301,5 @@
 {"kind":"phase","ts":"2026-12-23T12:46:00Z","phase":"compile","seconds":46.666,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi355-20261223-044308-warp118-porter10-prompt/moat/agent_space/build.sh /var/lib/jenkins/fleet/jobs/mi355-20261223-044308-warp118-porter10-prompt/moat/projects/warp-1.18/src"}
 {"kind":"phase","ts":"2026-12-23T12:47:28Z","phase":"compile","seconds":41.988,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/mi355-20261223-044308-warp118-porter10-prompt/moat/agent_space/warp118 && /var/lib/jenkins/fleet/jobs/mi355-20261223-044308-warp118-porter10-prompt/venv/bin/python build_lib.py --cuda-path /usr/local/cuda --no-use-libmathdx -j 32"}
 {"kind":"session","ts":"2026-12-23T12:50:53Z","epoch":1798030253.742108,"event":"end","platform":"linux-gfx950"}
+{"kind":"session","ts":"2026-12-23T12:54:10Z","epoch":1798030450.447849,"event":"start","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-23T13:03:49Z","epoch":1798031029.790945,"event":"end","platform":"linux-gfx942"}

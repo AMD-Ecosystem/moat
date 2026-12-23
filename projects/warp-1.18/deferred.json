@@ -76,6 +76,19 @@
         "by": "jeffdaily",
         "at": "2026-12-17T22:32:49Z"
       }
+    },
+    {
+      "id": "rocprim-segmented-radix-sort-capture-grid-limit",
+      "kind": "rocm-bug-report",
+      "component": "rocprim",
+      "summary": "rocPRIM segmented_radix_sort_pairs (hipCUB DeviceSegmentedRadixSort) under graph capture returns hipErrorInvalidConfiguration (9) from 16,777,216 segments on: with a capturing stream it skips partitioning and launches one 256-thread block per segment in x, which passes HIP's 2^32 - 1 threads per dimension. Outside a capture the same call fails somewhere between 500,000,000 and 536,870,911 segments. ROCm 10.2.0, MI300X gfx942; the header on rocm-libraries develop (2026-12-23) is identical, no newer ROCm was run. Effect in Warp: wp.utils.segmented_sort_pairs in a captured graph prints Warp CUDA error 9, raises nothing and leaves the keys unsorted (or, where the pass count is odd, overwrites them with scratch memory). The released v1.17.0-amd0 source fails at the same count. A Warp-side workaround would be to sort in chunks of fewer than 2^24 segments while capturing.",
+      "refs": [
+        "projects/warp-1.18/notes.md#review-2026-12-23-linux-gfx942-reviewer-re-review-at-be309f82"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-23T13:03:44Z",
+      "decided": null
     }
   ]
 }

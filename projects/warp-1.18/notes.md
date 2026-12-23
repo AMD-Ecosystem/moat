@@ -3677,3 +3677,128 @@ with wp.ScopedDevice(device):
         del keys, values, offsets, wrong
 sys.exit(1 if bad else 0)
 ```
+
+## Review 2026-12-23 (linux-gfx942, reviewer): re-review at be309f82
+
+Requested by jeff Daily (away until 2027-01-04). Fleet job `mi300-20261223-045211-warp118-rereview-prompt`, one MI300X (`HIP_VISIBLE_DEVICES=0`, dispatcher pin kept). Lock taken with `set-state warp-1.18 linux-gfx942 reviewing`. Scope: the delta `078091a5..be309f82` (`03b2533f`, `be309f82`; 2 files, +4/-4) against findings 1 and 2 of "Review 2026-12-23 (linux-gfx942, reviewer)", and the two lessons edited for findings 3 and 4. Fresh fork clone `projects/warp-1.18/src` at `be309f82`, integrity clean. Builds in copies under `agent_space/`, gfx942, ROCm 10.2.0, the first review's command with `-j 50`, all "Warp build succeeded". Every GPU run under `ulimit -c 0`, `timeout -k 30` and its own `WARP_CACHE_PATH`.
+
+**Verdict: review passed.** All four findings are fixed. The review found one more grid-size failure in the same API, in rocPRIM and not in the port's code; it is in the released 1.17 too and is registered as a deferral for jeff.
+
+### Earlier findings
+1. **Fixed (`03b2533f`), measured on this GPU through `wp.utils.segmented_sort_pairs`.** Warp's 32-bit sorts take an even number of passes on gfx942 and never reach the copy-back, so two scratch trees had `end_bit` changed from 32 to 24 in the three hipCUB calls of `sort.cu` (3 passes, result in the alternate buffers): `base24` from `078091a5`, `head24` from `be309f82`. 24-bit pseudo-random int keys, two elements per segment, every key and value checked on the device (`seg24.py`, below):
+
+   | segments | `base24`: wrong elements | `head24` |
+   |---|---|---|
+   | 1,048,576 | 0 of 2,097,152 | 0 |
+   | 67,108,860 | 0 of 134,217,720 | 0 |
+   | 67,108,861 | 82,951,126 of 134,217,722 | 0 |
+   | 67,109,864 | 82,952,362 of 134,219,728 | 0 |
+   | 100,000,000 | 123,606,800 of 200,000,000 | 0 |
+
+   The wrong counts equal session 10's on gfx950. The `int64_t segment` is correct, and the porter's index arithmetic was recomputed and agrees. Its case cannot be reached through Warp today, because the hipCUB sort itself fails well below 2^31 segments (next section); it costs nothing and needs no change.
+2. **Fixed (`be309f82`).** `ruff` 0.16.5 `check` is clean on every Python file the port changes, and `format --check` is clean on `test_texture.py`.
+3. **Fixed.** The overload lesson now limits the wrong values to the MI300X measurement and says that the CUDA build was not run on an NVIDIA GPU. Promotable as written.
+4. **Fixed.** The wavefront-width lesson now says "every existing test that uses the tile sort passed", which is what the first review measured. Promotable as written.
+
+No other plain `<<<...>>>` launch in `warp/native` has this fault: the two in `sparse.cu` that launch `row_count * threads` are refused with a message by `bsr_hip_launch_fits()`, and the rest launch about one thread per element of an `int` count.
+
+### Not a port defect: the hipCUB sort has its own grid limit, and graph capture reaches it early
+Deferral `rocprim-segmented-radix-sort-capture-grid-limit`. While a stream is capturing, rocPRIM skips its segment partitioning and launches one 256-thread block per segment in one dimension (`device_segmented_radix_sort.hpp`, the `is_graph_capture` branch and the final `dim3(segments)` launch). 16,777,216 segments make 2^32 threads, which HIP refuses. Measured with the unmodified 32-bit sort:
+
+| tree | mode | segments | result |
+|---|---|---|---|
+| `be309f82`, int and float keys | captured graph | 16,777,215 | 0 wrong |
+| `be309f82`, int and float keys | captured graph | 16,777,216 | error 9 at the hipCUB call, 20,737,790 of 33,554,432 wrong |
+| `v1.17.0-amd0`, int keys | captured graph | 16,777,215 / 16,777,216 | 0 wrong / the same error and count |
+| `be309f82`, int keys | not captured | 16,777,216; 100,000,000; 200,000,000; 500,000,000 | 0 wrong |
+| `be309f82`, int keys | not captured | 536,870,911 | error 9 at the hipCUB call, 663,608,934 of 1,073,741,822 wrong |
+
+- As with finding 1, Warp prints the error and raises nothing.
+- Where the pass count is odd (int keys on gfx950), the copy-back still runs after the failed sort and copies the unwritten scratch half over the input: `base24` and `head24` both give 33,554,431 of 33,554,432 wrong at 16,777,216 captured segments. From 67,108,861 captured segments on, `03b2533f` makes that copy succeed where it used to be refused; the result was wrong either way.
+- rocm-libraries `develop` carries a byte-identical header today, so a newer ROCm should not differ; none was run. A search of the ROCm/rocm-libraries issues found no report of it. NVIDIA was not tested.
+- Why it does not block: the delta neither causes nor widens it, the released 1.17 behaves the same, and it needs more than 16 million segments inside a captured graph.
+
+**Question for jeff (not blocking):** rule the deferral `defer` or `now`. `now` means sorting in chunks of fewer than 2^24 segments while capturing, in `segmented_sort_pairs_device`, plus the rocPRIM report. With `defer`, the 1.18 release notes should name the limit.
+
+### Tests at `be309f82`
+`python -m warp.tests -s autodetect -p <file>`, one GPU, the five files and the probes at the same time:
+
+| files | result |
+|---|---|
+| `test_utils.py` | Ran 115, OK (skipped=3) |
+| `test_apic*.py` | Ran 182, OK (skipped=7) |
+| `test_tile_sort.py` | Ran 10, OK |
+| `test_sparse.py` | Ran 66, OK |
+| `test_texture*.py` | first run: Ran 175, **1 error** (skipped=9); two reruns: Ran 175, OK (skipped=9), both |
+
+The error is `test_texture_sample_rejects_32bit_int_cuda_0` (route `1d`, `uint32`): its deliberately trapping child hit the 120 s limit after it had printed the expected message. This is the load intermittent in "For validators". Alone it is OK 3 of 3, and the same child ended normally in 24 of 24 runs, 6 at a time.
+
+Not run here: the full suite (the validators' job), gfx950, wave32, Windows, and anything on CUDA. The nvcc check of this delta is session 10's.
+
+### Gates
+`jargon.py --port warp-1.18` clean; `audit-commits` names neither commit; `surface.py check` fully accounted for; the port branch is 0 commits behind `release-1.18`. Titles are 61 and 40 characters; `[ROCm]` is right on `03b2533f` (a HIP limit) and rightly absent on `be309f82`. Both bodies are ASCII with the AI disclosure, a fenced Test Plan and sign-off, and no `Co-Authored-By`/noreply trailer. `git status --porcelain` in the clone is empty.
+
+### Next
+Gate validations at `be309f82`: Linux wave64 and wave32 first, the Windows laptop last. The V100 run of `feature:segment-offset-validation` stays owed.
+
+### Script
+`agent_space/probes/seg24.py`. The 32-bit runs used the same script with `>> wp.uint32(1)` in `key_at`, and float key arrays for the float rows.
+```python
+# wp.utils.segmented_sort_pairs on a build whose segmented sorts use bits 0..24 (3 passes: copy-back runs on gfx942).
+# seg24.py <segments> <eager|graph|sparse>; sparse: all segments empty but the first and last 500
+import sys, time
+import warp as wp
+
+@wp.func
+def key_at(i: int):
+    return wp.int32((wp.uint32(i) * wp.uint32(2654435761)) >> wp.uint32(8))
+
+@wp.kernel
+def fill(keys: wp.array[wp.int32], values: wp.array[wp.int32]):
+    i = wp.tid()
+    keys[i] = key_at(i)
+    values[i] = i
+
+@wp.kernel
+def offs(o: wp.array[wp.int32], s: int, sparse: int):
+    i = wp.tid()
+    if sparse == 0:
+        o[i] = 2 * i
+    elif i <= 500:
+        o[i] = 2 * i
+    else:
+        o[i] = 1000 + 2 * wp.max(0, i - (s - 500))
+
+@wp.kernel
+def check(keys: wp.array[wp.int32], values: wp.array[wp.int32], wrong: wp.array[wp.int32]):
+    i = wp.tid()
+    a = (i // 2) * 2
+    b = a + 1
+    src = a
+    if (key_at(b) < key_at(a)) == (i == a):
+        src = b
+    if keys[i] != key_at(src) or values[i] != src:
+        wp.atomic_add(wrong, 0, 1)
+
+s, mode = int(sys.argv[1]), sys.argv[2]
+wp.config.quiet = True
+with wp.ScopedDevice("cuda:0"):
+    n = 2000 if mode == "sparse" else 2 * s
+    keys, values = wp.empty(2 * n, dtype=wp.int32), wp.empty(2 * n, dtype=wp.int32)
+    o = wp.empty(s + 1, dtype=wp.int32)
+    wp.launch(offs, s + 1, [o, s, int(mode == "sparse")])
+    wp.launch(fill, n, [keys, values])
+    wp.synchronize()
+    t = time.time()
+    if mode == "graph":
+        with wp.ScopedCapture() as c:
+            wp.utils.segmented_sort_pairs(keys, values, n, o)
+        wp.capture_launch(c.graph)
+        wp.launch(fill, n, [keys, values])
+        wp.capture_launch(c.graph)
+    else:
+        wp.utils.segmented_sort_pairs(keys, values, n, o)
+    wrong = wp.zeros(1, dtype=wp.int32)
+    wp.launch(check, n, [keys, values, wrong])
+    print(f"segments={s} mode={mode} wrong={int(wrong.numpy()[0])} of {n} sort+check {time.time()-t:.2f}s offsets_last={o[s:].numpy()}", flush=True)
+```
