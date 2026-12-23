@@ -8,7 +8,7 @@
   "ext_type": "shell-nvcc",
   "stage": "review-passed",
   "adopted_at": "2026-12-16T23:53:36Z",
-  "updated_at": "2026-12-23T05:19:03Z",
+  "updated_at": "2026-12-23T05:21:28Z",
   "head_sha": "0b86c1c74713a9b074806e06b87208bb4f1b3875",
   "depends_on": [],
   "waivers": {
@@ -59,11 +59,11 @@
     "linux-gfx90a": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "3fb10e597c4b414ab7f9769ea288f7397ae75fbc",
+      "validated_sha": "0b86c1c74713a9b074806e06b87208bb4f1b3875",
       "failed_sha": "18f399fc51b60a561a51d4f420652b80ebddf832",
       "started_at": null,
-      "completed_at": "2026-12-23T04:35:10Z",
-      "updated_at": "2026-12-23T04:35:10Z",
+      "completed_at": "2026-12-23T05:21:28Z",
+      "updated_at": "2026-12-23T05:21:28Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -79,21 +79,30 @@
       },
       "state": "completed",
       "validated_prior": [
-        "dceaeb5f5704dd8ab314089a33e691e742634a10",
         "f20a43af4b5489ffd8d38ada3b2188e0da0d7cad",
         "ca199dfc72cb5807cedb627969b1efa26e9b8c21",
-        "e1ce0bebe2404b465cd79b72bbb13eca2643566c"
+        "e1ce0bebe2404b465cd79b72bbb13eca2643566c",
+        "3fb10e597c4b414ab7f9769ea288f7397ae75fbc"
       ],
-      "last_agent": "validator"
+      "last_agent": "validator",
+      "carry_forward": {
+        "from": "3fb10e597c4b414ab7f9769ea288f7397ae75fbc",
+        "to": "0b86c1c74713a9b074806e06b87208bb4f1b3875",
+        "method": "binary-equiv",
+        "class": "mixed",
+        "detail": "3fb10e59..0b86c1c7 adds only ef2/gate-baseline.radeon-rx-9070-xt.json (git diff --stat: 1 file, 47 insertions), a gate data file ef2/gate.py opens only for a card named AMD Radeon RX 9070 XT; no sourc",
+        "at": "2026-12-23T05:21:28Z",
+        "host_checked": true
+      }
     },
     "linux-gfx950": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "3fb10e597c4b414ab7f9769ea288f7397ae75fbc",
+      "validated_sha": "0b86c1c74713a9b074806e06b87208bb4f1b3875",
       "failed_sha": "18f399fc51b60a561a51d4f420652b80ebddf832",
       "started_at": "2026-12-19T04:50:40Z",
-      "completed_at": "2026-12-23T04:27:53Z",
-      "updated_at": "2026-12-23T05:19:03Z",
+      "completed_at": "2026-12-23T05:21:26Z",
+      "updated_at": "2026-12-23T05:21:26Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -109,21 +118,30 @@
       },
       "state": "completed",
       "validated_prior": [
-        "ec20b224f76d03c7a319d8a96f5289c975c18d49",
         "95ab5977764190b17008266554376a8028c75d23",
         "ca199dfc72cb5807cedb627969b1efa26e9b8c21",
-        "e1ce0bebe2404b465cd79b72bbb13eca2643566c"
+        "e1ce0bebe2404b465cd79b72bbb13eca2643566c",
+        "3fb10e597c4b414ab7f9769ea288f7397ae75fbc"
       ],
-      "last_agent": "reviewer"
+      "last_agent": "reviewer",
+      "carry_forward": {
+        "from": "3fb10e597c4b414ab7f9769ea288f7397ae75fbc",
+        "to": "0b86c1c74713a9b074806e06b87208bb4f1b3875",
+        "method": "binary-equiv",
+        "class": "mixed",
+        "detail": "3fb10e59..0b86c1c7 adds only ef2/gate-baseline.radeon-rx-9070-xt.json (git diff --stat: 1 file, 47 insertions), a gate data file ef2/gate.py opens only for a card named AMD Radeon RX 9070 XT; no sourc",
+        "at": "2026-12-23T05:21:26Z",
+        "host_checked": true
+      }
     },
     "linux-gfx942": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "3fb10e597c4b414ab7f9769ea288f7397ae75fbc",
+      "validated_sha": "0b86c1c74713a9b074806e06b87208bb4f1b3875",
       "failed_sha": "18f399fc51b60a561a51d4f420652b80ebddf832",
       "started_at": "2026-12-17T04:08:58Z",
-      "completed_at": "2026-12-23T04:11:56Z",
-      "updated_at": "2026-12-23T04:11:56Z",
+      "completed_at": "2026-12-23T05:21:27Z",
+      "updated_at": "2026-12-23T05:21:27Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -140,11 +158,20 @@
       "last_agent": "porter",
       "state": "completed",
       "validated_prior": [
-        "195aefeb251f36a9c396062994d6b344e68a92f4",
         "dceaeb5f5704dd8ab314089a33e691e742634a10",
         "f20a43af4b5489ffd8d38ada3b2188e0da0d7cad",
-        "e1ce0bebe2404b465cd79b72bbb13eca2643566c"
-      ]
+        "e1ce0bebe2404b465cd79b72bbb13eca2643566c",
+        "3fb10e597c4b414ab7f9769ea288f7397ae75fbc"
+      ],
+      "carry_forward": {
+        "from": "3fb10e597c4b414ab7f9769ea288f7397ae75fbc",
+        "to": "0b86c1c74713a9b074806e06b87208bb4f1b3875",
+        "method": "binary-equiv",
+        "class": "mixed",
+        "detail": "3fb10e59..0b86c1c7 adds only ef2/gate-baseline.radeon-rx-9070-xt.json (git diff --stat: 1 file, 47 insertions), a gate data file ef2/gate.py opens only for a card named AMD Radeon RX 9070 XT; no sourc",
+        "at": "2026-12-23T05:21:27Z",
+        "host_checked": true
+      }
     },
     "windows-gfx1151": {
       "blocked": false,
