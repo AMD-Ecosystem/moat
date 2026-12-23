@@ -789,3 +789,86 @@ As in the check at 89e46bb, once per commit:
     export CUDACXX=/usr/local/cuda-12.8/bin/nvcc CUDA_HOME=/usr/local/cuda-12.8 CONDA_PREFIX=<openslide prefix> MAX_JOBS=64
     for c in libcucim cuslide cuslide2 cumed cucim; do ./run build_local $c release; done
     python -m pip wheel python/cucim --no-deps --no-build-isolation -w <dir>
+
+## Porter round 4 (2026-12-23, linux-gfx942, fork 70e6681)
+
+Answers findings 1 and 2 of "Review 2" (items 1 and 3 of the CUDA compile checks). Two commits on f8daea5, no history rewritten. The state is `delta-ported`; the work lock is released.
+
+| finding | commit | change |
+|---|---|---|
+| 1. `cuFileDriverClose_v2` looked up on CUDA | 0b9302b | `IMPORT_FUNCTION` is defined once per platform and uses `#name` itself; `CUFILE_SYMBOL` is gone |
+| 2. `helper.h` interface | 70e6681 | `load_library` takes `const std::vector<const char*>&` again; mode -1 means `RTLD_LAZY` and is the default; `unload_library(nullptr)` does nothing. New `cpp/tests/test_dynlib.cpp` in `cucim_tests` |
+
+The file replaced by 16db17a was not opened. The interface was restored from what "Review 2" and the two compile checks say about it, so any other difference from it is not known here; the consumer below settles that when it is compiled against both headers.
+
+### Checks without a CUDA toolkit
+
+- **Symbol names.** The CUDA branch of `cufile_stub.cpp` was preprocessed against the HIP headers with `-DcuFileDriverClose=cuFileDriverClose_v2`, as `cufile.h` defines it. The 13 names looked up are the same as in 529796f. The same command on f8daea5 gives `cuFileDriverClose_v2`.
+- **Outside consumer.** It compiles with `-Wall -Wextra -Werror` and runs with g++ and ROCm's clang++, C++17 and C++20. Against the header of f8daea5 it does not compile (three errors, all for the vector overload).
+- A list with one name in braces, `load_library({"a.so"})`, picks the `const char*` overload; the meaning is the same. clang warns about the braces (`-Wbraced-scalar-init`), g++ does not. The call in `cufile_stub.cpp` has that form, as upstream wrote it.
+
+### Results (MI300X, ROCm 10.2.0 wheels, CuPy 14.2.0 ROCm wheel, Python 3.12.3)
+
+| check | result |
+|---|---|
+| `./run build_local all release`, `CUCIM_ENABLE_HIP=ON` | rc 0 |
+| cuslide plugin for all 25 ROCm 10.2 Linux targets | rc 0; 25 distinct targets in `llvm-objdump --offloading`; 3.0 MB. The runs below used this plugin |
+| `cucim_tests "[test_dynlib.cpp]"` | 3 cases, 24 assertions, all pass |
+| `cucim_tests` | rc 1: 19 of 20 cases, 1174 of 1175 assertions; private `philips_tiff_000.tif` |
+| `cuslide_tests` | rc 1: 2 of 3 cases, 1252 of 1253 assertions; same file |
+| reader tests, serial, GPU otherwise idle | 182 passed, 19 skipped, rc 0 |
+| skimage, core, tests/unit/core, `GPU_PINNED_MIN_XFER_SIZE=100000` | 17505 passed, 0 failed, 245 skipped |
+| `jargon.py --port cucim` | clean |
+
+The skimage and core shards ran from a `git archive` copy of f8daea5 while the C++ was building; no file under `python/` differs between f8daea5 and 70e6681, and those tests do not load the C++ library built here. They were not run with default settings.
+
+### Commands
+
+    CONDA_PREFIX=<openslide prefix> CUCIM_ENABLE_HIP=ON ./run build_local all release
+    cmake -DCMAKE_HIP_ARCHITECTURES="<25 targets>" cpp/plugins/cucim.kit.cuslide/build-release
+    ./run build_local cuslide release && ./run build_local cucim release
+    build-release/bin/cucim_tests "[test_dynlib.cpp]"
+    cd python/cucim
+    GPU_PINNED_MIN_XFER_SIZE=100000 PYTHONPATH=src python -m pytest -q -n <w> --dist=worksteal <shard paths>
+    PYTHONPATH=src python -m pytest -q tests --ignore=tests/unit/core      # serial
+
+    # names looked up by the CUDA branch, without a CUDA toolkit
+    g++ -std=c++20 -E -P -D__HIP_PLATFORM_AMD__ -DCUCIM_ENABLE_HIP=0 -DCUCIM_SUPPORT_GDS=1 -DCUCIM_STATIC_GDS=0 -DcuFileDriverClose=cuFileDriverClose_v2 -Icpp/hip/include -Icpp/include -Igds/include -I$ROCM_PATH/include gds/src/cufile_stub.cpp | grep -oE 'get_library_symbol<\w+>\(handle_, "\w+"'
+
+The consumer:
+
+    cat > consumer.cpp <<'EOT'
+    #include <cucim/dynlib/helper.h>
+    #include <cstdio>
+    #include <vector>
+    namespace d = cucim::dynlib;
+    int main() {
+        std::vector<const char*> v{"nope.so", "libm.so.6"};
+        const std::vector<const char*> cv = v;
+        d::LibraryHandle (*one)(const char*, int) = d::load_library;
+        d::LibraryHandle (*many)(const std::vector<const char*>&, int) = d::load_library;
+        d::LibraryHandle h[] = {d::load_library("libm.so.6"), d::load_library("libm.so.6", -1), d::load_library(v), d::load_library(cv, -1),
+                                d::load_library({"nope.so", "libm.so.6"}, RTLD_NOW), one("libm.so.6", -1), many(v, RTLD_LAZY)};
+        int bad = 0;
+        for (auto x : h) { auto f = x ? d::get_library_symbol<double (*)(double)>(x, "sqrt") : nullptr; bad += !(f && f(9.0) == 3.0); d::unload_library(x); }
+        d::unload_library(nullptr);
+        printf("bad %d\n", bad); return bad;
+    }
+    EOT
+    g++ -std=c++20 -Wall -Wextra -Werror -Icpp/include consumer.cpp -ldl -o consumer && ./consumer      # "bad 0"
+
+The environment is a `cp -al` copy of the review job's, with paths rewritten in the copy; a search found nothing left that points at that job. Search with `/usr/bin/grep -r`: the shell's own `grep` function honors the venv's `.gitignore` and reported nothing while 86 files still named the old job.
+
+### What the review must check
+
+- **CUDA compile with nvcc on the mi355 host at 70e6681: owed.** It must show two things. First, the CUDA build looks up `cuFileDriverClose`: the string in `cufile_stub.cpp.o` matches upstream's (the object also has the symbol `cuFileDriverClose_v2`, because `cufile.h` renames the function the stub defines; that is so upstream too). Second, `consumer.cpp` above compiles and runs with nvcc against upstream's `helper.h` and against ours, and `cucim_tests` builds with `test_dynlib.cpp`.
+- The delta f8daea5..70e6681 is four files: `cufile_stub.cpp`, `helper.h`, `cpp/tests/CMakeLists.txt`, `test_dynlib.cpp`.
+- Still open from "Review 2", not part of this round: `test_rocjpeg_decoding.py` does not assert that the hardware decoder ran.
+- Not touched, waiting for Jeff: `cuda-read-hangs-on-bad-tile-size` and `cuda-border-patch-unfilled-row` in `deferred.json`.
+- Owed as before: the gfx1100 run of the new JPEG tests (serial), the int64 tests and `test_ndimage_cache.py`; then packaging with the README, then cuslide2.
+- Squash list, in addition to round 3's: 0b9302b folds into 3ff8cfb, 70e6681 into 16db17a.
+
+### Questions for Jeff
+
+1. **A TIFF with one bad tile size hangs `read_region(device="cuda")` (upstream code). Fix it in the next porter round?** The CPU path raises an error; the GPU path never returns. Recommendation: yes, in its own commit without the `[ROCm]` prefix, since the loader is shared code and a damaged file should not hang a user's process. Check the CUDA build with nvcc.
+2. **A patch across the image border keeps one unfilled row per empty tile on the GPU (upstream code, `ifd.cpp:1270`, missing `+ 1`). Fix it in the next porter round?** The row holds old GPU memory instead of the background value. Recommendation: yes, in its own commit with a test that compares with the CPU path. It is one line, and the wrong pixels are silent.
