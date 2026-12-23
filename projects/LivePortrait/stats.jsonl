@@ -46,3 +46,15 @@
 {"kind":"phase","ts":"2026-11-25T20:09:02Z","phase":"test","seconds":0.662,"exit":2,"cmd":"timeout 1800 python inference.py"}
 {"kind":"phase","ts":"2026-11-25T20:12:35Z","phase":"test","seconds":202.714,"exit":0,"cmd":"bash /d/Develop/moat/agent_space/lp-win/run_in_src.sh /d/Develop/moat/agent_space/lp-win/h_default.log 1800 python inference.py"}
 {"kind":"session","ts":"2026-11-25T20:45:56Z","epoch":1795639556.529309,"event":"end","platform":"windows-gfx1151"}
+{"kind":"session","ts":"2026-12-23T08:45:16Z","epoch":1798015516.375833,"event":"start","platform":"linux-gfx950"}
+{"kind":"phase","ts":"2026-12-23T08:48:09Z","phase":"misc","seconds":113.474,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261223-004402-reval-liveportrait-gfx950-prompt/lp/inst.sh"}
+{"kind":"phase","ts":"2026-12-23T08:48:41Z","phase":"compile","seconds":18.812,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/mi355-20261223-004402-reval-liveportrait-gfx950-prompt/moat/projects/LivePortrait/src/src/utils/dependencies/XPose/models/UniPose/ops && /var/lib/jenkins/fleet/jobs/mi355-20261223-004402-reval-liveportrait-gfx950-prompt/venv/bin/python setup.py build install"}
+{"kind":"phase","ts":"2026-12-23T08:52:18Z","phase":"test","seconds":168.103,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261223-004402-reval-liveportrait-gfx950-prompt/lp/b1.sh"}
+{"kind":"phase","ts":"2026-12-23T08:55:14Z","phase":"test","seconds":175.599,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261223-004402-reval-liveportrait-gfx950-prompt/moat/../lp/animals.sh"}
+{"kind":"phase","ts":"2026-12-23T08:55:34Z","phase":"test","seconds":17.958,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261223-004402-reval-liveportrait-gfx950-prompt/moat/../lp/flip.sh"}
+{"kind":"phase","ts":"2026-12-23T09:01:07Z","phase":"test","seconds":332.683,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261223-004402-reval-liveportrait-gfx950-prompt/moat/../lp/humans.sh"}
+{"kind":"phase","ts":"2026-12-23T09:03:35Z","phase":"test","seconds":298.028,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261223-004402-reval-liveportrait-gfx950-prompt/moat/../lp/chain.sh"}
+{"kind":"phase","ts":"2026-12-23T09:05:46Z","phase":"test","seconds":130.673,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261223-004402-reval-liveportrait-gfx950-prompt/moat/../lp/compile2.sh c_solo"}
+{"kind":"phase","ts":"2026-12-23T09:06:27Z","phase":"test","seconds":35.249,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261223-004402-reval-liveportrait-gfx950-prompt/moat/../lp/crep.sh"}
+{"kind":"phase","ts":"2026-12-23T09:09:35Z","phase":"test","seconds":175.741,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261223-004402-reval-liveportrait-gfx950-prompt/moat/../lp/c4.sh"}
+{"kind":"session","ts":"2026-12-23T09:13:39Z","epoch":1798017219.661514,"event":"end","platform":"linux-gfx950"}

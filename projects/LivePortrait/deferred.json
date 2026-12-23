@@ -13,6 +13,19 @@
       "upstream_issue": "https://github.com/ROCm/rocm-libraries/issues/16595",
       "created_at": "2026-11-23T20:55:03Z",
       "decided": null
+    },
+    {
+      "id": "torch-compile-warm-cache-capture-invalidated",
+      "kind": "rocm-bug-report",
+      "component": "HIP / MIOpen / PyTorch cudagraphs (owner not determined)",
+      "summary": "torch.compile(mode='max-autotune') of LivePortrait's warping/generator modules passes with an empty inductor cache and fails on every run with a populated one: hipErrorStreamCaptureInvalidated while recording the HIP graph, after hipStreamQuery on non-capturing streams returns hipErrorStreamCaptureUnsupported next to a MIOpen convolution. gfx950, torch 2.16.0a0+rocm10.2.0a20261022 (0 of 11 warm, 4 of 4 cold) and released torch 2.16.0+rocm10.2 (cold pass, warm fail). Not tried: other GPUs, ROCm 10.3/10.4. No reduced reproducer yet.",
+      "refs": [
+        "projects/LivePortrait/notes.md#validation-2026-12-23-linux-gfx950"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-23T09:13:39Z",
+      "decided": null
     }
   ]
 }

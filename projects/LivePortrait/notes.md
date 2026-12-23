@@ -524,3 +524,117 @@ So, on this card: the default really is in effect in the Animals process (in-pro
 ### Lesson for cuda-to-rocm: no ONNX Runtime GPU provider and no Triton on Windows ROCm, so those paths degrade silently
 
 For `windows.md`. On Windows ROCm PyTorch: (1) PyPI `onnxruntime` has only the CPU provider and `onnxruntime-migraphx` is Linux-only, so a project that selects a provider by `torch.version.hip` must fall back to CPU there and say so; check `session.get_providers()`. (2) The nightly Windows torch wheel carries no Triton, so `torch.compile` with the inductor backend logs `No module named 'triton'` and falls back to eager (rc 0, correct output, no speedup); a clean exit does not mean compile worked. (3) A pinned old `lmdb` (or any sdist-only pin) has no cp312 Windows wheel and its sdist needs a patch tool; check pins against the Windows Python before blaming ROCm. (LivePortrait)
+
+## Validation 2026-12-23 (linux-gfx950, validator role, fleet job): head 874215c
+
+AMD Instinct MI355X (gfx950:sramecc+:xnack-, wave64), job GPU pin `HIP_VISIBLE_DEVICES=2`; every GPU run under `ulimit -c 0` and `timeout`. Fork `moat-port` at `874215c` (= `head_sha` = `reviewed_sha`), built in `projects/LivePortrait/src`. Verdict: **pass**, with one failure in an optional flag that the delta does not touch (`--flag_do_torch_compile` on a second run; section below).
+
+**`GPU_PINNED_MIN_XFER_SIZE=100000` was exported for every GPU process.** This host's amdgpu driver has a KFD SVM copy race that can leave part of a pageable device-to-host copy unwritten (plan `rocm-mi300x-host-copy-partial-write.md`); the variable sends every copy through the runtime's staging buffer. No run here was made without it.
+
+### Why this was a full run and not a carry-forward
+
+`moatlib.py classify LivePortrait 00f208c 874215c`: `mixed`, not arch-independent, not inert (`app_animals.py`, `inference_animals.py`: token count differs). Reading the delta: both Animals entry points now default `MIOPEN_DEBUG_CONV_WINOGRAD=0`, and the run at `00f208c` had MIOpen choosing `ConvWinoRageRxS<2-3>` for 16 convolutions in Animals mode here, so the delta changes which kernels run on this platform. That is not behavior-preserving, so `binary-equiv --host-checked` does not apply.
+
+### Environment (job-local; nothing in the image's shared paths)
+
+- Same pins as the `00f208c` run: `$FLEET_VENV` (Python 3.11.18), `torch[device-gfx950]==2.16.0a0+rocm10.2.0a20261022`, `torchvision==0.30.0a0+rocm10.2.0a20261022`, `rocm[libraries,devel,device-gfx950]==10.2.0a20261022` (HIP 7.17.26422), `requirements_rocm.txt` (onnxruntime-migraphx 1.27.1, onnx 1.16.1, numpy 1.26.4), gradio pins `huggingface_hub<1` (0.36.2), `fastapi==0.115.2`, `pydantic==2.10.6`.
+- `torch.cuda.device_count()` first read 0 (the base image's `amdsmi` 10.2.0 reached through the base links); fixed with a `.pth` putting the venv SDK's `share/amd_smi` first, as the moat-porting skill says.
+- MIGraphX `f0239c9`, protobuf v3.21.12, nlohmann/json v3.8.0, msgpack-c cpp-3.3.0, rocm-cmake 6a7c5b73 and `ffprobe` from FFmpeg n7.1, built per the earlier recipes with `-DGPU_TARGETS=gfx950` into a job prefix; `ffmpeg` from the `imageio-ffmpeg` wheel. The dependencies need `-DCMAKE_POLICY_VERSION_MINIMUM=3.5` with the venv's CMake.
+- Job-local `MIOPEN_USER_DB_PATH`, `MIOPEN_CUSTOM_CACHE_DIR` and `ORT_MIGRAPHX_MODEL_CACHE_PATH`. Weights by `snapshot_download` as before, symlinked for the runs and removed afterwards.
+- Several runs shared the one pinned GPU to save time; wall times marked "shared" are not comparable with earlier tables. Cold solver-selection runs A0 and A4, `h_warm` and `speed.py` had the GPU to themselves.
+
+### X-Pose op
+
+`PYTORCH_ROCM_ARCH=gfx950 python setup.py build install` in `ops/` with `ROCM_HOME` at the venv SDK: rc 0, 160 warnings, venv `hipcc`; `llvm-objdump --offloading` shows `hip-amdgcn-amd-amdhsa--gfx950`. `python test.py` (unmodified): **9/9 True** (forward double max abs 8.67e-19, float 4.66e-10; `check_gradient_numerical` True for D = 30, 32, 64, 71, 1025, 2048, 3096).
+
+### Humans mode (MIGraphX EP active; 0 "Failed to load library" messages)
+
+| run | rc | wall |
+|---|---|---|
+| `python inference.py` (s0/d0, fp16), MIGraphX compile cold | 0 | 168 s (CPU reference runs alongside) |
+| same, warm, GPU to itself | 0 | 14.3 s |
+| `-s s9.jpg -d d0.mp4` | 0 | 26.2 s (shared) |
+| `-s s13.mp4 -d d0.mp4` | 0 | 26.2 s (shared) |
+| `-s s9.jpg -d d12.jpg` | 0 | 16.4 s (shared) |
+| `-s s9.jpg -d d0.pkl` | 0 | 24.7 s (shared) |
+| `-s s9.jpg -d talking.pkl` | 1 | `KeyError: 'c_d_eyes_lst'`, upstream data (every platform) |
+| `--no_flag_use_half_precision` | 0 | 73.8 s (shared, cold find) |
+| `--flag_do_torch_compile`, cold inductor cache, GPU to itself | 0 | 131 s; output vs eager fp16: video mean 0.563 / max 25 / 0 dark blocks |
+| `--flag_do_torch_compile`, warm inductor cache | **1** | `hipErrorStreamCaptureInvalidated`, see below |
+| `python speed.py` | 0 | 181 s; one autotune candidate ignored (the known `permute(sparse_coo)`). Appearance 0.60 ms, Motion 1.15 ms, Warping 4.23 ms, SPADE 3.43 ms, Stitching+Retargeting 0.15 ms |
+
+Humans mode does not get the new default: the variable is unset in that process and MIOpen still chooses `ConvWinoRageRxS<2-3>` (12 of 45 convolutions); 78 of 78 generator outputs finite.
+
+FP16 vs FP32 vs CPU (ONNX forced to the CPU EP in all three; 4 sources x `d0.mp4`; generator: first 8 frames, 3x512x512, x255; video 78 frames):
+
+| source (MI355X) | GPU FP32 vs CPU FP32, generator max / mean | GPU FP16 vs CPU FP32, generator max / mean / p99.9 | video GPU FP32 vs CPU mean / max | video GPU FP16 vs CPU mean / max |
+|---|---|---|---|---|
+| s0 | 0.003 / 0.0001 | 1.59 / 0.070 / 0.66 | 0.065 / 27 | 0.567 / 26 |
+| s5 | 0.004 / 0.0001 | 2.70 / 0.065 / 0.83 | 0.432 / 21 | 0.534 / 26 |
+| s7 | 0.014 / 0.0001 | 15.50 / 0.094 / 2.89 | 0.778 / 31 | 0.923 / 34 |
+| s9 | 0.018 / 0.0002 | 19.79 / 0.124 / 2.17 | 0.621 / 22 | 0.706 / 27 |
+
+No NaN/Inf (78 of 78 generator calls finite in all 12 runs), 0 dark blocks. Same size as the `00f208c` run.
+
+ONNX provider parity (26 bundled `.jpg`, 24 with faces; MIGraphX vs CPU EP): same face counts, boxes within 1.2e-4 px, scores within 8.3e-7, 106-point within 0.033 px. The 203-point landmarks differ by up to 1.02 px in full-image coordinates when each provider is fed its own 106-point result, all from one image (`s38.jpg`; the next largest is 0.044 px). It is not the provider: on identical input the two providers agree within 0.0003 px on every image, and the CPU model alone moves 1.02 px on `s38.jpg` when given MIGraphX's 106 points (0.033 px away).
+
+### Animals mode: the change
+
+`python inference_animals.py -s assets/examples/source/s39.jpg -d assets/examples/driving/wink.pkl --driving_multiplier 1.75 --no_flag_stitching` (57 frames), with a `runpy` wrapper (forward hooks reporting the first module with finite inputs and non-finite output, in-process variable value, ORT providers; sets no MIOpen variable) and `MIOPEN_LOG_LEVEL=5`. "Previous code" is `git show 00f208c:inference_animals.py` as an untracked copy, removed afterwards. Critical layer key: `512-64-64-3x3-512-64-64-1-1x1-1x1-1x1-0-NCHW-FP16-F`.
+
+| run (MI355X) | in-process value | solver for that key | Winograd choices (of 55) | non-finite generator outputs | vs FP32: generator max / mean (16 frames) | vs FP32: video mean / max / dark blocks |
+|---|---|---|---|---|---|---|
+| A0 previous code, FP16, empty db | unset | `ConvAsmImplicitGemmGTCDynamicFwdXdlopsNHWC` | 14 | 0 of 57 | 10.73 / 0.29 | 1.34 / 38 / 0 |
+| A1 head, FP16, db from A0 | `'0'` | same | 0 | 0 | 12.48 / 0.40 | 1.37 / 27 / 0 |
+| A2 head, `--no_flag_use_half_precision` (reference) | `'0'` | -- | 0 | 0 | -- | -- |
+| A3 head, FP16, user sets `MIOPEN_DEBUG_CONV_WINOGRAD=1` | `'1'` | same | 16 | 0 | 15.03 / 0.34 | 1.35 / 26 / 0 |
+| A4 head, FP16, empty db | `'0'` | same | 0 | 0 | 10.69 / 0.29 | 1.34 / 29 / 0 |
+| P0 head, plain documented command, no wrapper | -- | -- | -- | no cast warning | -- | 1.35 / 28 / 0 |
+| F0 previous code, FP16, GPU shared with one process | unset | **`ConvWinoRageRxS<2-3>`** | -- | **40 of 57** (31457280 values), 1 cast warning; first `spade_generator.G_middle_5.conv_1`, input absmax 38304, 2048 non-finite | 1572864 non-finite values | **96.05 / 253 / 36310** (black boxes) |
+| F1 head, FP16, alongside F0 | `'0'` | `ConvAsmImplicitGemmGTC...` | 0 | 0 | 10.61 / 0.30 | 1.34 / 30 / 0 |
+
+**Correction to the 2026-11-23 gfx950 sections: this card does need the fix.** They say the default command never overflows on gfx950, that no FP16 Winograd find-db record exists for this shape, and that a gfx950 run could not show the fix working. MIOpen here times `ConvWinoRageRxS<2-3>` for this key in every process and picks the fastest solver of that moment; alone on the GPU, Winograd loses by only 6-16% (0.068-0.074 ms vs 0.063-0.065 ms). Repeats with an unedited copy of A0's db:
+
+| code | GPU use | runs | Winograd picked for the key = black boxes |
+|---|---|---|---|
+| previous (`00f208c`) | alone (A0 + 4 repeats) | 5 | 0 |
+| previous (`00f208c`) | shared (F0; then 4 at a time, twice) | 9 | 2 (F0 and one repeat) |
+| head (`874215c`) | alone or shared (A1, A4, F1, 4 at a time) | 7 | 0; Winograd is never timed |
+
+So at `00f208c` the documented command could produce black boxes on an MI355X depending on timing noise, and at the head it cannot. (F0's db had its Winograd record edited to rank first, but MIOpen re-measured and overwrote it, so the edit had no effect; the repeats used no edit.) The README's "on some AMD GPUs (seen on a Radeon PRO W7800)" remains true.
+
+### `--flag_do_torch_compile` fails when the inductor cache is warm (not the delta; new observation)
+
+The first run with an empty `TORCHINDUCTOR_CACHE_DIR` passes; every later run that finds the cache populated fails at the first animated frame with `MIOpen Error: ... hipoc_kernel.cpp:125: Failed to launch kernel: operation failed due to a previous error during capture`, then `torch.AcceleratorError ... hipErrorStreamCaptureInvalidated`.
+
+| `python inference.py --flag_do_torch_compile` at `874215c` (MI355X) | inductor cache | GPU use | passed |
+|---|---|---|---|
+| torch 2.16.0a0+rocm10.2.0a20261022 | empty | alone 1, three at a time 3 | 4 of 4 |
+| same | populated by an earlier run | alone 2, shared 9 | **0 of 11** |
+| released torch 2.16.0+rocm10.2 (ROCm 10.2.0, HIP 7.17.26434; ONNX on the CPU EP) | empty, then its own warm cache | alone | first run passes, second fails with the same error |
+
+The first failure seen here was an ordinary run whose cache `/tmp/torchinductor_<user>` had just been filled by `speed.py`. A newer ROCm (10.3, 10.4) was not tried.
+
+- Cause as far as traced (`AMD_LOG_LEVEL=3`): while PyTorch records the HIP graph (`cudagraphs`, part of `mode='max-autotune'`), an extern convolution goes through MIOpen, two `hipStreamQuery` calls on streams other than the capturing one return `hipErrorStreamCaptureUnsupported`, and the capture is invalidated; `hipStreamEndCapture` then returns `hipErrorStreamCaptureInvalidated`. `libMIOpen` and `librocblas` both import `hipStreamQuery`; which of them makes the call was not determined, nor why a cold cache avoids it.
+- Not the port: `inference.py`, `live_portrait_wrapper.py` and everything else on this path are byte-identical between `00f208c` and `874215c`, and the port changes only the ONNX provider there. Earlier validations on every platform recorded a single run each, so a warm rerun was never tried; whether other GPUs fail is unknown.
+- A small standalone model (convolutions, instance norm, upsample; `max-autotune` with 64 and 256 channels and `reduce-overhead`) passes both cold and warm, so there is no reduced reproducer yet.
+- The flag is optional and off by default. Workaround verified here: an empty `TORCHINDUCTOR_CACHE_DIR`.
+
+### Gradio
+
+`app.py` HTTP 200 after 9 s; `app_animals.py` HTTP 200 after 14 s, in-process value `'0'`. One Animals request through `gradio_client` (`/gpu_wrapped_execute_video`, s39.jpg + wink.pkl, Pickle tab, multiplier 1.75): no Winograd solver among 55 choices, no cast warning, 57 of 57 generator outputs finite; video vs the CLI FP32 run mean 1.39 / max 29 / 0 dark blocks.
+
+### Gates
+
+- CUDA no-regression compile: not re-run (no CUDA toolkit on this host now). `00f208c..874215c` changes no compiled file, so the nvcc 12.8 build recorded at `00f208c` still covers every compiled source; the new Python lines are inside `if torch.version.hip is not None`.
+- `python3 utils/jargon.py --port LivePortrait`: clean. Docs: both READMEs describe the default.
+- Integrity: `git status --porcelain --untracked-files=no` empty at `874215c`; untracked files are hipify build output only. Nothing was pushed to the fork.
+- `benchmark:speed` stays `owed` in surface.json (it passes here again; ruling it is not the validator's call).
+
+## Lesson for cuda-to-rocm: a solver that loses the timing race on one GPU can still win on the next run
+
+For `faults-numerics.md`, beside the MIOpen FP16 Winograd entry. "This GPU does not hit the bug because MIOpen picks another solver" is not a property of the GPU: MIOpen times the candidates in each process and takes the fastest, so when the faulty solver is within some 15% of the winner a busy GPU flips the choice. On an MI355X the overflowing `ConvWinoRageRxS<2-3>` lost all 5 runs that had the GPU to themselves and won 2 of 9 that shared it, with the same black boxes as on the cards that always pick it. Read the losing solver's time in the `MIOPEN_LOG_LEVEL=5` output ("EvaluateInvokers") before calling a GPU unaffected, and repeat the run with other processes on the GPU. (LivePortrait)
+
+## Lesson for cuda-to-rocm: run a torch.compile path twice, the second time from a warm cache
+
+For the validation methods. A `torch.compile(mode='max-autotune')` path that passed from an empty `TORCHINDUCTOR_CACHE_DIR` failed on every later run with `hipErrorStreamCaptureInvalidated`: the cached code takes a different route through graph capture. One cold run is what validators record and is the case a user meets only once. Set `TORCHINDUCTOR_CACHE_DIR` to a private directory, run twice, and record both; the default `/tmp/torchinductor_<user>` is shared between jobs, so whether a run is warm otherwise depends on what ran before it. (LivePortrait)
