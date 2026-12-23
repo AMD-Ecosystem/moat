@@ -2952,3 +2952,117 @@ Deleted: the autoware_cuda workspaces, the consumer workspaces, the underlay's b
 ## Lesson for moat-porting: two test suites at once need their own TMPDIR
 
 Two workspaces of one project can be tested at the same time to save time, but tests often use a fixed name under the temp directory, and then one copy deletes the other's files. Give each suite its own `TMPDIR`. Limit fresh MIGraphX compiles to about three at a time: each one starts a thread per CPU, and starting many more turned compiles of 1 to 2 minutes into more than 15 and pushed tests over their CTest limits. (autoware_cuda, linux-gfx1100, 33e27ec.)
+
+## Validation 2026-12-23 (linux-gfx1100, wave32), rerun with `GPU_PINNED_MIN_XFER_SIZE=100000` (validator, fleet job rx7900-20261222-183010-re-val9-autoware-cuda-gfx1100-prompt, at 33e27ec9e678656a126d30749b83c00bdb03629e on `moat-fix-14`, built with `-DCMAKE_BUILD_TYPE=Release -DAUTOWARE_HIP=ON` and, in a second workspace, with no options)
+
+Requested by Jeff Daily: rerun "Validation 2026-12-22 (linux-gfx1100, wave32)" (job rx7900-20261222-130446, "the earlier run" below), because that job overlapped the window of 2026-12-22 23:35 to 2026-12-23 00:10 UTC in which this host showed silent corruption of host copies (probably an amdgpu KFD SVM race). Same recipe, built again from nothing in this job's directory, every number compared with the earlier run. No lock was taken; nothing was pushed to any fork or posted anywhere. `ls-remote`: `moat-fix-14` 33e27ec, `moat-port` 139e197, `main` 7e5aea3. `classify 139e197 33e27ec`: mixed, not arch-independent, so everything was run in full.
+
+**Verdict: linux-gfx1100 (wave32) completed at 33e27ec, and no difference from the earlier run points to corruption.** Both configurations give 153 tests, 0 errors, 0 failures, 28 skipped. The MIGraphX binary alone passes 44/44 in **390.1 s** against its 600 s limit. The two-thread test passes 10 of 10. The fp16 models agree with CPU ONNX Runtime, the CenterPoint voxel encoder keeps its 18726d6 cache key, and the autoware_universe stage 1 and stage 2 checks reproduce the earlier results.
+
+**The variable.** `env/env.sh` exports `GPU_PINNED_MIN_XFER_SIZE=100000` (MiB), so every GPU process of this job had it. Checked with `AMD_LOG_LEVEL`: an 8 MiB pageable copy goes through staged 1 MiB copies with it, and logs "Using Pinned resource size 8388608" without it.
+
+**Device and toolchain** as in the earlier run: `HIP_VISIBLE_DEVICES=2` (dispatcher), `AMD Radeon Pro W7800 48GB`, gfx1100, 35 CUs, warpSize 32, pci 23:00.0, `kernel ok`; TheRock ROCm 10.2.0 image SDK read-only (HIP 7.17.26434), MIGraphX 2.19.0.f0239c9 built for gfx1100, ROS 2 Jazzy from 1020 unpacked debs, kernel 6.8.0-149. Every GPU run under `ulimit -c 0` and `timeout`. 392 ELF files under the workspaces, the underlay, `env/deps` and `w/ws_h/install`: none names another job. `df -h /`: 2.1T free at the start and at the end.
+
+### Files checked against the earlier run
+
+- The image SDK's ROCm wheels: every hash in every `RECORD` matches. `rocm_sdk_devel` lists only 7 files (1 of them absent), so its expanded tree is not covered.
+- 116 model files, all generated inputs, and the CPU references generated from them (bevfusion, diffusion encoder, CenterPoint, TransFusion, apollo, image nodes, SIMPL, calibration): byte-identical.
+- ROS tree: 77171 files identical, 546 identical after replacing the job path; only `.pyc` files differ.
+- MIGraphX prefix: 4231 identical, 200 identical after replacing the path. 12 ELF files and 31 others (mostly `.a`) differ. This comparison cannot decide anything: this job's path is 3 characters longer, which moves `__FILE__` strings. The `verify` and numeric checks below cover those libraries.
+
+### autoware_cuda
+
+- **Builds, empty workspaces.** Release `-DAUTOWARE_HIP=ON`: rc 0, 6 packages, 33.4 s, 0 warnings, both `AUTOWARE_HIP is ON` lines. No options: rc 0, 6 packages, 22.1 s, 0 warnings, both `cuda is not found` lines, cache `AUTOWARE_HIP=OFF`, empty build type.
+- **Full test set**, the two suites at the same time, each with its own `TMPDIR`; test names equal the earlier run's:
+
+| build | tests / errors / failures / skipped | cuda_utils | tensorrt_common_test | migraphx_test (earlier) |
+|---|---|---|---|---|
+| Release, HIP ON | **153 / 0 / 0 / 28** | 17/17 | 14/14 | **44/44**, 469.3 s (461.7) |
+| no options | **153 / 0 / 0 / 28** | 17/17 | 14/14 | **44/44**, 470.9 s (463.7) |
+
+  Skips: 9 (cuda_utils) + 19 (tensorrt_common), all `cppcheck.xunit.xml`. 0 `failed to set the handler`.
+- **MIGraphX binary alone:** rc 0, **44/44 in 390.1 s wall** (earlier 385.6 s), 210 s under the CTest limit of 600 s. No other work of this job ran: its one remaining compile was stopped with `SIGSTOP` for the duration. The 1-minute load average fell from 7.6 to 2.7 to 4.9 for the first 4 min 45 s; then another job of this host raised it to 20 to 31 for the last 2 minutes. The two-thread test took 11.0 s of it.
+- **Two-thread test, 10 runs** (`*LogsOfOtherThreadsStayOutOfTheListing*`, a fresh process each): **10 of 10 rc 0**, 11.3 to 16.7 s (earlier 10.8 to 19.6), 0 "is not an operation" or "Fail to list" lines.
+- **Hang test, 10 runs** (`*WaitsReturn*`): **10 of 10**, 5.3 to 5.6 s in seven runs, 10.5 to 10.7 s in three, on a loaded host.
+
+**fp16 through `TrtCommon`, fresh program caches, against fp32 CPU ONNX Runtime:**
+
+| model | this run | earlier run | key `fp16-excluded` |
+|---|---|---|---|
+| bevfusion_image_backbone fp16 (fp32) | **1.92e-3** (9.5e-6) | 1.92e-3 (9.9e-6) | `reduce_mean` |
+| diffusion_planner_encoder fp16, `MIGRAPHX_DISABLE_MLIR=1` | **2.13e-3** | 2.13e-3 | `reduce_mean rsqrt sqdiff` |
+| StreamPETR frame-0 head fp16, `all_cls_scores`, `FX_EXCLUDE=sigmoid,softmax` (fp32) | **3.21e-3** (4.1e-6) | 3.54e-3 (3.2e-6) | `reduce_mean rsqrt sigmoid softmax sqdiff` |
+| the same at 18726d6 (control) | 0.716 | 0.716 | `sigmoid softmax` |
+
+- **CenterPoint voxel encoder keeps its 18726d6 key** (fp16, counting shim): built by 18726d6 (2 parses, 1 `quantize_fp16`), loaded by 18726d6 (1 parse), loaded by 33e27ec with **1 parse, no quantize, `.mxr` mtime and size unchanged, key file identical (`cmp`), no `fp16-excluded` line**. The key file is also the earlier run's, byte for byte. `pillar_features` 1.68e-3 in the accuracy runs. The key runs themselves print NaN there in both jobs, because that probe mode does not set the input shape; they are only for the key.
+
+### autoware_universe c8e5850f over 33e27ec
+
+Underlay from the 33e27ec tree (`diff -r` identical): rc 0, exports `consoleMutex()`, 0 `hipSetDeviceFlags`. Consumers in Release, `-DAUTOWARE_HIP=ON`, empty workspace: **29 packages, rc 0**.
+
+**Stage 1**
+
+- Preprocessor gtests 20 x 8 and 20 x 20, 0 failed. Ground segmentation 60 of 60 runs with 0 mismatches and the same three hashes (04516cba11e18f95 / 7cd4bb48f4483e7f / 957f6d786c501316). The 5 occupancy grid tests 20 of 20 each (without `test_synchronized_grid_map_fusion_node`, upstream race).
+- Probes p1 to p8: printed output identical, and all 9 output `.npz` files **byte-identical** to the earlier run's.
+- p9 container: 3 of 3 load both nodes, 56582 / 56586, 0 handler lines.
+- Noise-filter SIGINT (upstream deferral `autoware-cuda-noise-filter-sigint-crash`, not gated): 5 of 7 segfault at shutdown, 2 clean (earlier 7 of 7).
+
+**Stage 2 tests:** `-R test_` over the 14 port packages and 3 consumers: **379 results, 0 errors, 0 failures, 2 skipped**, as in the earlier run. On fresh programs `test_model_inference` and `test_calibration_status_classifier` hit their 60 s CTest limit while MIGraphX compiled (they did in the earlier run too); directly they pass (2 and 2 tests, 49 s and 3 s) and with the programs cached the package passes under `colcon test` (10 results). `test_cnn_classifier` (10 tests, 1703 s) and `test_traffic_light_recognition_node` (1 test) compile longer than their 600 s limit, so they were run directly first and then under `colcon test` with cached programs (66 and 2 results). The second one needed a rerun, item 6 below. The yolox tests passed at once.
+
+**Stage 2 nodes** (0 handler lines in every log). "Against the earlier run" compares the published messages value by value:
+
+| node | against CPU references | against the earlier run |
+|---|---|---|
+| lidar_centerpoint fp32 | 10 of 10 runs, 20 of 20 messages with the 5 reference boxes, spread 2.9e-6 | max 4.8e-6 |
+| pointpainting fp32 | 5 of 5, the same box | max 8.6e-6 |
+| lidar_transfusion fp32 | 4 of 4 runs, 4 and 5 objects, labels equal, worst score 3.3e-4, xy 1.6e-3 m, z 1.7e-3 m | same objects |
+| lidar_transfusion fp16 | 5 / 5 objects with the recorded extra true positive, 3.8e-2, 7.7e-2 m, yaw 0.113 | same objects, 3.7e-2, 7.7e-2 m, 0.115 |
+| yolox seg16cls fp32 / fp16 | 14/14 x 3, 0 px, 2.7e-7, mask 0 px / 14/14 x 3, 2 px, 1.4e-3, mask 416 px | identical / identical |
+| yolox car_ped_tl fp32 | 4/4 x 15, 0 px, 1.8e-7 | max 1.8e-7 |
+| traffic_light_fine_detector fp32, fp16 | every ROI 0 px | identical |
+| traffic_light_classifier CNN fp32 / fp16 | 36/36 classes, 3.9e-7 / 24/24 classes, 4.2e-6 on the scene, 8.2e-3 on the photo | max 1.04e-6 / identical |
+| lidar_apollo_instance_segmentation fp32 / fp16 | 5/5 x 3 / 5/5 x 2, one cluster with 1138 points against 1134 | 1e-8 / identical |
+| calibration_status_classifier fp32, fp16 | as recorded | identical except for the reported times |
+| simpl_prediction fp32 | 161/161 paths, 4.6e-6, 8.2e-5 m | max 5.3e-5 m |
+| simpl_prediction fp16 | 161 paths, 1.5e-2, 0.273 m, 2 agents at the 0.15 threshold | see below |
+| camera_streampetr fp32 | 4078/4078 both ways; repeat 1632/1632 and 1632/1633; frame-0 head 3.9e-6 | see below |
+| camera_streampetr fp16 | 3 of 3 runs, 98.7% to 99.1% of the published boxes matched (98.7% to 99.1% the other way), frame-0 head 4.1e-3 to 4.7e-3, the four memory inputs zero and one timestamp | see below |
+
+### Every difference from the earlier run, and what it is
+
+1. **StreamPETR fp32 published 18 of 20 frames instead of 19.** One extra "Couldn't sync cameras. Sync difference: 0.54 seconds". The driver publishes in real time and another job had the load average above 100. On that path the node calls `reset_system_state()` (upstream code): it skips the frame and wipes the temporal memory, which also explains the box count jumping from 114 to 414 at that point. CPU ONNX Runtime on the same dumped inputs gives the same boxes. Repeated on a quieter host: 19 of 20, 0 such lines.
+2. **StreamPETR fp16 frame-0 head error 4.1e-3 to 4.7e-3 in the node instead of 3.2e-3 to 3.3e-3.** It is the spread between fp16 compiles and between inputs. Three fresh compiles of the head, fed with the earlier run's saved inputs, give 3.54e-3, 3.54e-3 (its recorded value) and 4.08e-3. Fed with the frame-0 inputs of a fourth fp16 node run of today (4.37e-3 in the node) they give 4.37e-3, 4.37e-3 and 3.83e-3. Loading one program twice gives byte-identical outputs (3 pairs). The three node runs of a job share one compiled program, so three close values say nothing about this spread. In the third fp16 run the first frame had memory timestamp 0 where the others have 0.53 to 0.56, and more boxes from the start (540); it depends on message timing at startup, which I did not isolate, and CPU ONNX Runtime on the same inputs gives 539.
+3. **SIMPL fp16 against the earlier run shows a 14.3 m path difference at frame 3.** Two modes of one agent are tied (earlier 0.3732 and 0.3725, today 0.3731 and 0.3735) and change places. Against the CPU reference today's order has 0 rank swaps and the earlier run had 2. The other difference is a mode at 0.1503 against the 0.15 threshold.
+4. **fp32 values differ in the last digits** (backbone 9.5e-6 against 9.9e-6, TransFusion, classifier on the photo). Everything computed without MIGraphX is byte-identical, and so are 13 of the MIGraphX node capture files and the apollo fp16 output.
+5. **Noise-filter SIGINT 5 of 7 instead of 7 of 7.** A shutdown race with a rate that changes between records (6 clean and 1 hang, then 6 of 7, then 7 of 7).
+6. **`test_traffic_light_recognition_node` aborted once (rc 134) and was run again.** It had been compiling on the CPU for over an hour when ROCr logged `HW Exception Error`; the first GPU call after that failed (`adaptive_topk_benchmark: all candidates failed to run`, then `hipErrorLaunchFailure (719)`). The monotonic time in that line is 04:46:33 UTC. At 04:46 UTC another job's hung card, PCI 43:00.0, was reset from the host with its `amdgpu_gpu_recover` (that job's prompt quotes the kernel line "GPU reset(3) succeeded"). This job's card is 23:00.0. The cucim job on a third card lost its GPU run too. Not the port: run again from 05:13 UTC it passes (rc 0, 2239 s, nearly all of it compiling one program; the other two were cached). All other GPU results of this section were finished by 04:13 UTC.
+7. **Very uneven speed of this host, cause not found.** `test_traffic_light_recognition_node` with all programs cached took 238 s and 156 s under `colcon test` (05:53 to 05:58 UTC, two overlapping runs) and then 2.7 to 2.9 s in three more runs and 2.3 s in four direct ones. Fresh compiles of similar classifiers took 670 to 3400 s, and `ld` ran for 15 minutes on one executable. The session of the jitllm job on this host reported single-thread memory copies of 0.03 to 0.09 GB/s while my test ran, and 13 to 24 GB/s after it had exited at 05:58:39. I could not reproduce that: 15 s of a fresh compile of the same test left memory copies at 6 to 14 GB/s (4 to 13.5 GB/s just before). So it is open whether the process causes the slow memory or only suffers from it. No result changed, only times. The timed solo run was not in such a period: its first 25 tests took 224.9 s against 224.7 s in the earlier run.
+
+The earlier run's numbers therefore stand. This run cannot say whether the corruption is fixed or whether the variable prevents it; it says that no result recorded here was affected.
+
+### Changes to the recipe
+
+- Independent work ran in parallel: the occupancy grid tests, the ground segmentation seeds and the stage 2 nodes, each with its own `ROS_DOMAIN_ID`. The captures' timeouts were raised for the shared host.
+- `/usr/bin/ld` had not finished linking the SIMPL side tool `simpl_infer` after 15 minutes. I stopped it; `-fuse-ld=gold` links the same target in under 45 s. No recorded check uses that tool, and the node itself is linked normally.
+
+### Not run
+
+The same list as in the earlier run: the 22-model census, the cuda_blackboard consumer matrix, StreamPETR's three models outside the node (only the frame-0 head was run), the 0xFF fill runs of StreamPETR, and the README-form build and non-GPU lint tests of autoware_universe.
+
+### Gates
+
+`python3 utils/jargon.py --port autoware_cuda`: clean. The ROCm build is documented in both package READMEs. CUDA: no nvcc here; the check with the real TensorRT passed at 33e27ec ("CUDA 12.8 + TensorRT 10.8 compile check at 33e27ec, real TensorRT"), which answers question 1 of the earlier section. `git status --porcelain` of the fork clone is empty.
+
+### Cleanup
+
+Deleted: the autoware_cuda workspaces, the consumer and overlay workspaces, the underlay's build and install, the source trees, every compiled MIGraphX program, dumps and probe engines. Kept in the job directory: `env/` (ROS tree, MIGraphX prefix, sources, models), `scripts/`, `fp/` sources and logs, `w/s2nodes`, `w/sp/reports` and `logs/`. No process of this job is left running.
+
+### Questions for Jeff (one per item, each with a recommendation)
+
+1. **Should `autoware_tensorrt_common_migraphx_test` keep its 600 s CTest limit in PR #14?** It takes 390 s alone on this host, 470 s beside a second suite, and the reviewer saw 487 s. Recommended: keep 600 s for this round, because changing it moves the head and asks for a new review and validation everywhere. If another round is opened for any other reason, raise it to 900 s there.
+2. **Upstream's `tensorrt_common_test` uses a fixed directory under the temp directory, so two copies on one machine break each other.** Fix it in PR #14 or leave it? Recommended: leave it out. It is upstream's test and not specific to ROCm, and colcon does not run two copies in one workspace.
+3. **Resetting one GPU with `amdgpu_gpu_recover` ended GPU work on the other cards of this host.** The standing approval treats it as a reset of that card alone, after checking that no process holds that card. Should it also require that no fleet job is using any GPU of the host? Recommended: yes. Drain or finish the other jobs first, and tell the running ones when that is not possible, so that they rerun what they lost and do not record it as a failure of the port.
+
+## Lesson for moat-porting: a GPU reset on one card kills GPU work on the others
+
+After `amdgpu_gpu_recover` on one card, processes on other cards of the same host can log `HW Exception Error` (rocdevice.cpp) and fail at their next GPU call with `hipErrorLaunchFailure (719)`. A process that is only compiling notices much later, so the failure looks unrelated. Convert the microsecond stamp in the log line (CLOCK_MONOTONIC) to wall time, compare it with resets on the host, and rerun the test before recording a failure. (autoware_cuda, linux-gfx1100, 33e27ec; the card reset was PCI 43:00.0, the process ran on 23:00.0.)

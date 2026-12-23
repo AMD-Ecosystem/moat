@@ -626,3 +626,9 @@
 {"kind":"phase","ts":"2026-12-22T21:46:40Z","phase":"test","seconds":490.711,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/rx7900-20261222-130446-val9-autoware-cuda-gfx1100-prompt/scripts/acu_test.sh ws-val 61"}
 {"kind":"phase","ts":"2026-12-22T21:46:42Z","phase":"test","seconds":492.724,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/rx7900-20261222-130446-val9-autoware-cuda-gfx1100-prompt/scripts/acu_test.sh ws-default 62"}
 {"kind":"session","ts":"2026-12-23T00:28:17Z","epoch":1797985697.180228,"event":"end","platform":"linux-gfx1100"}
+{"kind":"session","ts":"2026-12-23T02:32:20Z","epoch":1797993140.906455,"event":"start","platform":"linux-gfx1100"}
+{"kind":"phase","ts":"2026-12-23T03:19:47Z","phase":"compile","seconds":22.383,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/rx7900-20261222-183010-re-val9-autoware-cuda-gfx1100-prompt/scripts/acu_build.sh ws-default default"}
+{"kind":"phase","ts":"2026-12-23T03:19:58Z","phase":"compile","seconds":33.709,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/rx7900-20261222-183010-re-val9-autoware-cuda-gfx1100-prompt/scripts/acu_build.sh ws-val on"}
+{"kind":"phase","ts":"2026-12-23T03:28:17Z","phase":"test","seconds":498.813,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/rx7900-20261222-183010-re-val9-autoware-cuda-gfx1100-prompt/scripts/acu_test.sh ws-val 61"}
+{"kind":"phase","ts":"2026-12-23T03:28:19Z","phase":"test","seconds":500.528,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/rx7900-20261222-183010-re-val9-autoware-cuda-gfx1100-prompt/scripts/acu_test.sh ws-default 62"}
+{"kind":"session","ts":"2026-12-23T06:02:27Z","epoch":1798005747.907324,"event":"end","platform":"linux-gfx1100"}
