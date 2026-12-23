@@ -6,9 +6,9 @@
   "fork_default_branch": "main",
   "priority": 0.0,
   "ext_type": "shell-nvcc",
-  "stage": "porting",
+  "stage": "ported",
   "adopted_at": "2026-12-16T23:53:36Z",
-  "updated_at": "2026-12-23T03:09:41Z",
+  "updated_at": "2026-12-23T03:10:00Z",
   "head_sha": "3fb10e597c4b414ab7f9769ea288f7397ae75fbc",
   "depends_on": [],
   "waivers": {
@@ -96,7 +96,7 @@
       "failed_sha": "18f399fc51b60a561a51d4f420652b80ebddf832",
       "started_at": "2026-12-17T04:08:58Z",
       "completed_at": "2026-12-21T22:14:57Z",
-      "updated_at": "2026-12-23T02:34:10Z",
+      "updated_at": "2026-12-23T03:10:00Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -264,14 +264,10 @@
     "at": "2026-12-17T00:10:50Z"
   },
   "porting_released": {
-    "arch": "linux-gfx950",
-    "since": "2026-12-23T01:55:26Z",
-    "at": "2026-12-23T02:31:07Z"
-  },
-  "reviewed_sha": "18f399fc51b60a561a51d4f420652b80ebddf832",
-  "porting": {
     "arch": "linux-gfx942",
     "since": "2026-12-23T02:34:10Z",
-    "holder": "54a4c384c702"
-  }
+    "at": "2026-12-23T03:10:00Z"
+  },
+  "reviewed_sha": "18f399fc51b60a561a51d4f420652b80ebddf832",
+  "porting": null
 }
