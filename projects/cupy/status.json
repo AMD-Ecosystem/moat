@@ -8,8 +8,8 @@
   "ext_type": "setuptools-cuda",
   "stage": "porting",
   "adopted_at": "2026-11-04T22:34:29Z",
-  "updated_at": "2026-12-22T23:57:06Z",
-  "head_sha": "761155aac89876d20354ddbf81c9a4ce5acd6a24",
+  "updated_at": "2026-12-23T00:04:12Z",
+  "head_sha": "736e805b4f0a257a9e4c37e929ac7d87e9dce0e3",
   "depends_on": [],
   "waivers": {},
   "platforms": {

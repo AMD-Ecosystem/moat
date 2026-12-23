@@ -1780,6 +1780,67 @@ Verdict: **changes requested**. One finding must be fixed in the code (1) and on
 2. Change `fork_url` to `AMD-Ecosystem/cupy`? Recommended: yes.
 3. Report the varying texture limits to ROCm? Recommended: yes, if a newer ROCm still shows them.
 
+## Fix round 2 of the completeness audit 2026-12-22 (porter, linux-gfx942)
+
+Answers finding 1 of the review above, and only that. One commit on `moat-fix-10467`: 761155aac..**736e805b4**. `moat-port` stays at a6e01258f, nothing was posted upstream, and upstream `main` was not merged (finding 2 is jeff's question).
+
+### Change
+
+`cupyx/scipy/special/_xsf.py`: `#ifndef CUPY_XSF_COMPLEX_DEFINED`, `#define` and `#endif` around the conversion functions, as `chbevl_defined` in `_gamma.py`. The new `tests/cupyx_tests/scipy_tests/special_tests/test_xsf.py` compares six fused bodies with SciPy:
+
+| test id | body | covers |
+|---|---|---|
+| `digamma_erfi_indexing` | `digamma(x[:, None]) + erfi(x[:, None])` | the review's first body, new fusion |
+| `digamma_wofz` | `digamma(x) + wofz(z)` | the review's second body, old fusion |
+| `lambertw_wofz` | `lambertw(z) + wofz(z)` | the review's third body |
+| `digamma_lambertw` | `digamma(z) + lambertw(z)` | digamma and lambertw, complex |
+| `dawsn_sici` | `dawsn(z) + sici(z)[0]` | `erf.h` and `sici`, complex |
+| `erfi_shichi` | `erfi(x) + shichi(x)[1]` | `erf.h` and `shichi`, real |
+
+### Tests
+
+MI300X (gfx942), ROCm 10.2.0 Python packages, Python 3.11, numpy 2.0.2, scipy 1.17.1, pytest 7.3.2. The change is Python only, so nothing was rebuilt: the tree is a copy of the audit job's built tree at 761155aac. `ulimit -c 0`, `HIP_VISIBLE_DEVICES=6`, a timeout around every run, a new kernel cache for each run, `PYTHONPATH` = the tree, `CUPY_TEST_GPU_LIMIT=1 CUPY_TEST_FULL_COMBINATION=0 GPU_MAX_HW_QUEUES=1`.
+
+```bash
+python -m pytest -p no:cacheprovider -q --timeout 600 -rfE -n <workers> <target>
+```
+
+| target | workers | result |
+|---|---|---|
+| `test_xsf.py`, 761155aac plus the test only | none | 6 failed, all `redefinition of 'to_xsf'` |
+| `test_xsf.py`, with the guard | none | 6 passed |
+| the 17 tests of 761155aac (`test_digamma`, `test_dawsn`, `test_erfi`, `test_lambertw`, `test_sici`, `test_wofz`) | 4 | 17 passed |
+| `tests/cupyx_tests/scipy_tests/special_tests` | 16 | 507 passed, 37 skipped (the review had 501 and 37; the 6 more are the new tests) |
+| `tests/cupy_tests/core_tests/fusion_tests` | 12 | 576 passed, 35 skipped, 1 xfailed |
+| `fusion_tests/test_misc.py`, 20 times | 6 | 20 times 31 passed, 2 skipped |
+
+**No worker aborted in any run**, so the abort in `TestFusionTuple::test_tuple` that the review saw once was not reproduced and its cause is still unknown. The 20 repeats ran five at a time, the first ones beside the other three targets. That is less load than the review's 48 workers.
+
+`jargon.py --port cupy` and `prose.py` on the commit message are clean, and so are `ruff` and `flake8` on both files. The suite outside these directories was not run again.
+
+### What the review must check
+
+1. **Repeat the CUDA 12.8 check on the mi355 host at 736e805b4, with fused special functions compiled by NVRTC.** Nothing in this round ran on CUDA. Use the method of the section "CUDA 12.8 compile check at 761155aac" for sm_80 and sm_90, and compile the six bodies of `test_xsf.py`. Expected: all six fail at 761155aac with the redefinition and compile at 736e805b4. Compile them at a6e01258f too, to learn which ones worked on CUDA before the round. `digamma`, `dawsn`, `erfi`, `wofz`, `lambertw`, `sici` and `shichi`, each in its own kernel, should give the same SASS as before.
+2. The guard is in the text all four preambles share, so the first copy in a kernel is the one that counts. It uses only `xsf::cxx::complex`, which each of the xsf headers in front of it provides.
+3. Report any worker abort in `test_misc.py`; do not only rerun it.
+4. Finding 2, the conflicts with upstream `main`, is still open.
+5. Every platform has to validate 736e805b4. Wave32 and Windows have not run any commit of this round.
+
+### Squash list (messages only; adds to the review's list, which still holds)
+
+- 761155aac: replace "On CUDA both types are the same and the conversion changes nothing." with "On CUDA both types are the same, so the conversion only copies the value." With 736e805b4 squashed into it, the claim about fused kernels is no longer wrong, and the guard needs one sentence there.
+- f181762b8: name `test_maxit_None` among the conditions that remain.
+- 3aaa1ad93: use `cupy.random.choice(10000, 500, replace=False)` as the reproducer instead of the elementwise command.
+- 71e823139 (`lint`): squash into 019bb9e75.
+- f00db3aaa, ec7b8601c, 6ad1ba963: upstream's own commits; they drop out once upstream `main` is merged.
+- 736e805b4: `audit-commits` asks for the `[ROCm]` prefix because a comment line that was wrapped again contains the word "HIP". The guard is shared code, so the title has no prefix on purpose. The message disappears if this is squashed into 761155aac.
+
+### Questions for jeff
+
+1. Merge upstream `main` into `moat-fix-10467` before the platforms validate? Recommended: yes, as the next porter round. The conflicts must be resolved before publishing, and merging after validation means validating every platform twice. The resolution must keep the int64 checks (finding 2).
+2. Record `AMD-Ecosystem/cupy` as `fork_url`? Recommended: yes. The recorded ruling is `ROCm/cupy`, but GitHub now answers each push with "This repository moved" to `AMD-Ecosystem/cupy`; pushes work only through the redirect.
+3. Report the texture limits that vary between processes to ROCm? Recommended: yes, if a newer ROCm still shows them. Not checked in this round.
+
 ## Lesson for cuda-to-rocm: compare hard-coded enum values with the installed header
 
 HIP renumbered `hipDeviceAttribute_t`, and a project that had copied the numbers kept compiling and returned values of other attributes. Declare such enums `extern` in Cython (`cdef extern from *: enum: NAME "hipDeviceAttributeName"`) so the C compiler supplies the value. Test the values against the header, for example with a small kernel compiled by hipcc that returns them; a test of the type passes with any number.
