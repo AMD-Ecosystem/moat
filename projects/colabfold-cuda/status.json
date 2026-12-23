@@ -20,36 +20,6 @@
     }
   },
   "platforms": {
-    "linux-gfx950": {
-      "blocked": false,
-      "blocked_reason": null,
-      "validated_sha": "3fb10e597c4b414ab7f9769ea288f7397ae75fbc",
-      "failed_sha": "18f399fc51b60a561a51d4f420652b80ebddf832",
-      "started_at": "2026-12-19T04:50:40Z",
-      "completed_at": "2026-12-23T04:27:53Z",
-      "updated_at": "2026-12-23T04:27:53Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      },
-      "state": "completed",
-      "validated_prior": [
-        "ec20b224f76d03c7a319d8a96f5289c975c18d49",
-        "95ab5977764190b17008266554376a8028c75d23",
-        "ca199dfc72cb5807cedb627969b1efa26e9b8c21",
-        "e1ce0bebe2404b465cd79b72bbb13eca2643566c"
-      ],
-      "last_agent": "validator"
-    },
     "linux-gfx90a": {
       "blocked": false,
       "blocked_reason": null,
@@ -80,6 +50,66 @@
       ],
       "last_agent": "validator"
     },
+    "linux-gfx950": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "3fb10e597c4b414ab7f9769ea288f7397ae75fbc",
+      "failed_sha": "18f399fc51b60a561a51d4f420652b80ebddf832",
+      "started_at": "2026-12-19T04:50:40Z",
+      "completed_at": "2026-12-23T04:27:53Z",
+      "updated_at": "2026-12-23T04:27:53Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "state": "completed",
+      "validated_prior": [
+        "ec20b224f76d03c7a319d8a96f5289c975c18d49",
+        "95ab5977764190b17008266554376a8028c75d23",
+        "ca199dfc72cb5807cedb627969b1efa26e9b8c21",
+        "e1ce0bebe2404b465cd79b72bbb13eca2643566c"
+      ],
+      "last_agent": "validator"
+    },
+    "linux-gfx1100": {
+      "blocked": true,
+      "blocked_reason": "Host, not a verdict on the code: at 3fb10e59 (ROCm 10.2.0) the pinned W7800 (PCI 0000:43:00.0) wedged one minute into the gates and hangs every kernel; it needs amdgpu_gpu_recover from the host. cf-ef2 reported illegal memory accesses before the wedge, cause unknown (four arms shared the card): run the ef2 gate alone first. See notes \"Validation 2026-12-23 (linux-gfx1100\".",
+      "validated_sha": "18f399fc51b60a561a51d4f420652b80ebddf832",
+      "failed_sha": "85a9706446bb02f91d5f40a4c2ea94125be1aab6",
+      "started_at": "2026-12-17T19:08:12Z",
+      "completed_at": "2026-12-22T03:25:36Z",
+      "updated_at": "2026-12-23T04:27:35Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "state": "completed",
+      "last_agent": "reviewer",
+      "validated_prior": [
+        "d5c966e752cdb657f14b7d1540bcbfd677ddc47b",
+        "195aefeb251f36a9c396062994d6b344e68a92f4",
+        "ca199dfc72cb5807cedb627969b1efa26e9b8c21",
+        "e1ce0bebe2404b465cd79b72bbb13eca2643566c"
+      ]
+    },
     "linux-gfx942": {
       "blocked": false,
       "blocked_reason": null,
@@ -109,42 +139,6 @@
         "f20a43af4b5489ffd8d38ada3b2188e0da0d7cad",
         "e1ce0bebe2404b465cd79b72bbb13eca2643566c"
       ]
-    },
-    "linux-gfx1151": {
-      "blocked": true,
-      "blocked_reason": "Not validated on the TheRock ROCm 10.1.0 libraries: the gfx1151 gates (dceaeb5, carried to f20a43a) passed with the HIP runtime, hipBLASLt and rocBLAS accidentally loaded from a system ROCm 7.2, and a rerun on 10.1.0 hung the GPU on its first case on this host (a host problem, not attributed to the port). Same device code; see notes 'Correction 2026-12-18'.",
-      "validated_sha": "f20a43af4b5489ffd8d38ada3b2188e0da0d7cad",
-      "failed_sha": null,
-      "started_at": "2026-12-18T03:05:21Z",
-      "completed_at": "2026-12-18T04:52:25Z",
-      "updated_at": "2026-12-19T03:43:59Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      },
-      "state": "completed",
-      "last_agent": "reviewer",
-      "validated_prior": [
-        "dceaeb5f5704dd8ab314089a33e691e742634a10"
-      ],
-      "carry_forward": {
-        "from": "dceaeb5f5704dd8ab314089a33e691e742634a10",
-        "to": "f20a43af4b5489ffd8d38ada3b2188e0da0d7cad",
-        "method": "binary-equiv",
-        "class": "mixed",
-        "detail": "cf-af2/cf-af3 built at dceaeb5 and f20a43a for gfx1151/gfx950/gfx942/gfx90a with TheRock ROCm 10.1.0: codeobj_diff identical (device ISA and exports); delta is one JSON data file read only by af2/gate",
-        "at": "2026-12-18T04:52:25Z",
-        "host_checked": true
-      }
     },
     "linux-gfx1201": {
       "blocked": false,
@@ -184,14 +178,14 @@
         "host_checked": true
       }
     },
-    "linux-gfx1100": {
-      "blocked": false,
-      "blocked_reason": null,
-      "validated_sha": "18f399fc51b60a561a51d4f420652b80ebddf832",
-      "failed_sha": "85a9706446bb02f91d5f40a4c2ea94125be1aab6",
-      "started_at": "2026-12-17T19:08:12Z",
-      "completed_at": "2026-12-22T03:25:36Z",
-      "updated_at": "2026-12-22T03:25:36Z",
+    "linux-gfx1151": {
+      "blocked": true,
+      "blocked_reason": "Not validated on the TheRock ROCm 10.1.0 libraries: the gfx1151 gates (dceaeb5, carried to f20a43a) passed with the HIP runtime, hipBLASLt and rocBLAS accidentally loaded from a system ROCm 7.2, and a rerun on 10.1.0 hung the GPU on its first case on this host (a host problem, not attributed to the port). Same device code; see notes 'Correction 2026-12-18'.",
+      "validated_sha": "f20a43af4b5489ffd8d38ada3b2188e0da0d7cad",
+      "failed_sha": null,
+      "started_at": "2026-12-18T03:05:21Z",
+      "completed_at": "2026-12-18T04:52:25Z",
+      "updated_at": "2026-12-19T03:43:59Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -208,11 +202,17 @@
       "state": "completed",
       "last_agent": "reviewer",
       "validated_prior": [
-        "d5c966e752cdb657f14b7d1540bcbfd677ddc47b",
-        "195aefeb251f36a9c396062994d6b344e68a92f4",
-        "ca199dfc72cb5807cedb627969b1efa26e9b8c21",
-        "e1ce0bebe2404b465cd79b72bbb13eca2643566c"
-      ]
+        "dceaeb5f5704dd8ab314089a33e691e742634a10"
+      ],
+      "carry_forward": {
+        "from": "dceaeb5f5704dd8ab314089a33e691e742634a10",
+        "to": "f20a43af4b5489ffd8d38ada3b2188e0da0d7cad",
+        "method": "binary-equiv",
+        "class": "mixed",
+        "detail": "cf-af2/cf-af3 built at dceaeb5 and f20a43a for gfx1151/gfx950/gfx942/gfx90a with TheRock ROCm 10.1.0: codeobj_diff identical (device ISA and exports); delta is one JSON data file read only by af2/gate",
+        "at": "2026-12-18T04:52:25Z",
+        "host_checked": true
+      }
     },
     "windows-gfx1151": {
       "blocked": false,
@@ -260,6 +260,5 @@
     "since": "2026-12-23T03:24:49Z",
     "at": "2026-12-23T03:52:25Z"
   },
-  "reviewed_sha": "3fb10e597c4b414ab7f9769ea288f7397ae75fbc",
-  "porting": null
+  "reviewed_sha": "3fb10e597c4b414ab7f9769ea288f7397ae75fbc"
 }

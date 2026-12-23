@@ -8512,3 +8512,65 @@ Table: cf-af3 starts one at a time, MI355X (gfx950), ROCm 10.2.0.
 1. **Does the one over-limit start need anything more?** Recommendation: no. It was reading its weights and loading a kernel library, no thread waited on a mutex, and 120 further starts under the same limit all ended within 4.5 s. The brief says a start past its limit is a hang, so the count is reported as measured.
 
 The two in the review above (section "Questions for a person" of 18f399fc..3fb10e59) stay open and do not bear on this result.
+## Validation 2026-12-23 (linux-gfx1100, Radeon Pro W7800 48GB, wave32, validator; 3fb10e59; TheRock ROCm 10.2.0 wheels): BLOCKED, the card wedged one minute into the gates; cf-ef2 GPU faults unexplained
+
+**Verdict: neither `completed` nor `validation-failed`; the platform is `set-blocked`.** The build passes. No gate ran to its end. The pinned card (PCI 0000:43:00.0) has hung every kernel since about 04:06 UTC and cannot be reset from this container. **This is not a clean host-only story:** before the wedge, cf-ef2 reported illegal GPU memory accesses in cases this card passed at 18f399fc with ROCm 10.1.0. Whether the port, ROCm 10.2.0, the sharing described below or the card caused them is not known. They must be the first thing tested once the card is back.
+
+**My part in it.** I started four arms at once on the one card (af2 gate, af2 `--f32` folds, af2 `--no-fp8` folds, ef2 gate) to save time. This card's earlier validators ran one GPU process at a time. When faults appeared I ended the arms and their folds with TERM. So neither the sharing nor the TERMs can be ruled out as a cause of the wedge. I also ran no kernel smoke test before the gates; the card read 0% busy and 28 MB used, and the first folds were normal.
+
+### Setup and build (linux-gfx1100, W7800, ROCm 10.2.0)
+
+Fresh recursive clone of `moat-port` @ `3fb10e597c4b414ab7f9769ea288f7397ae75fbc`, `cpp` @ `e81cee2d`. `HIP_VISIBLE_DEVICES=0`. hipcc HIP 7.17.26434, AMD clang 24 `bdc35841`; these are the 10.2.0 TheRock wheels in the image's Python environment, the only ROCm on this host (this card's earlier rounds used 10.1.0). `ldd` resolves HIP, hipBLAS, hipBLASLt and rocBLAS to them. amdgpu 7.1.9, kernel 6.8.
+
+- `bash build.sh`: exit 0, 263 s, "compiling ./cf-af3 ./cf-af2 ./cf-ef2 for gfx1100", 0 `error:` lines, 552 `warning:` lines. md5 cf-af2 `da74f1aa`, cf-af3 `47656b8e`, cf-ef2 `bb524576`. (A first call with a relative path exited 127 because `timeit.sh` changes directory; nothing was built by it.)
+- Weights fetched here (the host had none): the AF2 five, boltz2, intellifold2, opendde (v1), openbind0, ef2-fast-600m with esmc_600m. No AlphaFold 3 weights, no `--accept-model-terms`. cf-af3 was never run.
+
+### What ran before the wedge (04:04:33 to 04:05:50 UTC)
+
+Table: folds of the four simultaneous arms, linux-gfx1100 (W7800), ROCm 10.2.0, against this card's baseline files. RMSD A / pLDDT / pTM. Not gate evidence: every arm was cut short on a card that was faulting.
+
+| case | af2 default | af2 `--f32` | af2 `--no-fp8` |
+|---|---|---|---|
+| 6mrr | 1.884 / 85.35 / 0.6084 ok | 1.883 / 85.35 / 0.6084 ok | 1.884 / 85.35 / 0.6084 ok |
+| 5caj-seq | 21.818 / 31.97 / 0.2129 ok | 21.882 / 31.95 / 0.2132 ok | 21.818 / 31.97 / 0.2129 ok |
+| 5caj-template | 0.206 / 97.47 / 0.9275 ok | 0.206 / 97.47 / 0.9274 ok | 0.206 / 97.47 / 0.9275 ok |
+| 1brs-multimer | 17.154 / 38.34 / 0.1800 ok | 17.192 / 38.34 / 0.1809 ok | **17.147 / 38.31 / 0.1799** ok |
+| 1brs-multimer-template | 0.285 / 94.92 / 0.8924 ok | 0.286 / 94.92 / 0.8924 ok | 0.285 / 94.92 / 0.8924 ok |
+| 6mrr-x12-monomer | **FAILED** unspecified launch failure, `af2.cu:821` | not finished | **FAILED** unspecified launch failure, `common.cuh:2965` |
+
+`--no-fp8` selects nothing on this card, and at ca199dfc its folds had the default's ATOM records. Here 1brs-multimer differs between those two arms. That is a second sign that results from this minute cannot be trusted; it needs a repeat on a quiet card.
+
+Table: the ef2 gate in the same minute, linux-gfx1100 (W7800), ROCm 10.2.0.
+
+| case | result |
+|---|---|
+| 6mrr | 1.751 / 77.76 / 0.7320 ok |
+| 1qys, 5caj, 1brs-complex | **FAILED** "an illegal memory access was encountered at src/sampler.cuh:118" |
+| 6mrr-gol-sep3 | **FAILED** "unspecified launch failure at src/sampler.cuh:118" |
+
+- `sampler.cuh:118` is the stream synchronize after each denoising step, so it reports a fault and does not locate it.
+- Only cf-ef2 reported an illegal access; both cf-af2 failures were launch failures. A reading that fits is a fault in cf-ef2 that took the other processes' queues down with it. That is inference, not measured.
+- Peak VRAM sampled was 11.4 of 48 GB, so memory was not short.
+
+### The wedge
+
+- With no process of mine left, the card stayed at 100% busy with 28 MB used, at 2.9 GHz and about 122 W. No KFD process held memory or a queue on it.
+- One cf-ef2 6mrr fold alone hung until its 240 s limit, and the next case had to be ended with TERM as well. Both started on the already wedged card, so they say nothing about the port.
+- A 50-round copy, kernel, check program (`agent_space/v10/health.cu`) hung 5 of 5 times, then 3 of 3, and again at 04:25. The card had not recovered 19 minutes after the wedge. No ECC error, no bad page. The kernel log is not readable here.
+- The approved reset, `amdgpu_gpu_recover`, needs debugfs, which this container cannot mount (`unshare` refused, no CAP_SYS_ADMIN). I did not use the PCI `reset` file, a different mechanism the approval does not name. The other three cards are pinned to other jobs, so I did not move.
+
+### Not run at 3fb10e59 on this card
+
+Everything section 7 of the review asks for: the af2, af3 and ef2 gates to completion; the affinity case (no token count, no values); the `multi` repeats (12 normal, 12 on one core, or the review's 24 on one core); the 100 (review: 200) cf-af3 starts. Also `dev/test_trunk.py`. The af2 oracle arm does not apply: this host has no oracle data.
+
+### Checks
+
+- `python3 utils/jargon.py --port colabfold-cuda`: clean. `git status --porcelain` empty in the clone and in `cpp`; HEAD `3fb10e59`. No baseline file written, no fork commit.
+- CUDA compile: recorded at this head in the review above.
+- Every process this job started on the card has ended, by TERM or its time limit; none was ended with KILL.
+
+### For a person, and for the next validator of this card
+
+1. **Reset PCI 0000:43:00.0 from the host** (HIP index 0 here; check by bus id, tools number the cards differently) with that card's `amdgpu_gpu_recover`, and save the kernel log around 04:04 to 04:06 UTC first: the page-fault lines name the process that faulted. No question to rule on; the standing approval covers the reset.
+2. Then smoke-test, `python3 utils/moatlib.py set-blocked colabfold-cuda linux-gfx1100 --clear`, and dispatch this validation again.
+3. **Start with the ef2 gate alone, one GPU process on the card.** If it faults alone, it is a real failure at this head: record `validation-failed`, and compare 18f399fc built with ROCm 10.2.0 and 3fb10e59 built with 10.1.0 to tell the port from the ROCm version. If it passes alone, repeat it beside cf-af2 folds only after all the gates are recorded, since that may wedge the card again.

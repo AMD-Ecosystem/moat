@@ -1204,3 +1204,7 @@
 {"kind":"phase","ts":"2026-12-23T04:05:05Z","phase":"test","seconds":81.108,"exit":0,"cmd":"timeout -s TERM -k 900 3600 python3 /var/lib/jenkins/fleet/jobs/mi355-20261222-195528-colabfold-val10/moat/agent_space/run/arm.py /var/lib/jenkins/fleet/jobs/mi355-20261222-195528-colabfold-val10/moat/projects/colabfold-cuda/src af2 /var/lib/jenkins/fleet/jobs/mi355-20261222-195528-colabfold-val10/moat/agent_space/gt/af2-nofp8 --no-fp8 --only=folds,oracles"}
 {"kind":"phase","ts":"2026-12-23T04:07:05Z","phase":"test","seconds":119.796,"exit":0,"cmd":"timeout -s TERM -k 900 3600 python3 /var/lib/jenkins/fleet/jobs/mi355-20261222-195528-colabfold-val10/moat/projects/colabfold-cuda/src/ef2/gate.py --tmp=/var/lib/jenkins/fleet/jobs/mi355-20261222-195528-colabfold-val10/moat/agent_space/gt/ef2"}
 {"kind":"session","ts":"2026-12-23T04:27:53Z","epoch":1798000073.281756,"event":"end","platform":"linux-gfx950"}
+{"kind":"session","ts":"2026-12-23T03:58:31Z","epoch":1797998311.58688,"event":"start","platform":"linux-gfx1100"}
+{"kind":"phase","ts":"2026-12-23T03:58:32Z","phase":"compile","seconds":0.003,"exit":127,"cmd":"env MAX_JOBS=10 bash build.sh"}
+{"kind":"phase","ts":"2026-12-23T04:03:25Z","phase":"compile","seconds":262.931,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/rx7900-20261222-195547-colabfold-val10/moat/projects/colabfold-cuda/src/build.sh"}
+{"kind":"session","ts":"2026-12-23T04:27:20Z","epoch":1798000040.805692,"event":"end","platform":"linux-gfx1100"}
