@@ -236,7 +236,12 @@
     "cuda:cufile",
     "test:python-skimage-core",
     "test:python-clara",
-    "package:wheel"
+    "package:wheel",
+    "benchmark:cuslide2_benchmarks",
+    "library:cuslide2_core",
+    "test:cuslide2_tests",
+    "library:cucim.kit.cuslide2",
+    "cuda:nvimagecodec"
   ],
   "scoped_out": [
     {
@@ -245,34 +250,13 @@
     },
     {
       "id": "library:nvimgcodec_dynlink",
-      "reason": "A dlopen loader for NVIDIA nvImageCodec, which has no ROCm build. Its role is covered by cuda:nvimagecodec, the replacement codec layer, which stays in scope."
+      "reason": "A dlopen loader for NVIDIA nvImageCodec, which has no ROCm build. Its role is covered by cuda:nvimagecodec, the replacement codec layer (src/hip/nvimgcodec.h, hip_tiff_parser.cpp, hip_decoder.cpp)."
     },
     {
       "id": "option:WITH_DYNAMIC_NVIMGCODEC",
-      "reason": "Chooses how NVIDIA nvImageCodec is linked; meaningless without it. The replacement codec layer is cuda:nvimagecodec, in scope."
+      "reason": "Chooses how NVIDIA nvImageCodec is linked; meaningless without it. The replacement codec layer is cuda:nvimagecodec, covered."
     }
   ],
-  "owed": [
-    {
-      "id": "benchmark:cuslide2_benchmarks",
-      "reason": "cuslide2 is the last phase by Jeff Daily's ruling of 2026-12-22 (notes.md, Rulings); not ported yet. HIP builds skip the plugin."
-    },
-    {
-      "id": "library:cuslide2_core",
-      "reason": "cuslide2 is the last phase by Jeff Daily's ruling of 2026-12-22 (notes.md, Rulings); not ported yet. HIP builds skip the plugin."
-    },
-    {
-      "id": "test:cuslide2_tests",
-      "reason": "cuslide2 is the last phase by Jeff Daily's ruling of 2026-12-22 (notes.md, Rulings); not ported yet. HIP builds skip the plugin."
-    },
-    {
-      "id": "library:cucim.kit.cuslide2",
-      "reason": "cuslide2 is the last phase by Jeff Daily's ruling of 2026-12-22 (notes.md, Rulings); not ported yet. HIP builds skip the plugin."
-    },
-    {
-      "id": "cuda:nvimagecodec",
-      "reason": "cuslide2 is the last phase by Jeff Daily's ruling of 2026-12-22 (notes.md, Rulings); not ported yet. HIP builds skip the plugin."
-    }
-  ],
+  "owed": [],
   "removed_from_floor": []
 }

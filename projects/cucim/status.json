@@ -8,8 +8,8 @@
   "ext_type": "cmake",
   "stage": "porting",
   "adopted_at": "2026-11-11T20:55:23Z",
-  "updated_at": "2026-12-23T04:25:48Z",
-  "head_sha": "c8b93f4e56f758ebcc6f3958b20b28bd847489d5",
+  "updated_at": "2026-12-23T04:57:26Z",
+  "head_sha": "64ddce3ac1534b515c8a79c31a6e62ff49e0c650",
   "depends_on": [
     "cupy"
   ],

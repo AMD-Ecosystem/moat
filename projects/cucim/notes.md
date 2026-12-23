@@ -1379,7 +1379,7 @@ On this image `python3.12 -m venv` fails because ensurepip is missing. Use `--wi
 
 ## Lesson for cuda-to-rocm: Do not destroy the handle of a failed rocJpegCreate
 
-For `libraries.md` (rocJPEG). `rocJpegCreate` can return an error and still set the handle. Passing that handle to `rocJpegDestroy` crashes in `vaDestroyContext` on ROCm 10.2.0 and 10.3.0rc1 if the VA-API driver could not be loaded (fixed in the 10.4 nightly of 2026-12-22). A user reaches this with `LIBVA_DRIVER_NAME` set to another driver. Leave the handle alone and report the error. If the status is `ROCJPEG_STATUS_HW_JPEG_DECODER_NOT_SUPPORTED`, remember it per device, so that a fallback to the CPU does not leak a handle on every call. Test it in a child process with a wrong `LIBVA_DRIVER_NAME`.
+For `libraries.md` (rocJPEG). `rocJpegCreate` can return an error and still set the handle. Passing that handle to `rocJpegDestroy` crashes in `vaDestroyContext` on ROCm 10.2.0 and 10.3.0rc1 if the VA-API driver could not be loaded (fixed in the 10.4 nightly of 2026-12-22). A user reaches this with `LIBVA_DRIVER_NAME` set to another driver. Leave the handle alone and report the error. Each failed creation also keeps a `/dev/dri/renderD*` descriptor and about 4 MB. Do not use the status to detect a GPU without a JPEG decoder: such a GPU gives `ROCJPEG_STATUS_EXECUTION_FAILED`, like many other failures, and not `ROCJPEG_STATUS_HW_JPEG_DECODER_NOT_SUPPORTED`, because Mesa rejects the profile first. Ask the kernel for the JPEG ring count (`DRM_IOCTL_AMDGPU_INFO`, `AMDGPU_INFO_HW_IP_INFO`, `AMDGPU_HW_IP_VCN_JPEG`, `available_rings`) before `rocJpegCreate`, and use the CPU if there are none. Test the first with a wrong `LIBVA_DRIVER_NAME` in a child process, and the second with a preloaded `ioctl` that reports no rings; a replaced `rocJpegCreate` that returns the expected status hides the fault.
 
 ## Review 5 2026-12-23 (linux-gfx942, fork c8b93f4)
 
@@ -1572,3 +1572,136 @@ As in the check at 82c57a2, once per commit, with the build as one command:
     export CUDACXX=/usr/local/cuda-12.8/bin/nvcc CUDA_HOME=/usr/local/cuda-12.8 CONDA_PREFIX=<openslide prefix> MAX_JOBS=64
     ./run build_local all release
     PYTHONPATH=<unpacked cu12 wheel> python -m pytest -q test_rocm_setup.py      # a copy outside the source tree
+
+## Porter round 7 (cuslide2) (2026-12-23, linux-gfx942, fork 64ddce3)
+
+The request for this round said the project was `review-passed` at c8b93f4. The records said `changes-requested` ("Review 5"), so this round first fixes that review's findings 1 to 4 and then does the cuslide2 phase. Eight commits on c8b93f4, no history rewritten. No surface item is owed any more. The two upstream loader defects were not touched. The state is `delta-ported`; the work lock is released.
+
+| commit | change |
+|---|---|
+| 03bc272 | Review 5, findings 1 and 2: ask the kernel for the number of JPEG rings before `rocJpegCreate`; none means the CPU path. The comment states what a failed creation leaks |
+| 6d4bb10 | finding 3: the wrong-driver test expects `ROCJPEG_STATUS_NOT_INITIALIZED` and has a control read |
+| 81fcd21 | cuslide2 with HIP: CMake, `src/hip/nvimgcodec.h`, `hip_code_stream.h`, `hip_tiff_parser.cpp`, `hip_decoder.cpp` |
+| cd61701 | `~TIFF` double delete, HIP builds only |
+| 56dd1c2 | `./run` builds and copies cuslide2 in a HIP build |
+| cc4b111 | `test_cuslide2_rocm.py`, 76 tests |
+| bf73790 | README section "cuslide2 on AMD GPUs" |
+| 64ddce3 | a JPEG 2000 tile whose codestream has another size than the tile raises an error instead of skewed pixels |
+
+Finding 4 is the lesson "Do not destroy the handle of a failed rocJpegCreate", corrected above.
+
+### Design
+
+- `CUCIM_HAS_NVIMGCODEC` stays defined in HIP builds, because it guards the callers. The names of nvImageCodec that the headers need come from `src/hip/nvimgcodec.h`. Nothing is fetched or loaded with `dlopen`.
+- JPEG tiles with three interleaved channels go to the rocJPEG processor of cuslide with its rules for the CPU fallback. Everything else uses cuslide's CPU codecs on several threads and is then copied to the GPU, with one warning per kind of image.
+- One rocJPEG decoder and tile buffer per IFD and device, behind a mutex, kept until the image is closed. Groups of at most 128 tiles and 128 MiB, and about as much staging memory. The decoder is dropped after a failure.
+- It uses the current HIP device, as upstream does. A batch runs in a `std::async` thread that sets the caller's device.
+- `CUCIM_MAX_DECODER_THREADS` sets the CPU threads; the default is a quarter of the hardware threads, at most 8.
+- Empty tiles are 0, or 0xFF if IFD 0 is Aperio or Philips. Parts outside of the image are 0. MINISWHITE is returned as stored.
+- Compression 33003 is converted from YCbCr unless the codestream uses the JPEG 2000 component transform. Upstream's own test writes RGB with that tag.
+- These raise an error: bits per sample other than 8 and 16, palettes, JPEG with other than 1 or 3 contiguous channels, JPEG 2000 other than three interleaved 8-bit channels, YCbCr without JPEG, fill order 2, predictor 3, and other compressions (PackBits, WebP, Zstandard).
+- libtiff's messages are silenced in this plugin's own copy; its last error is in the exception text.
+- `test_nvimgcodec_version.cpp` is not in the HIP test build.
+
+### Results (MI300X, ROCm 10.2.0 wheels, CuPy 14.2.0 ROCm wheel, Python 3.12.3, source tree)
+
+| check | result |
+|---|---|
+| `./run build_local all release`, HIP, all 25 ROCm 10.2 Linux targets, and the wheel, at 64ddce3 | rc 0 |
+| wheel, inspected one commit earlier (bf73790 plus uncommitted work) | has cuslide2; 25 targets; RUNPATH `$ORIGIN:$ORIGIN/../../_rocm_sdk_core/lib`; no undefined nvimgcodec symbol. The string `libnvimgcodec` occurs once, taken to be the error text in `ifd.cpp` |
+| `tests/unit/clara` and `tests/unit/test_*.py`, default plugin | 276 passed, 1 skipped (upstream gh-626), 0 failed. The 15 cuslide2 tests skipped before now run and pass |
+| the same with `ENABLE_CUSLIDE2=1`, without the two cuslide2 files | 172 passed, 1 skipped, **2 failed**, see below |
+| skimage, core, tests/unit/core, `GPU_PINNED_MIN_XFER_SIZE=100000` | 17505 passed, 0 failed, 245 skipped, as in round 6 |
+| `cuslide2_tests` | rc 1: 4 of 5 cases, 1439 of 1440 assertions; private `philips_tiff_000.tif` |
+| `cuslide_tests` | rc 1: 2 of 3 cases, 1252 of 1253 assertions; same file |
+| `cucim_tests` | rc 1: 19 of 20 cases, 1174 of 1175 assertions; same file |
+| `cuslide2_benchmarks` | rc 0 from a folder with all plugins. It says nothing about cuslide2: upstream's `benchmarks/main.cpp:69` loads `cucim.kit.cuslide@...so`, whatever `ENABLE_CUSLIDE2` says. Without that library in the folder the cuCIM cases do nothing and rc is still 0. Left as it is; the speed table below comes from Python |
+| GPU without a JPEG decoder (`noring.c` below) | c8b93f4: RuntimeError. Now cuslide and cuslide2 warn and give the pixels of the CPU path |
+| `jargon.py --port cucim`, titles, trailers, ASCII, `bash -n run` | clean |
+
+**The two failures with `ENABLE_CUSLIDE2=1`** are `test_load_rgba_image_metadata` and `test_load_slow_path_warning`. Both assert how the default plugin treats a one-channel image: it expands it to RGBA and prints a slow-path warning. cuslide2 reports the one channel that the file has. That comes from code shared with CUDA (`ifd.cpp`), so a CUDA build should fail them as well; this was read, not run.
+
+**Pixels** (JPEG, JPEG 2000, LZW, Deflate, uncompressed; whole image, inside, tile and corner regions, batches). Lossless formats equal the source image. cuslide2 on the CPU equals cuslide on the CPU for every file that both read. cuslide2 on the GPU equals its CPU path, except JPEG, which rocJPEG and libjpeg-turbo round differently: at most 3, and at most 6 with 4:2:0.
+
+**Speed** (4096x4096, 256x256 tiles, best of 3, shared host, GPU idle otherwise):
+
+| plugin, file, device | whole image | one 256x256 patch | 256 patches, batches of 64 |
+|---|---|---|---|
+| cuslide JPEG cpu | 36.3 ms | 1.60 ms | 51.0 ms |
+| cuslide JPEG cuda | 41.2 ms | 5.40 ms | 49.1 ms |
+| cuslide2 JPEG cpu | 38.3 ms | 0.59 ms | 48.3 ms |
+| cuslide2 JPEG cuda | 30.9 ms | 0.75 ms | **130.6 ms** |
+| cuslide LZW cpu | 43.8 ms | 2.78 ms | 103.7 ms |
+| cuslide2 LZW cpu | 41.8 ms | 1.03 ms | 76.1 ms |
+| cuslide2 LZW cuda | 57.6 ms | 1.02 ms | 87.1 ms |
+| cuslide JPEG 2000 cpu | 226.7 ms | 25.57 ms | 829.7 ms |
+| cuslide2 JPEG 2000 cpu | 222.9 ms | 6.96 ms | 564.5 ms |
+| cuslide2 JPEG 2000 cuda | 238.2 ms | 7.19 ms | 572.7 ms |
+
+Batches of JPEG patches on the GPU are the one slow case, about 2.7 times cuslide. The likely cause, not measured, is that tiles shared by several patches are decoded again in each batch, while cuslide keeps them.
+
+### For the release notes
+
+"cuslide2 (`ENABLE_CUSLIDE2=1`) works on AMD GPUs without nvImageCodec. Tiled JPEG images with three interleaved channels are decoded on the GPU by rocJPEG. JPEG 2000, LZW, Deflate and uncompressed images are decoded on the CPU and copied to the GPU; on NVIDIA GPUs nvImageCodec can decode JPEG 2000, LZW and Deflate on the GPU."
+
+### What the review must check
+
+- **mi355, real nvcc: cuslide2's CUDA build must be unchanged. Owed.** The CUDA side of both `CMakeLists.txt` files was read here, not compiled, although 81fcd21 states it as a fact. Compare objects, link lines and the packed library with upstream 529796fc. The new files must not be compiled there, and `tiff.cpp` must give the same object (its change is inside `#ifdef CUCIM_ENABLE_HIP`; check that a CUDA build does not define that macro as 0 for this plugin). `run` changed too.
+- **The installed wheel was not tested. Owed.** The fleet guard refused `pip install` into this job's own runtime-only venv, and no other way was tried. Install the wheel, then run the reader tests, once by default and once with `ENABLE_CUSLIDE2=1`.
+- **ruff, codespell and clang-format were not run.** None is on this host and the guard refused to install them. Line lengths and ASCII were checked by script. The Test Plan of bf73790 names a codespell command that was therefore **not run**; run it, and see the squash list.
+- No real Aperio or Philips slide was read; those paths were only seen with synthetic files.
+- No run on a GPU that really lacks a JPEG decoder (gfx1034). The other checks owed in "Review 5" stay owed, gfx1100 among them.
+- Damaged input: every size in `hip_tiff_parser.cpp` and `hip_decoder.cpp` comes from the file. A JPEG without scan data must not reach rocJPEG; do not try one on a shared GPU.
+
+### Squash list (commit messages)
+
+03bc272 folds into b49fae8, whose message about remembering GPUs changes with it; 6d4bb10 into the commit of that test; 64ddce3 into 81fcd21 and cc4b111. bf73790 must lose its codespell line unless the review runs it.
+
+### Commands
+
+`$SDK` is the ROCm root that `rocm-sdk path --root` prints, `$RT` its `lib` folder.
+
+    export CUCIM_ENABLE_HIP=ON CUCIM_HIP_ARCHITECTURES="$(rocm-sdk targets)" ROCM_PATH=$SDK CMAKE_PREFIX_PATH=$SDK
+    ./run build_local all release && RAPIDS_DISABLE_CUDA=true python -m pip wheel python/cucim/ -w dist --no-deps
+    cd python/cucim
+    PYTHONPATH=src python -m pytest -q tests/unit/clara tests/unit/test_*.py
+    ENABLE_CUSLIDE2=1 PYTHONPATH=src python -m pytest -q tests/unit/clara tests/unit/test_*.py --ignore tests/unit/clara/test_cuslide2_plugin.py --ignore tests/unit/clara/test_cuslide2_rocm.py
+    # cuslide2_tests and cuslide_tests: from the lib folder of the plugin's build-release
+    CUCIM_TESTDATA_FOLDER=<checkout>/test_data ../bin/cuslide2_tests
+    # cucim_tests: from a folder with libcucim and all plugins
+    LD_LIBRARY_PATH=$RT:$RT/rocm_sysdeps/lib CUCIM_TESTDATA_FOLDER=<checkout>/test_data <checkout>/build-release/bin/cucim_tests
+
+Copied libraries look for ROCm relative to the Python package. Without `LD_LIBRARY_PATH`, `cucim_tests` failed 3 cases with "Cannot load plugin!" and `cuslide2_benchmarks` did not find `libamdhip64.so.7`. `./run build_local` deletes the libraries in `clara/`, so do not build while tests run. `jargon.py --port` needs a local `main` in the fork clone (`git fetch origin main:main`).
+
+`noring.c`, `gcc -shared -fPIC -o noring.so noring.c -ldl`, with the libdrm headers on the include path, then `LD_PRELOAD=$PWD/noring.so`. `nojpeg.c` of "Review 5" still gives the RuntimeError, as expected: it changes only the VA-API answer, and the kernel still reports JPEG rings.
+
+    // LD_PRELOAD: the kernel driver says the GPU has no JPEG rings, as on gfx1034. Mesa and cuCIM both see it.
+    #define _GNU_SOURCE
+    #include <dlfcn.h>
+    #include <stdarg.h>
+    #include <stdint.h>
+    #include <drm/amdgpu_drm.h>
+    int ioctl(int fd, unsigned long req, ...)
+    {
+        static int (*real)(int, unsigned long, void*);
+        if (!real) real = dlsym(RTLD_NEXT, "ioctl");
+        va_list a; va_start(a, req); void* p = va_arg(a, void*); va_end(a);
+        int r = real(fd, req, p);
+        if (r == 0 && _IOC_TYPE(req) == 'd' && _IOC_NR(req) == DRM_COMMAND_BASE + DRM_AMDGPU_INFO) {
+            struct drm_amdgpu_info* q = p;
+            if (q->query == AMDGPU_INFO_HW_IP_INFO && q->query_hw_ip.type == AMDGPU_HW_IP_VCN_JPEG)
+                ((struct drm_amdgpu_info_hw_ip*)(uintptr_t)q->return_pointer)->available_rings = 0;
+            if (q->query == AMDGPU_INFO_HW_IP_COUNT && q->query_hw_ip.type == AMDGPU_HW_IP_VCN_JPEG)
+                *(uint32_t*)(uintptr_t)q->return_pointer = 0;
+        }
+        return r;
+    }
+
+### Questions for Jeff
+
+1. **The `~TIFF` double delete in cuslide2 is upstream's bug and is fixed for HIP builds only (cd61701). Apply it to CUDA builds too?** An owner other than the file handle, as in `cuslide2_tests`, frees the object twice. Your ruling kept the CUDA build exactly upstream's, so the fix is behind `#ifdef`. Recommendation: yes, without the guard and without the `[ROCm]` prefix, because it is an ordinary memory error; it needs one run of the mi355 check.
+2. **Batches of JPEG patches on the GPU take 131 ms with cuslide2 and 49 ms with cuslide. Improve this before the first release?** Recommendation: no. cuslide2 is opt-in and the default plugin is the fast one; do it when upstream makes cuslide2 the default.
+3. **A TIFF with one bad tile size hangs `read_region(device="cuda")` of the default plugin (upstream code, `cuda-read-hangs-on-bad-tile-size`). Fix it in the next porter round?** Recommendation: yes, in its own commit without the `[ROCm]` prefix; a damaged file should not hang a user's process.
+4. **A patch across the image border keeps one unfilled row per empty tile on the GPU (upstream code, `cuda-border-patch-unfilled-row`). Fix it in the next porter round?** Recommendation: yes, in its own commit with a test against the CPU path; the wrong pixels are silent.
+5. **`rocJpegDestroy` crashes after a failed `rocJpegCreate` in ROCm 10.3.0rc1; `main` is fixed. Ask the rocJPEG team to take the one-line fix into 10.3?** Recommendation: yes, while 10.3 is a release candidate; the draft comes to you first.
+6. **rocJPEG returns `EXECUTION_FAILED` instead of `HW_JPEG_DECODER_NOT_SUPPORTED` on a GPU without a JPEG decoder (`rocjpeg-no-decoder-wrong-status`). Prepare a bug report?** Recommendation: yes, after a repeat on the 10.4 nightly with `noring.c` and a search for existing issues. cuCIM no longer depends on it.
