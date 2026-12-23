@@ -5280,3 +5280,51 @@ Built 2026-12-23 on windows-gfx1151 at jeff Daily's request (Phase 6), following
 Every process exited on its own; nothing was killed. Logs, junit XMLs, `run.sh`, `suite.py` and `cmp.py` are in `<job>/rwrun/` (container-local). The venv was kept with the job.
 
 No question for jeff from this job.
+
+## Release wheel suite (linux-gfx1100), 07d81655
+
+2026-12-23, requested by jeff Daily (away until 2027-01-04): the full suite from the Linux release wheel ("Release wheel (Linux), e52e8c16"), following warp-1.17's "Release wheel suite (linux-gfx1100), 3f1041ff". Fleet job `rx7900-20261223-124614-warp118-relsuite-prompt`; `orient.sh` was used only to sync. No lock was taken, no platform state changed, there was no fork change (no warp clone in this job) and no GitHub write beyond this branch's push. One AMD Radeon Pro W7800 48GB (gfx1100, wave32).
+
+**Result: pass.** The full suite ran 9461 tests, OK (skipped=143): 9318 pass, 0 fail, 0 error. The debug-mode tile run ran 992, OK (skipped=17), plus 28 of the 29 `test_tile_struct.py` cases, OK. No known intermittent failed.
+
+### Wheel and install
+- `sha256sum /var/lib/jenkins/fleet/shared/warp118-release/warp_lang-1.18.0+rocm10.2.amd0-py3-none-manylinux_2_28_x86_64.whl` printed `07d816555f03f6f09d14cf0ac3d3676ef3fef181567a0232fd00e668833d6590`, the expected value (44,644,207 bytes). The file was used in place, not copied or modified.
+- Fresh job-private venv `$FLEET_VENV/wheel-suite` (Python 3.11.18, `python -m venv`). Install: `pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple "rocm[libraries,device-gfx1100]==10.2.0" numpy==1.26.4 usd-core "blosc>=1.11.1" "matplotlib>=3.7.5" "pillow>=10.4.0" "psutil>=7.1.0" "pyglet>=2.1.9" ml_dtypes nlopt`, then `pip install --no-deps <wheel>`. These are 1.16's extras plus `nlopt`, which 1.18's `examples` extra lists and `example_cantilever_topology_optimization` needs. `pip check` was clean. Versions: warp-lang 1.18.0+rocm10.2.amd0; rocm, rocm-sdk-core, rocm-sdk-libraries and rocm-sdk-device-gfx1100 10.2.0; numpy 1.26.4; usd-core 26.11; matplotlib 3.11.2; Pillow 13.0.0; psutil 7.2.2; blosc 1.11.4; pyglet 2.1.19; ml_dtypes 0.5.4; nlopt 2.7.1. No rocm-sdk-devel, torch or JAX.
+- Installed `warp/bin` against the wheel members (`unzip -p <wheel> warp/bin/<f> | sha256sum`), equal on both sides: `warp.so` `8125efc8f60383f951b2336615ae75679b1b63b3b4341b4ff970f5800c572f59` (18,054,056 bytes), `warp-clang.so` `e3a5bab5868a6b8186eb1114c6bc81d02fab76079312ebf69532c57963168089` (69,145,856), `warp.so.rocm` `4d83404a...74d8` (8 bytes).
+- With `python -I` from a cwd outside any checkout: `importlib.metadata.version("warp-lang")`, `warp.__version__` and `warp.config.version` all print `1.18.0+rocm10.2.amd0`, and `warp.__file__` is in the venv's site-packages. Banner: "Warp 1.18.0+rocm10.2.amd0 initialized: ROCm 10.2, HIP runtime 7.17", `"cuda:0" : "AMD Radeon Pro W7800 48GB" (45 GiB, gfx1100, mempool enabled)`. A 2^20-element array round trip and an `axpy` kernel on cuda:0 gave exact values.
+
+### Environment
+- The dispatcher pin `HIP_VISIBLE_DEVICES=2` was kept: PCI `23:00.0`, **amd-smi GPU 0**. The e52e8c16 validation used the other two cards, `43:00.0` and `46:00.0`. `amd-smi process -g 0` showed no process before the full suite, after it, and after the debug run.
+- Every run used `ulimit -c 0`, a fresh `WARP_CACHE_PATH` under `/tmp` (deleted afterwards), no `PYTHONPATH`, `python -I` and a `timeout -k 60` backstop that never fired. The full suite had the card to itself; the two debug runs ran side by side (7 workers and 1 process). The suites went through `utils/timeit.sh warp-1.18 test`.
+- `test_streams.py` took 5.4 s just before the full suite (31 OK, skipped=3), so the host was not in its slow state. Another job was using a different card when this one started. Load average was about 8 when the full suite started and 2 when it ended.
+
+### Runs
+| run | result |
+|---|---|
+| `python -I -m warp.tests -s autodetect --maxjobs 8 --junit-report-xml full.xml` | **Ran 9461 tests in 861.5 s, OK (skipped=143)**; junit: 9318 pass, 143 skip, 0 fail, 0 error; 13 `Warp CUDA error` lines |
+| `python -I -m warp.tests -s autodetect --warp-debug -p "test_tile*.py" --maxjobs 7`, one `-k warp.tests.tile.<file>.` for each of the 32 files other than `test_tile_struct.py` | **Ran 992 tests in 372.1 s, OK (skipped=17)**, 0 error lines |
+| `test_tile_struct.py`, debug mode, without `test_tile_struct_constructor_assign_stack_cpu` | **Ran 28 in 34.6 s, OK**, 0 error lines |
+
+- `--maxjobs 8` is the value of the e52e8c16 validation's two suites that ran alone. The debug run is split as in that validation, because the left-out case stops on an upstream CPU-only debug assertion ("For validators", deferral `warp-cpu-blocks-debug-broadcast-assert`). That case has no debug-mode run here; it passes in the full suite.
+- **Full suite against "Validation 2026-12-23 (linux-gfx1100, validator), e52e8c16"**, its clean one-GPU suite (HIP 1, `full1d.xml`, 9461, skipped=145): the same 9461 ids, 8 with a different status.
+  - 5 `TestGradDebug` plotting tests skipped there for "Requires Matplotlib" and pass here.
+  - 3 copies, `test_copy_large_stride_{cpu_cpu,cpu_cuda0,cuda0_cpu}`, passed there and skipped here for "Insufficient free memory". The test wants 12 GB from `psutil.virtual_memory().free`, which does not count page cache; the host had about 230 GiB available but only 6 to 13 GiB strictly free when sampled. Run alone afterwards (`python -I -m unittest -v -k '*large_stride*' warp.tests.test_copy`), all 4 large-stride cases ran and passed. So 145 - 5 + 3 = 143.
+- **Debug tiles against that validation's `tile_dbg.xml`:** identical, 992 ids, 975 pass, 17 skip (12 MathDx, 4 over 64 KiB of shared memory, 1 NVRTC). The 28 also match.
+- Error lines of the full suite: 7 x 906, 3 x 719, 2 x `1: invalid argument`, 1 x `2: out of memory`, the expected one-GPU set. No traceback, segfault or error 700 in the full or the 32-file debug log.
+- Time: the largest summed testcase times were TestFemExamples 477.2 s, TestFemShape 271.5 s, TestTileMatmul 219.8 s and TestFemFp64 204.7 s.
+
+### Known intermittents
+None failed in the suite: 1885 `*PoolOff*` copies (all 2373 `test_async` cases pass), the 8 `*bit_range*` cases, `test_devices_can_access_self_{cpu,cuda_0}`, 6 zero-step cases, `test_texture_sample_rejects_32bit_int_*`, `test_cuda_shared_tile_oob_reports_tile_index_*` and `test_no_reuse_across_streams_cuda_0`. `test_devices_can_access_self_cuda_1` and the `Stream1` two-device copies do not exist on one GPU, so their one-GPU forms were run alone, 3 times each, one process at a time:
+
+| selection (`python -I -m unittest`) | each of 3 runs |
+|---|---|
+| `-k '*_d2d_*PoolOff*' warp.tests.cuda.test_async` (#16355) | Ran 1392, OK, 28 to 31 s |
+| `warp.tests.test_devices.TestDevices.test_devices_can_access_self_cuda_0` | Ran 1, OK |
+| `-k '*bit_range*cuda_0' warp.tests.test_utils` (radix sort, seen on this host) | Ran 4, OK, 5 s |
+
+All 9 runs had 0 error lines. One clean suite does not settle the radix-sort intermittent, which is rare ("Radix-sort intermittent, 1.17.0 vs 1.18 (linux-gfx1100)").
+
+### Cleanup
+Every process exited on its own; nothing was killed. No `wpcache` directory of this job is left under `/tmp`. Logs, junit XMLs, `run.sh`, `all.sh`, `alone.sh` and the comparison scripts are in `<job>/rwrun/` (container-local). The venv was kept with the job.
+
+No question for jeff from this job.
