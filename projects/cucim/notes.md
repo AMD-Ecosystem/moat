@@ -1026,3 +1026,98 @@ As in the check at f8daea5, once per commit, then:
     # stubload.cpp: #include "cufile_stub.h", then int main() { CuFileStub s; s.load(); }
     nvcc -std=c++20 -DCUCIM_ENABLE_HIP=0 -DCUCIM_SUPPORT_GDS=1 -DCUCIM_STATIC_GDS=0 -Igds/include -Icpp/include stubload.cpp <cufile_stub.cpp.o> <platform.cpp.o> -ldl -o stubload
     LD_LIBRARY_PATH=/usr/local/cuda-12.8/lib64 LD_DEBUG=symbols ./stubload 2>&1 | grep -E 'symbol=cuFile.*libcufile'
+
+## Install as a dependency
+
+For a project that imports `cucim` (MONAI). Linux x86_64, Python 3.12 or later, ROCm 10.2 pip packages, no system ROCm. No wheel is published yet, so build it from the fork (`CONTRIBUTING.md`, "Building for AMD GPUs (ROCm)"), or use the one a porter or validator job on the same host built. First uninstall every other `cucim*`, `amd-hipcim` and `cupy*` package. Then, with the device package for the host's GPU:
+
+    pip install "https://github.com/ROCm/cupy/releases/download/v14.2.0-amd0/cupy_rocm_10_2-14.2.0%2Brocm10.2.amd0-cp312-cp312-manylinux_2_28_x86_64.whl" "rocm[device-gfx942]==10.2.*" --extra-index-url https://stable.repo.amd.com/rocm/whl-next/
+    pip install <dir>/cucim_rocm_10_2-*.whl --extra-index-url https://stable.repo.amd.com/rocm/whl-next/
+
+No `LD_PRELOAD`, `ROCM_PATH` or `LIBVA_*` variable is needed.
+
+## Porter round 5 (2026-12-23, linux-gfx942, fork 82c57a2)
+
+Packaging, and the one-line fix both reviews asked for. Four commits on 70e6681, no history rewritten. cuslide2 was not started and the two upstream loader issues were not touched. The state is `delta-ported`; the work lock is released.
+
+| commit | change |
+|---|---|
+| 9f34f08 | `helper.h` includes `cucim/macros/defines.h` again |
+| 70fba3a | `CUCIM_HIP_ARCHITECTURES` chooses the GPU targets in `./run build_local` |
+| 8213ade | the `cucim-rocm-10-2` wheel, and running on the runtime-only ROCm pip packages |
+| 82c57a2 | README (install, GPUs, formats) and CONTRIBUTING (build), where upstream documents each |
+
+### How the package works
+
+- **Name and requirements.** The C++ build writes the ROCm version it used to `clara/rocm_version.txt` (generated, ignored by git). If the file is there, `setup.py` sets the name `cucim-rocm-<major>-<minor>` and replaces the CuPy and nvImageCodec requirements with `cupy-rocm-10-2>=14.2.0` and `rocm[libraries]>=10.2,<10.3`. rapids-build-backend can only append `-cu<major>`, so the name cannot come from it; `RAPIDS_DISABLE_CUDA=true` is its own switch for a build without nvcc. No ROCm version is in the source, apart from the commands in the docs.
+- **Version label.** The development line builds plain `27.2.0`. For a release line, append the label to `VERSION` before the build, which is how upstream's `ci/build_wheel.sh` stamps its versions. Tested: `27.02.00+rocm10.2.amd0` gives `cucim_rocm_10_2-27.2.0+rocm10.2.amd0-cp312-abi3-linux_x86_64.whl`, which imports and reads a TIFF.
+- **Libraries.** In a HIP build `./run` copies the installed libraries, whose RUNPATH is only `$ORIGIN:$ORIGIN/../../_rocm_sdk_core/lib`. Before, they kept absolute build paths and an empty entry. `import cucim` also loads amdhip64, rocJPEG and hipFile through `rocm_sdk`, with local symbol visibility.
+- **VA-API driver.** The ROCm 10.2 runtime wheel has only `librocm_sysdeps_gallium_drv_video.so`, and libva looks for `radeonsi_drv_video.so`, so `rocJpegCreate` fails with `ROCJPEG_STATUS_NOT_INITIALIZED`. Confirmed with a small program outside cuCIM; it works with `LIBVA_DRIVER_NAME=librocm_sysdeps_gallium`. `import cucim` sets that variable if it is unset and the driver has only that name. ROCm fixed this after 10.2: ROCm/TheRock#10115 (merged 2026-11-19) maps to the same name, and #10148 makes the bundled libva ignore the variable. So there is nothing to report, and the code can go when 10.2 is no longer supported.
+
+### Results (MI300X, ROCm 10.2.0 wheels, CuPy 14.2.0 ROCm wheel, Python 3.12.3)
+
+| check | result |
+|---|---|
+| `./run build_local all release`, HIP, all 25 ROCm 10.2 Linux targets | rc 0; 25 distinct targets in the plugin |
+| `cucim_tests` | rc 1: 19 of 20 cases, 1174 of 1175 assertions; private `philips_tiff_000.tif` |
+| `cuslide_tests` | rc 1: 2 of 3 cases, 1252 of 1253 assertions; same file |
+| reader tests, source tree, serial | 182 passed, 19 skipped, rc 0 |
+| skimage, core, tests/unit/core, source tree, `GPU_PINNED_MIN_XFER_SIZE=100000` | 17505 passed, 0 failed, 245 skipped |
+| new venv, the README's install commands as written, wheel built at 82c57a2 | installs; smoke test passes (skimage and core against scikit-image and SciPy, JPEG YCbCr and RGB on the GPU, deflate on the CPU, hipFile read to the GPU). Every ROCm library comes from the venv |
+| reader tests against the installed wheel, runtime-only venv, serial | 182 passed, 19 skipped, rc 0 |
+| skimage exposure, color, registration, util, segmentation and tests/unit/core, installed wheel | 874 passed, 1 failed, 1 skipped. The failure needs PNG files that upstream's wheel does not contain either |
+| with PyTorch 2.16.0+rocm10.2 in one process, both import orders, `num_workers=2` | pass |
+| CUDA names, with a stand-in `nvcc` that reports 12.8 or 13.4 | `cucim-cu12` and `cucim-cu13`; file list same as 529796fc, METADATA same except for the README text |
+| `helper.h` alone with `CUCIM_PLATFORM_LINUX` | upstream and 82c57a2 compile, 70e6681 does not |
+| `jargon.py --port cucim`, codespell on the changed docs | clean |
+
+No system ROCm on this host, and no `LD_PRELOAD` in any run. The skimage suite and the installed-wheel suites ran before the commits were made, on the same Python code; the C++ tests, the source-tree readers and the README install were repeated at 82c57a2. The skimage suite was not run with default settings.
+
+### Commands
+
+    export ROCM_PATH="$(rocm-sdk path --root)" CMAKE_PREFIX_PATH="$(rocm-sdk path --root)" MAX_JOBS=40
+    export CUCIM_ENABLE_HIP=ON CUCIM_HIP_ARCHITECTURES="$(rocm-sdk targets)"
+    CONDA_PREFIX=<openslide prefix> ./run build_local all release
+    RAPIDS_DISABLE_CUDA=true python -m pip wheel python/cucim/ -w dist --no-deps --disable-pip-version-check
+    # C++ tests: start them in the plugin's build folder
+    cd cpp/plugins/cucim.kit.cuslide/build-release/lib && LD_LIBRARY_PATH=<openslide prefix>/lib CUCIM_TESTDATA_FOLDER=<src>/test_data <src>/build-release/bin/cucim_tests
+    cd python/cucim
+    PYTHONPATH=src python -m pytest -q tests --ignore=tests/unit/core      # serial
+    GPU_PINNED_MIN_XFER_SIZE=100000 PYTHONPATH=src python -m pytest -q -n <w> --dist=worksteal <shard paths>
+    # installed wheel: copy tests/ and pyproject.toml out of the tree, run pytest there with the venv's python
+
+Traps for the next job:
+
+- **`cucim_tests` must start in `cpp/plugins/cucim.kit.cuslide/build-release/lib`**, not in `python/cucim/src/cucim/clara` as before. The libraries in `clara/` no longer name this machine's ROCm folder, so a C++ program started there fails with `librocjpeg.so.1: cannot open shared object file` (3 failed cases).
+- `llvm-objdump --offloading` writes the extracted device code next to its input. Run on `clara/`, those files end up in the next wheel. Use a copy.
+- setuptools reuses `python/cucim/build/`. `./run build_local clean` now removes it.
+- Unset the worker's `PYTHONPATH` (Python 3.11 packages) before using pip on a 3.12 venv; it hides missing packages.
+
+The environment is a hard-link copy of the review job's, with `bin/` written fresh; a search found nothing in it that points at that job.
+
+### What the review must check
+
+- **CUDA check with a real nvcc on the mi355 host at 82c57a2: owed.** It must show that the CUDA build still compiles, that the wheels are still called `cucim-cu12` and `cucim-cu13` with upstream's requirements, that they contain no `rocm_version.txt`, and that `helper.h` with a macro from `defines.h` compiles. What changed on that path: `helper.h`, `setup.py` (returns early), `cucim/__init__.py` (returns early), `run`.
+- `LIBVA_DRIVER_NAME` is set for the whole process. Another library in it that uses the system's libva would look for the same name and lose hardware video decoding; child processes inherit it. Setting it only around `rocJpegCreate` would change the environment while other threads may read it. A user who has already set the variable, for example to `radeonsi`, keeps that value, and GPU decoding then fails on the 10.2 runtime wheels.
+- The wheel built here is tagged `linux_x86_64` and needs glibc 2.38. A release wheel must be built in a manylinux_2_28 container and go through auditwheel with the ROCm libraries excluded. This host has no container runtime, so that is **not tested**.
+- `file(STRINGS ${hip_DIR}/../../../.info/version ...)` stops the configure step if the ROCm installation has no such file. The pip SDK has it.
+- `examples/cpp/CMakeLists.txt.examples.release.in` still names the CUDA language. The generated file is not installed or packaged, so it was left.
+- Python 3.13 and 3.14 were not tried; the README names their CuPy wheels, which exist.
+- Still open from earlier: `test_rocjpeg_decoding.py` does not assert that the hardware decoder ran; the gfx1100 run of the JPEG tests (serial), the int64 tests and `test_ndimage_cache.py`. A gfx1100 run should use the wheel in a runtime-only venv, which also tests the driver name there.
+- Next phase after the review: cuslide2 (the only items left in `owed`).
+- Squash list, in addition to the earlier ones: 9f34f08 folds into 16db17a.
+
+### Questions for Jeff
+
+1. **A TIFF with one bad tile size hangs `read_region(device="cuda")` (upstream code, `cuda-read-hangs-on-bad-tile-size`). Fix it in the next porter round?** The CPU path raises an error; the GPU path never returns. Recommendation: yes, in its own commit without the `[ROCm]` prefix, because a damaged file should not hang a user's process.
+2. **A patch across the image border keeps one unfilled row per empty tile on the GPU (upstream code, `cuda-border-patch-unfilled-row`, a missing `+ 1` in `ifd.cpp`). Fix it in the next porter round?** The row holds old GPU memory instead of the background value. Recommendation: yes, in its own commit with a test against the CPU path; the wrong pixels are silent.
+
+Both were asked in "Porter round 4" and are unchanged. This round adds none.
+
+## Lesson for cuda-to-rocm: rocJPEG and rocDecode do not start on the ROCm 10.2 runtime wheels
+
+For `libraries.md` (rocJPEG, rocDecode). With only `rocm[libraries]` installed and not `rocm[devel]`, `rocJpegCreate` returns `ROCJPEG_STATUS_NOT_INITIALIZED`. The wheel cannot carry the symlink `radeonsi_drv_video.so` that libva looks for; it has `librocm_sysdeps_gallium_drv_video.so`. Set `LIBVA_DRIVER_NAME=librocm_sysdeps_gallium` before the first decoder is created. Later ROCm versions do not need it (ROCm/TheRock#10115). A port tested only with the devel package installed never shows this, so test the finished package in an environment without it.
+
+## Lesson for cuda-to-rocm: The HIP compiler driver leaves absolute paths in an installed library
+
+For `build-cmake-link.md` (RPATH). A shared library with one HIP source is linked by the HIP compiler driver, which adds an RPATH to its own ROCm folders. CMake does not know about these entries, so `cmake --install` keeps them and a wheel ships the build machine's paths. If the HIP sources do not need `-fgpu-rdc`, set `LINKER_LANGUAGE CXX` on the target; the C++ compiler links it with only CMake's RPATH. Check with `readelf -d` on the installed file.

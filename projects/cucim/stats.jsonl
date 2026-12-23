@@ -30,3 +30,6 @@
 {"kind":"session","ts":"2026-12-23T02:24:57Z","epoch":1797992697.837453,"event":"start","platform":"linux-gfx942"}
 {"kind":"phase","ts":"2026-12-23T02:34:26Z","phase":"compile","seconds":502.346,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/mi300b-20261222-182332-review4-cucim-prompt/moat/projects/cucim/src && timeout 5400 ./run build_local all release"}
 {"kind":"session","ts":"2026-12-23T02:35:50Z","epoch":1797993350.645612,"event":"end","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-23T02:50:13Z","epoch":1797994213.172076,"event":"start","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-12-23T03:01:01Z","phase":"compile","seconds":474.171,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/mi300b-20261222-184727-port5-cucim-prompt/moat/projects/cucim/src && timeout 5400 ./run build_local all release"}
+{"kind":"session","ts":"2026-12-23T03:10:14Z","epoch":1797995414.452256,"event":"end","platform":"linux-gfx942"}

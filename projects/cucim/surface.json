@@ -235,7 +235,8 @@
     "cuda:nvjpeg",
     "cuda:cufile",
     "test:python-skimage-core",
-    "test:python-clara"
+    "test:python-clara",
+    "package:wheel"
   ],
   "scoped_out": [
     {
@@ -271,10 +272,6 @@
     {
       "id": "cuda:nvimagecodec",
       "reason": "cuslide2 is the last phase by Jeff Daily's ruling of 2026-12-22 (notes.md, Rulings); not ported yet. HIP builds skip the plugin."
-    },
-    {
-      "id": "package:wheel",
-      "reason": "Packaging phase, before cuslide2 (notes.md, Porter round 2): the cucim-rocm-10-2 wheel, runtime-only install, RPATH of a source install, README ROCm section."
     }
   ],
   "removed_from_floor": []
