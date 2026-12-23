@@ -2191,3 +2191,48 @@ Already recorded at this head in "CUDA compile check at 25592f72 (2026-12-23)".
 The races fixed by ddec40a3 and 25592f72 were not observed on Linux at 290fe125, so this run shows no regression; it is not evidence that the fixes work.
 
 Scratch (container-local): `~/fleet/jobs/rx7900-20261222-173057-cb-val-1100/{w,artifacts}`.
+
+## windows-gfx1151 revalidation at 25592f72 (2026-12-23)
+Platform windows-gfx1151 (Radeon 8060S, gfx1151, ROCm 10.2.0 pip SDK, device -O3), head 25592f72a8a6d4a6d2564696edfdc142a6696c33, review-passed at that head. Verdict: **completed** (every expected result met; details below). No fork edits, no pushes to the fork, nothing posted.
+
+### Source the binaries came from (integrity)
+Worktree `D:/Develop/winbuild/cb/diagsrc` (a `git worktree` of the fork clone) was reset to a clean detached 25592f72 (its earlier uncommitted one-line copy of the d2a07203 fix reverted, the tree-identical committed line used instead; `git diff ddec40a3 25592f72` is exactly that one line). Two builds into the existing gfx1151-only tree `D:/Develop/winbuild/cb/g3`, each `utils/timeit.sh catboost-1.2 compile -- cmd //c <bat>` (`start /belownormal /wait`, ninja -j12):
+1. Clean 25592f72, no local modification: `catboost/app/catboost.exe` and `_catboost` (13 steps, rc 0). `build.ninja` carries `/clang:-Xarch_device /clang:-O3` on 128 lines. These are the CLI (sha256 94fd8127...) and the Python module (`_catboost.pyd` sha256 ad83a71b..., copied into venv `p/v/mv/v312r25`, a copy of the cp312 release venv) used for every e2e, smoke, probe and pytest result.
+2. 25592f72 plus the scratch `CB_DIAG_GPU_RAM_PART` hook (7 lines in `cuda_manager.cpp` and `devices_provider.cpp`, patch `agent_space/diag_hook_25592f72.patch`, never committed) for the seven unit-test binaries only (40 steps, rc 0), because the unit tests have no reservation switch and reserve 95% of the APU's reported memory (ruling 2026-12-17: no exception to the 20 GB working-set rule). The hook is inert unless the variable is set. The diag worktree still carries the hook as uncommitted changes; the fork clone `projects/catboost-1.2/src` is at 25592f72 with only untracked build output.
+Harness: `D:/Develop/winbuild/cb/p/v/r25/` (copies of the o3 scripts), logs in `r25/logs`; `runw.sh` (power check, `HARD=3600 NOPROG=480`, `HIP_VISIBLE_DEVICES=0`, `CB_DIAG_GPU_RAM_PART=0.1`, TMP on D:), 20 GB working-set guard (one stale historical KILL line from 2026-12-17 in guard.log; none this run, peak 4.92 GB), `ulimit -c 0`, one GPU process at a time, no build beside a GPU test, AC and no-standby (`STANDBYIDLE` AC index 0x0) checked before each process and every 2 minutes, no check failed.
+
+### Unit suites (same deselections as the 482c25b5 section)
+| Suite | Result | Wall |
+|---|---|---|
+| train_lib-ut | ok: 1 | 10 s |
+| gpu_data-ut | ok: 20 | 42 s |
+| cuda_util-ut | ok: 48 | 332 s |
+| ctrs-ut (benchmark deselected) | ok: 3 | 42 s |
+| targets-ut (`TAucTest::TestAuc` deselected) | ok: 10 | 10 s |
+| cuda_lib-ut (perf/DDOS/benchmark deselected) | ok: 51 | 187 s |
+| methods `TAddingLangevinNoiseTest` | FAIL at `test_langevin.cpp:92` (the Linux and NVIDIA failure mode) | 11 s |
+| methods `TExactLeavesEstimationTest` | ok: 15 | 10 s |
+| multistat `WithoutOneHot1/2/17`, `WithOneHot3`, `FatSplitPropsTest`, `WithOneHot13` | all good; exit rc 0/127/0/0/0/127 (the known Windows exit-time crash after `[DONE] ok: 1`) | 21/21/52/21/304/52 s |
+| pointwise FeatureParallel without/with one-hot | good / good | 187 / 167 s |
+| pointwise DocParallel without/with one-hot | good / good | 41 / 42 s |
+| pairwise `TestPairwiseHistWithOneHot` / `PlusDiagDer2WithOneHot` / `PlusDiagDer2WithoutOneHot` / `WithoutOneHot` | good x4 | 285 / 337 / 414 / 414 s |
+Every run verdict=none (no timeout, no stall). The only non-ok is Langevin, the documented failure on every platform.
+
+### Python GPU suite (cp312 venv with the 25592f72 -O3 `_catboost.pyd`, same 22 chunks of 1076 ids plus the `test_predict_on_gpu` chunk, 10 minute hard and 2 minute no-progress limits)
+Totals from the junit files: **375 passed, 7 failed, 688 skipped, 19 xfailed, 0 stalled, 0 errors**, every chunk verdict=none (482c25b5 had 347 passed, 31 failed). `test_predict_on_gpu` (13 ids, one process): 4 passed, 9 xfailed, 531 s. The 7 failures are exactly the documented ones: the six `numba` tests (`ModuleNotFoundError`: `test_custom_gpu_objective_metric[GPU]`, `test_custom_gpu_eval_metric[GPU]`, 4 x `test_eval_metric_correct_selection[GPU-*]`) and `test_shap_feature_multiclass_probability[GPU]` (upstream behavior, see "Classification 2026-12-04"). Extra one-process runs with the Part 3 harness:
+- the 26 same-seed ids (`fix/same_seed_ids`: ordered/plain dense-sparse, select_features by single tag, cv_fold_count_alias, raw_predict_equals, pairs_generation_generated, querywise str): **26 passed**, 64 s;
+- the Ordered dense/sparse command of commit 25592f72's Test Plan (14 ids): **12 passed, 2 xfailed**;
+- select_features GPU ids (14): **14 passed**, 58 s; `test_cv_fold_count_alias[GPU]` passes in both the chunk run and the 26-id run.
+
+### e2e and probes (`r25/chainx.sh`, each a separate process, 25592f72 binaries)
+- CLI e2e (`catboost.exe` via `p/fit.sh`, 0.1 reservation, 200 iterations, depth 6, seed 42, the release script's synthetic set), twice: bestTest **0.1530259094** both, `test_error.tsv` sha256 bc4c45b8... identical between runs and **identical to the Linux gfx942 file** (the recorded value for this data set; 482c25b5 gave 0.1536151581).
+- `smoke_p01.py`: **gpu1 Logloss 0.16817938232421875 == gpu2**, predictions identical (True); CPU 0.1651536974603303. (At 482c25b5 gpu1 0.1676505127 != gpu2 0.1621062469.)
+- `test_det.py[GPU]`: passed (fit0 == fit1, CPU too).
+- `cb_border_probe.py`: GPU1 == GPU2 (borders, splits, leaves True), learn 0.08381130726473116, eval 0.08554833258514957 (= Linux gfx1100 to every digit); CPU 0.08380628604220984 unchanged. `cb_rand_probe.py`: default `39:0.007499675266444683` 0.08381130726473116, rs0 0.08376421224224267, bootNo `32:0.5` 0.0838055114487478, rs0_bootNo `47:0.7370344996452332` 0.0837581588794411, all equal to the Linux values. `first_probe.py`, two orders (`default default rs0_bootNo default`, `bootNo bootNo default rs0 rs0`): every fit equal to Linux, including the first of the process.
+- `cb_selfeat_probe.py`: A == B == A2 (selected, eliminated, predictions maxdiff 0.0), plain GPU vs CPU importance ties differ as already recorded (not a failure).
+
+### Result against the expected list
+Unit suites ok except Langevin: met. Python: only the 7 documented failures: met. Ordered same-seed 12 passed + 2 xfail: met. `test_cv_fold_count_alias[GPU]` and select_features ids pass: met. One-tree probe 0.08381130726473116 / `39:0.007499675266444683` on every fit including the first: met. smoke gpu1 == gpu2: met. test_det fit0 == fit1: met. No deviation, so no comparison against NVIDIA evidence was needed. CUDA gate: not rerun, recorded clean at 25592f72 ("CUDA compile check at 25592f72"). `jargon.py --port catboost-1.2`: clean. Not done (per task): the 22-target s22 release build and wheels.
+
+### Cleanup candidates (nothing deleted)
+`D:/Develop/winbuild/cb/p/v/mv/v312o3` and `v312u64` venv copies and `p/v/o3` logs are superseded once this evidence is accepted; the diag worktree `D:/Develop/winbuild/cb/diagsrc` holds the hook as uncommitted changes.
