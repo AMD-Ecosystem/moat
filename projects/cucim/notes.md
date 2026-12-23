@@ -872,3 +872,59 @@ The environment is a `cp -al` copy of the review job's, with paths rewritten in 
 
 1. **A TIFF with one bad tile size hangs `read_region(device="cuda")` (upstream code). Fix it in the next porter round?** The CPU path raises an error; the GPU path never returns. Recommendation: yes, in its own commit without the `[ROCm]` prefix, since the loader is shared code and a damaged file should not hang a user's process. Check the CUDA build with nvcc.
 2. **A patch across the image border keeps one unfilled row per empty tile on the GPU (upstream code, `ifd.cpp:1270`, missing `+ 1`). Fix it in the next porter round?** The row holds old GPU memory instead of the background value. Recommendation: yes, in its own commit with a test that compares with the CPU path. It is one line, and the wrong pixels are silent.
+
+## Review 3 2026-12-23 (linux-gfx942, fork 70e6681)
+
+Verdict: `review-passed`. Range f8daea5..70e6681, two commits, four files. No finding blocks. A child agent checked the findings and read the diff on its own; it found no other defect. Nothing was pushed to the fork.
+
+### The two findings of "Review 2"
+
+1. **cuFile names: fixed by 0b9302b.** With `cufile.h`'s macro emulated, the CUDA branch looks up the same 14 names (13 distinct, `cuFileDriverOpen` twice) as 529796fc; f8daea5 gives `cuFileDriverClose_v2`. The HIP branch expands to the same expressions as at f8daea5.
+2. **`helper.h`: fixed by 70e6681.** As the reviewer, upstream's header was read for its declarations only (the search pattern also printed its three one-line `return` statements). **No overload or default is missing or different**: `LibraryHandle`, `load_library(const char*, int = -1)`, `load_library(const std::vector<const char*>&, int = -1)`, `get_library_symbol<T>`, `get_last_load_library_error()`, `unload_library`. Only parameter names differ.
+
+Still a fresh implementation: the round's changes to the header are the `std::vector` parameter, the -1 mode and the null check, all described in "Review 2" and written on top of 16db17a's own text; the file has no NVIDIA notice. It was not compared with the replaced file for similarity, as the ruling asks. The porter's statement that they did not open that file fits their job log, which contains no text of it.
+
+### Not blocking
+
+- `cpp/include/cucim/dynlib/helper.h:7-10`: upstream's header also includes `cucim/macros/defines.h`; ours has not since 16db17a. An outside file that includes only `helper.h` and uses, for example, `CUCIM_LOG_ERROR` or `CUCIM_PLATFORM_LINUX` compiles against upstream and not against ours (confirmed with g++). Nothing in the tree relies on it. Add `#include "cucim/macros/defines.h"` in the next porter round.
+- `get_last_load_library_error()` returns an empty string when there was no error; upstream builds a `std::string` from null. Known since the first CUDA check, and better than upstream; keep it.
+
+### Results (MI300X, ROCm 10.2.0 wheels, CuPy 14.2.0 ROCm wheel, Python 3.12.3)
+
+| check | result |
+|---|---|
+| `./run build_local all release`, `CUCIM_ENABLE_HIP=ON`, fresh clone, gfx942 only | rc 0; no warning in the changed files |
+| the consumer of "Porter round 4", g++ and ROCm clang++, C++17 and C++20, `-Wall -Wextra -Werror` | upstream's header and ours: builds, "bad 0" in all 8. f8daea5: does not build |
+| a second consumer: exact type of each function, default modes, error text, empty list, null handle | same: upstream and ours pass in all 8, f8daea5 does not build |
+| `cucim_tests` | rc 1: 19 of 20 cases, 1174 of 1175 assertions; private `philips_tiff_000.tif` |
+| `cuslide_tests` | rc 1: 2 of 3 cases, 1252 of 1253 assertions; same file |
+| reader tests, serial, GPU otherwise idle | 182 passed, 19 skipped, rc 0 |
+| skimage, core, tests/unit/core, `GPU_PINNED_MIN_XFER_SIZE=100000` | 17505 passed, 0 failed, 245 skipped |
+| `jargon.py --port cucim`, titles, trailers, ASCII | clean |
+
+The three `test_dynlib.cpp` cases pass in `cucim_tests`. Not repeated: the build for all 25 targets, and the skimage run with default settings.
+
+### Squash list (commit messages only), added to the lists of rounds 3 and 4
+
+- 0b9302b: the first Test Plan command needs `-D__HIP_PLATFORM_AMD__`. Without it g++ prints the names but ends with an error (rc 1).
+
+### Owed
+
+- **CUDA compile check with nvcc at 70e6681**, running on the mi355 host in parallel; its result was not seen here. What it must show is in "Porter round 4".
+- gfx1100: the new JPEG tests (serial), the int64 tests and `test_ndimage_cache.py`.
+- From "Review 2": `test_rocjpeg_decoding.py` does not assert that the hardware decoder ran.
+
+### Commands
+
+    CONDA_PREFIX=<openslide prefix> CUCIM_ENABLE_HIP=ON ./run build_local all release
+    build-release/bin/cucim_tests; <cuslide build>/cuslide_tests      # CUCIM_TESTDATA_FOLDER=<src>/test_data
+    cd python/cucim
+    GPU_PINNED_MIN_XFER_SIZE=100000 PYTHONPATH=src python -m pytest -q -n <w> --dist=worksteal <shard paths>
+    PYTHONPATH=src python -m pytest -q tests --ignore=tests/unit/core      # serial
+    g++ -std=c++20 -Wall -Wextra -Werror -I<529796fc or HEAD>/cpp/include consumer.cpp -ldl -o consumer && ./consumer
+
+The environment is a `cp -al` copy of the porter job's, with paths rewritten in the copy; a search found nothing left that points at that job.
+
+### Questions for Jeff
+
+The two of "Porter round 4" stand, with the same recommendations: fix `cuda-read-hangs-on-bad-tile-size` (yes) and fix `cuda-border-patch-unfilled-row` (yes), each in its own commit in the next porter round. This review adds none.
