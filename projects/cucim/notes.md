@@ -2637,3 +2637,94 @@ Two traps:
 ### Questions for Jeff
 
 None is new. The nine of "Porter round 9" and the one of "Review 8" stand.
+
+## MONAI with the cucim-rocm-10-2 wheel on gfx1100 (2026-12-23)
+
+Result: **the plan's MONAI check passes.** All 215 MONAI cases that the 2026-12-23 gfx1100 validation of MONAI skipped for want of cuCIM now run and pass, with no `LD_PRELOAD`. `TestCuCIM.test_read_malformats_2` and `_3`, which `amd-hipcim` 26.6.0 fails, pass. No test failed. This is an evidence run: no project state was changed and nothing was pushed to either fork.
+
+**`GPU_PINNED_MIN_XFER_SIZE=100000` was exported for every GPU process**, because this host's amdgpu driver has the KFD SVM copy race (plan `rocm-mi300x-host-copy-partial-write.md`). So nothing here describes default settings on such a driver.
+
+### Setup
+
+- Radeon Pro W7800 48GB (gfx1100, wave32), one GPU pinned with `HIP_VISIBLE_DEVICES=3`, Ubuntu 24.04, `ulimit -c 0`, a timeout on every GPU run.
+- cuCIM: `cucim_rocm_10_2-27.2.0-cp312-abi3-linux_x86_64.whl` of `moat-port` 34975c3, sha256 `348603178a721c75d8a244ec50fe8701651f7046463559d1f1a42fdb5947efb7`. It is a copy of the wheel that this platform's validation built from a clean clone; it was not rebuilt.
+- The wheel does not depend on that job: every RUNPATH is relative, and no symlink or text file in the venv names it. Its libraries do contain that job's build paths as strings (source and assembler file names; see question 1).
+- MONAI: fresh clone at 2a75b282, `_C` built for gfx1100 (exit 0, 118 s, 23 compile lines with `MONAI_ROCM_ARCH_LIST=gfx1100`, `rocm_arch_list()` = `gfx1100`). Tests ran from `git archive` exports with that `_C`, one export per concurrent process.
+- New Python 3.12 venv: ROCm 10.2.0 pip packages, torch 2.15.0+rocm10.2.0, torchvision 0.29.2, `cupy-rocm-10-2` 14.2.0 release wheel by URL, NumPy 2.5.5, SciPy 1.18.1, scikit-image 0.26.0, tifffile 2026.12.12, openslide-python 1.4.7, pytest 9.2.0. `amd-cupy` and `amd-hipcim` were filtered out of MONAI's requirements and never installed.
+- `LD_PRELOAD`, `LD_LIBRARY_PATH`, `ROCM_PATH`, `ROCM_HOME` and `LIBVA_*` unset. PyTorch is imported before cuCIM, the order in which `amd-hipcim` crashes in its worker threads; the multi-threaded reads pass.
+- Weights: the 22 weight modules and `test_handler_mlflow` of MONAI's exclusion list are not among the modules run. The torch and Hugging Face caches are empty afterwards.
+
+### Results
+
+| run (pytest) | passed | skipped | failed |
+|---|---|---|---|
+| whole-slide images: `tests/utils/enums/test_wsireader.py`, the three `test_*patch_wsi_dataset.py`, `test_wsi_sliding_window_splitter.py` | 263 | 5 | 0 |
+| the four `test_*cucim*_transform.py` files | 112 | 0 | 0 |
+| the eight modules of the former CuPy sort errors | 467 | 0 | 0 |
+| 56 more: every other module that names cuCIM or CuPy or uses a MONAI function that calls cuCIM, and the rest of `tests/metrics` | 1079 | 15 | 0 |
+
+- The task names the reader file `tests/data/test_wsi_reader.py`; at 2a75b282 it is `tests/utils/enums/test_wsireader.py`.
+- **A second time in upstream's own runner, one process** (`tests/runner.py`, the first three rows plus `test_nvtx_decorator`): Ran 857 in 204 s, OK, skipped=5.
+- The passed counts contain 6 helper functions (`testing_data_config`) that pytest collects as tests. pytest also reports 2 errors for helpers that `test_rotate.py` imports (`test_resampler_lazy`, `test_local_inversion`: no such fixture). MONAI's notes describe them; the runner collects none of these.
+- The 20 skips, none for cuCIM: 7 nvImageCodec, 6 TensorRT, 5 `TiffFileWSIReader cannot extract MPP from SVS files`, 1 Kvikio, 1 distributed test (wants more than one GPU).
+
+The 215 cases, identified by running with cuCIM hidden (`sys.modules["cucim"] = None`):
+
+| file | cases | with the wheel |
+|---|---|---|
+| `test_wsireader.py` (`TestCuCIM`) | 58 | 58 passed |
+| `test_patch_wsi_dataset.py` | 20 | 20 passed |
+| `test_sliding_patch_wsi_dataset.py` | 12 | 12 passed |
+| `test_masked_patch_wsi_dataset.py` | 2 | 2 passed |
+| `tests/apps/pathology/test_lesion_froc.py` | 10 | 10 passed |
+| `test_cucim_transform.py`, `test_cucim_dict_transform.py` | 24 + 24 | 48 passed |
+| `test_rand_cucim_transform.py`, `test_rand_cucim_dict_transform.py` | 32 + 32 | 64 passed |
+| `test_nvtx_decorator.py` | 1 | 1 passed |
+
+### The malformed files
+
+Opening the TIFFs of `_2` (16x16x2) and `_3` (16x16x16x3) raises `RuntimeError: This format has more than one image with Subfile Type 0 so cannot be loaded!`, from `CuImage` itself and through MONAI's reader. `test_read_malformats_0` and `_1` (no channel, one channel) prove nothing: for the cuCIM backend the test returns at once, for rapidsai/cucim#230. cuCIM opens those two files and returns RGBA.
+
+### The CuPy sort cases
+
+A pytest plugin counted, per test, the calls of `cupy.cuda.thrust.sort/argsort/lexsort` and of `cucim.skimage.measure.label`, `cucim.skimage.morphology.binary_erosion` and `distance_transform_edt`.
+
+| module | tests | errors at 91bd2d0c with `amd-cupy` | call cuCIM on the GPU | reach CuPy's sort |
+|---|---|---|---|---|
+| test_keep_largest_connected_component | 168 | 40 | 42 | 24 |
+| test_keep_largest_connected_componentd | 64 | 15 | 16 | 15 |
+| test_hausdorff_distance | 152 | 6 | 66 | 6 |
+| test_auto3dseg | 30 | 3 | 3 | 3 |
+| test_surface_dice | 7 | 2 | 4 | 2 |
+| test_compute_meandice | 22 | 2 | 0 | 2 |
+| test_point_based_window_inferer | 3 | 2 | 2 | 2 |
+| test_surface_distance | 21 | 1 | 12 | 1 |
+| total | 467 | 71 | 145 | 55 |
+
+- All 467 pass. **55 tests reach CuPy's precompiled sort, 53 of them through cuCIM; without cuCIM it was 2.** Seven of the eight modules match the former error count exactly.
+- **So 53 of the 69 cases are confirmed to reach the sort, not 69.** The other 16 are in test_keep_largest_connected_component. There, 18 tests call cuCIM's `label` on the GPU and pass, but make no sort call; with one component or none, `label` does not call it (measured). Why 40 failed before is not known: the logs of that run are gone.
+- Three more modules reach cuCIM on the GPU: test_hausdorff_loss (26 tests), test_boundary_loss (8), test_distance_transform_edt (4). In total 183 tests call one of the three counted functions.
+
+### What this does not show
+
+- **GPU decoding.** MONAI's `CuCIMWSIReader` calls `read_region` without `device`, so cuCIM decodes on the CPU and MONAI copies the result to the GPU. rocJPEG is not used by these tests; the evidence for it is in "Validation 2026-12-23 (linux-gfx1100, fork 34975c3)". The reader's GPU work is the resize for `mpp` (`cucim.skimage.transform.resize`).
+- `ENABLE_CUSLIDE2=1`, which MONAI does not need; MONAI's full unit runner and integration suite with cuCIM installed; default copy settings.
+
+### Mistake in this run, not in the port
+
+The first smoke test failed with CuPy's "Could not find the default include directories of hipcc". It ran at the same moment as the first use of the ROCm devel package by the MONAI build, which unpacks that package. That is the likely cause: the same script passed unchanged once the build was done, and no later run showed the error.
+
+### Commands
+
+    pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple "rocm[libraries,devel,device-gfx1100]==10.2.0" "torch[device-gfx1100]==2.15.0+rocm10.2.0" "torchvision[device-gfx1100]==0.29.2+rocm10.2.0"
+    python monai/config/print_dependencies.py all_amd testing | grep -viE '^ *(amd-cupy|amd-hipcim)' > req.txt    # then pip install -r, with the versions above pinned
+    # CuPy and cuCIM as in "Install as a dependency"
+    BUILD_MONAI=1 PYTORCH_ROCM_ARCH=gfx1100 ROCM_HOME="$(rocm-sdk path --root)" python -m pip install --no-build-isolation --no-deps -v -e .
+    export GPU_PINNED_MIN_XFER_SIZE=100000 HIP_VISIBLE_DEVICES=3 BUILD_MONAI=1 PYTORCH_ROCM_ARCH=gfx1100
+    PYTHONPATH=<export>: timeout -k 20 1500 python -m pytest --timeout=600 -v -rfEs <files>
+    PYTHONPATH=<export>: timeout -k 20 1500 python ./tests/runner.py -p '^(?:<modules>)$' --timeout 600
+
+### Questions for Jeff (one per item, each with a recommendation; nothing acted on)
+
+1. **Remove build paths from the wheel before it is released?** `libcucim.so.27`, the cuslide plugin and the cuslide2 plugin contain the absolute path of the build directory in 65 places: `__FILE__` strings of abseil, Taskflow and cuCIM, and file names of libjpeg-turbo's assembler sources. Nothing loads from them, but a public wheel would show the build host's directory layout. Recommendation: do not change the port for it; build the release wheels in a neutral directory such as `/build/cucim`.
+2. **Repeat this MONAI run with the `cucim-26.12` release wheel?** That line is a different commit from the 27.2.0 development wheel tested here. Recommendation: yes, on gfx1100 only, and only the 215 cases and the eight sort modules; with a warm download they take about four minutes.
