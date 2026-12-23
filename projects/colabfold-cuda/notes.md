@@ -8790,3 +8790,78 @@ python3 noise.py run <src> <dir> 33 f32 --f32
 ## Lesson for cuda-to-rocm: read free VRAM before and after every gate, because lost memory changes results before anything fails
 
 For `validation.md`. A program that sizes its work by free memory (whole or chunked forms) runs different kernels, with sums rounded in another order, when the card has less free. On an RX 9070 XT whose driver had lost 6 GB to no process, a fold that had been byte-identical over five runs settled elsewhere, exit 0, with no error, and a small health-check kernel still passed. It looked like nondeterminism or a harness bug. Record `mem_info_vram_used` (or `hipMemGetInfo`'s free figure) beside each result, and check it first when a deterministic result moves on an unchanged binary. `amd-smi process` in a container shows only that container's processes; `/sys/class/kfd/kfd/proc` lists the host's.
+
+## Review 2026-12-23 (linux-gfx950, MI355X, reviewer; pr-review skill, local-branch mode; delta 3fb10e59..0b86c1c7, the RX 9070 XT ef2 gate baseline): PASSED
+
+Reviewer (Claude Opus 5.6), fleet job on an MI355X host, GPU 4 pinned by the dispatcher, 284 MB in use before and after each set of runs. Every run below is on that card with ROCm 10.2.0 (hipcc HIP 7.17.26434, AMD clang 24 `bdc35841`). GPU commands ran under `ulimit -c 0` and `timeout -s TERM -k`; nothing was killed. Weights: ef2-fast-600m with esmc_600m, and boltz2; no AlphaFold 3 weights, no `--accept-model-terms`.
+
+**Verdict: review-passed at `0b86c1c7`. The delta is data for one card only, the RX 9070 XT.** No finding against the commit. One addition to the porter's lesson (section 5).
+
+### 1. The delta: one added JSON file
+
+`git diff --raw 3fb10e59..0b86c1c7` is one line, `A ef2/gate-baseline.radeon-rx-9070-xt.json` (47 insertions, md5 `cf494f7e`, the porter's). One commit, parent `3fb10e59`; the `cpp` gitlink is unchanged (`e81cee2d`); `moat-port` is 0 commits behind `origin/main`. `build.sh` and the C++ and CUDA sources never name a `gate-baseline` file.
+
+**Which card reads it.** `ef2/gate.py:57` calls `gate_baseline.cuda_baseline`, which opens `gate-baseline.<slug>.json` for the exact slug of the first GPU that rocminfo names, and otherwise the A100 file. There is no prefix or family match on this path. The real functions, given each marketing name (typed in by me, except MI355X, which this host also reports itself):
+
+| name | slug | ef2 file opened |
+|---|---|---|
+| AMD Radeon RX 9070 XT | `radeon-rx-9070-xt` | **the new file** |
+| AMD Radeon RX 9070 / RX 9070 GRE / AI PRO R9700 | `radeon-rx-9070` / `-gre` / `radeon-ai-pro-r9700` | A100 |
+| AMD Instinct MI355X, MI300X, MI250X/MI250, Radeon PRO W7800 48GB | `mi355x`, `mi300x`, `mi250x-mi250`, `radeon-pro-w7800-48gb` | each its own |
+| AMD Radeon(TM) 8060S Graphics | `radeon-tm-8060s-graphics` | A100 |
+
+The slug is that of rocminfo's first GPU, not of the pinned one, so a host with mixed cards could name the wrong file. That is the existing design for every card and not part of this delta. The porter recorded `radeon-rx-9070-xt` from the function on the card itself, and af2's existing file for that card has the same slug.
+
+**ef2 gate on this card at `0b86c1c7`,** fresh recursive clone, `bash build.sh ef2` rc 0:
+```
+python3 ef2/gate.py --tmp=<dir>      # exit 0, 81 s
+```
+`gate.BASELINE` is `ef2/gate-baseline.mi355x.json`. 8 of 8 folds ok (6mrr 1.751 / 77.76 / 0.7320 against 1.752 / 77.76 / 0.7320); served 9, batched 8, samples, and `--samples=3` served and batched all ok, every rms 0.0000 A. All 52 PDBs are byte-identical to the ones this card's validation at `3fb10e59` left on the host. `codeobj_diff.py` on that validation's cf-ef2 and mine: identical (exported symbols and device ISA).
+
+### 2. Per-card rule: only `6mrr` differs
+
+Compared as JSON with the A100 file, and with the porter's recorded default and `--f32` figures under the gate's own tolerances (RMSD 0.05 A or 1%, pLDDT 0.5; gate.py does not test pTM).
+
+| case | row equals the A100's | card's default within A100 | card's `--f32` within A100 | default within `--f32` |
+|---|---|---|---|---|
+| **6mrr** | **no**: 1.751 / 77.76 / 0.7321 against 1.683 / 77.76 / 0.7333 | **no** (+0.068 A) | **no** (+0.065 A) | yes (0.003 A) |
+| the other seven | yes, every field | yes (at most 0.006 A, 0.12 pLDDT) | yes | yes |
+
+This meets jeff's ruling. The four other AMD ef2 files also differ from the A100's in `6mrr` alone, at 1.751 or 1.752 A. The porter's figures are taken from the notes; I have no RX 9070 XT here. They equal the validator's separate run at `3fb10e59` digit for digit.
+
+### 3. Commit message: PASS, nothing for the squash list
+
+Title 42 characters; `[ROCm]` fits a file only an AMD card reads; ASCII; "Authored with Claude." in prose; no trailer. Every script, flag and fixture in the Test Plan exists at `0b86c1c7`. `python3 utils/jargon.py --port colabfold-cuda`: clean.
+
+### 4. For carrying validation forward
+
+- **The delta is data for one card only.** Nothing that any card compiles changed, and no card other than the RX 9070 XT reads the file. The validations of linux-gfx950, linux-gfx942 and linux-gfx90a at `3fb10e59` can be carried to `0b86c1c7`. I ran no carry-forward.
+- `moatlib.py classify` calls the delta `mixed` (it does not know this JSON file), so `source-class` will be refused. The form is `carry-forward colabfold-cuda <platform> 0b86c1c74713a9b074806e06b87208bb4f1b3875 binary-equiv "<detail>" --host-checked`; section 1 is the reading of the delta that the flag asks for.
+- **linux-gfx1201 has no pass at `3fb10e59` to carry.** It still owes the af2 gate, on a card with its memory back. linux-gfx1100 did not complete at `3fb10e59` either.
+- **CUDA compile: skipped,** because the delta has no source or build change (section 1). The compile recorded at `3fb10e59` covers the same sources.
+
+### 5. The porter's lesson: right, and now confirmed on a healthy card
+
+The porter could not confirm that free memory alone moves the affinity case. It does. cf-af3 has a switch for the test: `--memory=<GB>` sets aside everything beyond that budget, and `--mem` prints each choice.
+
+Table: `boltz2-5caj-atp-affinity`, the gate's inputs, MI355X (gfx950), ROCm 10.2.0, one binary (the validation's cf-af3 at `3fb10e59`, `9ba0a864`), seed 42, one fresh process a run.
+
+| `--memory=` | runs | tokens | log10 IC50 / binder | PDB md5 | within the gate |
+|---|---:|---:|---|---|---|
+| not given (308.5 GB free) | 2, first and last | 223 | -0.1421 / 0.3305 | `44dbe87b` both | yes |
+| 16.4 | 1 | 231 | -0.2107 / 0.3144 | `5d739837` | **no** |
+| 9.8 | 2 | 231 | -0.2107 / 0.3144 | `ca1416a4` both | **no** |
+| 8 | 1 | 231 | exit 1 in the second pass, "do not fit this card" | - | - |
+
+- At 9.8 GB the log shows whole forms refused that are taken at 16.4 (`msaatt.vg` 6.6 GB, `opm.ln` 0.9 GB). I did not identify which choice moves the 16.4 GB run away from the full card's.
+- **So this gate case can fail on a healthy card because of free memory alone.** This card passes with about 300 GB free. A 16 GB card runs under other choices from the start, which bears on the RX 9070 XT's 0.0009 margin. These runs are on another card, so they do not say what the RX 9070 XT itself does.
+- **For whoever promotes the lesson:** its claim holds. Add that such a program may have a budget switch, which tests the hypothesis in a minute on a healthy card; no leaking card or preloaded shim is needed.
+
+### Not run
+
+The af2 and af3 gates and the ef2 oracle arm (no source change; no ef2 oracle data here); anything on an RX 9070 XT; a CUDA compile (above).
+
+### Questions for a person (reviewer's recommendations)
+
+1. **The affinity gate case.** Recommendation: the same as both porters', a fixed first-fold structure for the affinity pass. Section 5 adds a reason: the result also depends on free memory, on a card with nothing wrong. It is upstream's gate, so it is your call.
+2. **The RX 9070 XT host** still needs the reboot or driver reload the porter asked for before its af2 gate can run. Recommendation: yes, reading the kernel log first.
