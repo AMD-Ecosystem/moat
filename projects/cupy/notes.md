@@ -1841,6 +1841,69 @@ python -m pytest -p no:cacheprovider -q --timeout 600 -rfE -n <workers> <target>
 2. Record `AMD-Ecosystem/cupy` as `fork_url`? Recommended: yes. The recorded ruling is `ROCm/cupy`, but GitHub now answers each push with "This repository moved" to `AMD-Ecosystem/cupy`; pushes work only through the redirect.
 3. Report the texture limits that vary between processes to ROCm? Recommended: yes, if a newer ROCm still shows them. Not checked in this round.
 
+## CUDA 12.8 compile check at 736e805b4 (2026-12-22, linux-gfx950, no NVIDIA GPU)
+
+Asked for by jeff: the CUDA no-regression check repeated for the completeness audit round with its include guard, `moat-fix-10467` **736e805b4** against **a6e01258f** (22 commits). No work lock taken, no state changed, nothing pushed to the fork.
+
+**Verdict: no CUDA build or code-generation regression, and the fused special functions compile. Run-time behavior is `cuda-not-validated`: no kernel ran, because this host has no NVIDIA GPU or driver.**
+
+What can change on CUDA:
+
+1. **Fusing functions from two different xsf headers now compiles.** Five of the six bodies of `test_xsf.py` already failed on CUDA at a6e01258f, for another reason than at 761155aac (see "Fused special functions").
+2. `NcclError(7)` and `NcclError(8)` raised `KeyError`; they now read `NCCL_ERROR_IN_PROGRESS` and `NCCL_ERROR_TIMEOUT`.
+3. A user kernel compiled with the nvcc backend can use `+=`, `-=`, `*=` and `/=` on `bfloat16`. nvcc refuses it at a6e01258f.
+4. `CUPY_CACHE_KEY` changes (bad50f9b to 757860b1, as at 761155aac), so cached kernels are compiled once more.
+
+### Build
+
+Both commits were built again from a new clone, with the commands and versions of the section "CUDA 12.8 compile check at 761155aac" (nvcc and NVRTC 12.8.93, sm_80 and sm_90, g++ 13.3.0, Python 3.11, Cython 3.1.6, numpy 2.2.6). Both exit 0 with the same configure summary and 278 warning lines each. All 133 compile and link commands are identical after normalizing paths and `CUPY_CACHE_KEY`. A second pass with the header of the `nvidia-nccl-cu12` 2.32.7 wheel built `nccl` on both trees. cuTENSOR and cuSPARSELt were not built; the round does not touch them.
+
+### Generated C++, extensions and constants
+
+The requested "must be identical" holds for the CUDA values, not for the generated files byte for byte. 736e805b4 changes no compiled file, so the differences are those of 761155aac:
+
+| generated C++ | difference (comments and Cython metadata removed) |
+|---|---|
+| 59 of 65 files | none |
+| `_runtime_enum.cpp` | only line numbers: the HIP block above the CUDA block has a different length |
+| `_routines_binary.cpp`, `_routines_math.cpp` | only kernel source strings |
+| `cublas.cpp`, `cusolver.cpp` | new entries in `HIP_STATUS` and `ROC_STATUS`, which only HIP builds read |
+| `curand.cpp` | the `if runtime._is_hip_environment` block, not entered on CUDA |
+| `nccl.cpp` (second pass) | the two new error names (item 2) |
+
+- Of the 65 extensions, only the first six named above differ in `.text`. Dynamic symbol names are the same in all 65. The SASS of `cub` and `thrust` is identical.
+- The CUDA branch of `_runtime_enum.pxd` is identical text. `import cupy` and the `cupyx` modules of the round work on both trees, and 626 constants and dicts, all `cudaDevAttr*` included, compare equal. The `nccl` constants are equal too.
+
+### Kernels with NVRTC 12.8 for sm_80 and sm_90
+
+The method is the one of the 761155aac section: CuPy generates sources and options, NVRTC is real, and the CUDA runtime and driver are stubs. The same 260 calls per tree and arch cover long-axis `cumsum` and `cumprod`, `bitwise_count`, `wofz`, `dawsn`, `erfi`, `digamma`, `sici`, `shichi`, `lambertw`, `chirp`, `ufunc.at` and `bfloat16`.
+
+| | sm_80 | sm_90 |
+|---|---|---|
+| distinct programs, each commit | 287 | 287 |
+| compile errors, either commit | 0 | 0 |
+| same source, cubin identical | 213 of 213 | 213 of 213 |
+| changed source, cubin identical (scan, linear `chirp`) | 41 | 41 |
+| changed source, SASS identical (`bitwise_count`, special functions) | 33 | 33 |
+
+15 calls stop at the same point on both trees: 14 dtypes that `ufunc.at` rejects, and `bfloat16` `matmul`, which needs a cuBLAS handle.
+
+### Fused special functions
+
+The six bodies of `test_xsf.py`, for both archs. The old fusion joins the preambles in the order of a Python `set`, so each body was compiled with `PYTHONHASHSEED` 1 to 8, which gave both include orders for every body. The result does not depend on the order.
+
+| body | a6e01258f | 761155aac | 736e805b4 |
+|---|---|---|---|
+| `digamma_erfi_indexing` | compiles | `to_xsf` and `from_xsf` "has already been defined" | compiles |
+| `digamma_wofz`, `lambertw_wofz`, `digamma_lambertw`, `dawsn_sici`, `erfi_shichi` | `namespace "xsf" has no member ...` | the same redefinition | compiles |
+
+- 761155aac was tested as the 736e805b4 tree with the `_xsf.py` of 761155aac; the two commits differ only in that file and the new test.
+- **Why five fail at a6e01258f:** `_emit_submodules_code` in `cupy/_core/fusion.pyx` joins the preambles with `''.join(...)`, and these preambles had no newline at the end. The kernel then starts with `#include <cupy/xsf/digamma.h>#include <cupy/xsf/erf.h>`, and the compiler ignores the second include. This is an upstream bug, not specific to ROCm. The conversion text starts and ends with a newline, so the round fixes it for these functions. Other preambles without a final newline can still fail.
+- `digamma_erfi_indexing` uses the new fusion, which puts each preamble on its own line. Its SASS is identical at a6e01258f and 736e805b4.
+- Three more fusions that need one xsf header, and so compiled before the round: `wofz(z) + erfi(z)` and `sici(z)[0] + shichi(z)[1]` have identical SASS. `digamma(z) * x` does not, but computes the same. In its PTX only register names differ, and which of two registers is set to 0 before it is copied to the other. In SASS that gives other registers on sm_90, and on sm_80 also two moves in place of two `NOP`s.
+
+So 761155aac did regress CUDA for `digamma_erfi_indexing`, and 736e805b4 repairs it. This answers item 1 of "What the review must check" in fix round 2, except for running the tests, which needs an NVIDIA GPU.
+
 ## Lesson for cuda-to-rocm: compare hard-coded enum values with the installed header
 
 HIP renumbered `hipDeviceAttribute_t`, and a project that had copied the numbers kept compiling and returned values of other attributes. Declare such enums `extern` in Cython (`cdef extern from *: enum: NAME "hipDeviceAttributeName"`) so the C compiler supplies the value. Test the values against the header, for example with a small kernel compiled by hipcc that returns them; a test of the type passes with any number.
