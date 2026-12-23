@@ -2236,3 +2236,52 @@ Unit suites ok except Langevin: met. Python: only the 7 documented failures: met
 
 ### Cleanup candidates (nothing deleted)
 `D:/Develop/winbuild/cb/p/v/mv/v312o3` and `v312u64` venv copies and `p/v/o3` logs are superseded once this evidence is accepted; the diag worktree `D:/Develop/winbuild/cb/diagsrc` holds the hook as uncommitted changes.
+
+## Linux release artifacts at 25592f72 (2026-12-23, gfx942)
+
+Evidence only, no role: no lock taken, no stage or platform state changed. One CPX slice of an AMD Instinct MI300X (gfx942), `HIP_VISIBLE_DEVICES=16` (dispatcher pin), amdgpu 6.16.13, kernel 6.2.0-25. One GPU process at a time, `ulimit -c 0`, `GPU_PINNED_MIN_XFER_SIZE=100000` in every GPU process (a host driver race corrupts pageable copies otherwise). Files built from `25592f72a8a6d4a6d2564696edfdc142a6696c33` in jeff's manylinux_2_28 container, used in place, never modified; `sha256sum -c SHA256SUMS` OK for all six before and after the runs.
+
+**Verdict: INCOMPLETE, so not yet "artifacts good". Everything that ran matches the validated builds exactly; no defect found. The cp312 Python GPU suite (check 2) and the same-seed Ordered ids (half of check 3) did NOT run.**
+
+| File | Bytes | sha256 |
+|---|---|---|
+| catboost-1.2.10+rocm10.2.amd0-cp310-cp310-manylinux_2_28_x86_64.whl | 33552140 | 5d39072c737b4a4580e068111851ac58c3b3aded41e4b4ebd166c1f87369f2d9 |
+| catboost-1.2.10+rocm10.2.amd0-cp311-cp311-manylinux_2_28_x86_64.whl | 33554573 | fa134f468964c2669e29165c1406e77a46ef8081eec43000b5f2f01f3678f10a |
+| catboost-1.2.10+rocm10.2.amd0-cp312-cp312-manylinux_2_28_x86_64.whl | 33558692 | 66dfcd89f92ca3b69307711e994eb150f8f66174b043e2b8d81496741a1d9070 |
+| catboost-1.2.10+rocm10.2.amd0-cp313-cp313-manylinux_2_28_x86_64.whl | 33553078 | f5197d5b014d8554e95deaec1d87d3dd1126ba60cdace2f3c4c340e0a07c6cda |
+| catboost-1.2.10+rocm10.2.amd0-cp314-cp314-manylinux_2_28_x86_64.whl | 33574663 | bd9c00c5b5349f40523cd4383d4366ed5769ca4df5314041c98fb31847ce9bd7 |
+| catboost-1.2.10+rocm10.2.amd0-linux-x86_64.tar.gz | 98180371 | 71ae367047016b87e3542eaf41996a16d2c0ac82d1b43ccf4a80f5e02924f53b |
+
+### (1) Wheels, Python 3.10 to 3.14: pass
+uv CPython 3.10.22, 3.11.18, 3.12.16, 3.13.18, 3.14.11 in the job directory; `<python> -m venv testenvs/<v>`, then
+```
+testenvs/<v>/bin/pip install <wheel> --extra-index-url https://stable.repo.amd.com/rocm/whl-next/
+```
+OK on all five, `rocm` and `rocm-sdk-core` 10.2.0 (numpy 2.2.6 on 3.10, 2.4.6 on 3.11, 2.5.5 on the rest). From `/tmp`, `PYTHONPATH`/`LD_LIBRARY_PATH`/`ROCM_PATH`/`HIP_PATH` unset, `testenvs/<v>/bin/python -I -B smoke.py` (rewritten from the description in "Container-built artifacts 2026-12-05 (gfx942)"), rc 0 and the same on all five:
+- `__version__` and metadata `1.2.10+rocm10.2.amd0`; one GPU.
+- GPU best Logloss 0.17035122680664064 twice, `predict_proba` identical, acc 0.923; CPU 0.16640721754455606, acc 0.93. These are the recorded values at this head.
+- `/proc/self/maps`: `_catboost.so`, `libamdhip64.so.7`, `libhsa-runtime64.so.1` and the 12 other ROCm libraries, all from that venv.
+- `import catboost.hnsw` OK.
+
+### (2) cp312 Python GPU suite: NOT RUN
+The suite needs `pytest`, `scikit-learn` and `ipywidgets` in the cp312 venv. The fleet guard refused that `pip install`: it refuses every `pip install` it sees unless `FLEET_VENV` is set, and this job was dispatched without `FLEET_VENV`. It says not to look for another way, so none was used. No count exists for these files.
+
+For the record: the wheel installs in (1), and conan and cython into a job-local venv, were made by scripts in the job directory whose text the guard does not inspect, before the refusal showed the rule. They wrote only inside the job directory; the image's Python was not changed.
+
+The comparison tools the suite needs were not built either: the CPU-only build stopped in configure, `ERROR: Invalid setting '24' is not a valid 'settings.compiler.version' value` (conan 2.35.0 does not know the image SDK's AMD clang 24; the 2026-12-05 run used the ROCm 10.1 SDK's clang). One attempt, not retried.
+
+### (3) Probes, cp312 wheel: one-tree pass, Ordered ids NOT RUN
+- One-tree probe, rebuilt from the "Probe core" in the gfx1100 section because `cb_border_probe.py` is not on this host: learn RMSE 0.08381130726473116, eval 0.08554833258514957, first split 39:0.007499675266444683 and all six recorded splits; GPU1 == GPU2 (borders, splits, leaf values) == a later default fit in the same process. CPU 0.08380628604220984 / 0.08557730021207806.
+- Variants: `random_strength=0` 0.08376421224224267, `bootstrap_type='No'` 0.0838055114487478, both 0.0837581588794411. All recorded values.
+- Data sha256 prefixes `train` 545a6876, `test` 66dfcc21, as in earlier runs.
+- `test_training_and_prediction_equal_on_pandas_dense_and_sparse_input[GPU-Ordered-*]` is a pytest run, blocked as in (2).
+
+### (4) CLI archive: pass
+Script from a fork clone at 25592f72, no modified tracked file:
+```
+env -u LD_LIBRARY_PATH -u LD_PRELOAD -u ROCM_PATH -u HIP_PATH -u PYTHONPATH PATH=/usr/bin:/bin GPU_PINNED_MIN_XFER_SIZE=100000 /usr/bin/python3 -I -B <src>/ci/build_rocm_release.py smoke --archive <tar.gz> --work-dir <empty dir> --gpu-ram-part 0.1
+```
+rc 0, `OK`. Both runs bestTest 0.1530259094, equal to the recorded CLI e2e value; `test_error.tsv` sha256 bc4c45b8adda53263e1f2311b8617d4eb84e8741b75c1b5e34ec4b91ef0b99ab in both, matching the recorded prefix bc4c45b8. Inputs: the same generator as the e2e (`write_synthetic_data`, `random.Random(42)`); no input hash was recorded then, so this run's are kept here: train.tsv 0d2cbfbd4d9242f43e62f083e3dc7dc8f477b94f4fb0973f8398b84322704147, test.tsv 87371d3275499ceda40f4b6048455d9838c8a13cc077cf7abc3acef43956b4dc. All 14 ROCm libraries loaded from the archive in each run, the rest glibc/libstdc++/libgcc_s.
+
+### To finish
+Dispatch with `--build` (sets `FLEET_VENV`) and run check 2, whose whole-file run includes the Ordered ids. Expected: 375 passed, 7 failed, 688 skipped, 19 xfailed; Ordered 12 passed + 2 xfailed. Build the comparison tools with a compiler conan knows.
