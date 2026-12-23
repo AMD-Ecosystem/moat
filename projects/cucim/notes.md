@@ -291,3 +291,129 @@ For `faults-memory-streams.md`. cuCIM opens hipFile in a static constructor and 
 ## Lesson for cuda-to-rocm: Copy twice to tell a bad host copy from a bad kernel
 
 For `diagnosis.md`. When a comparison fails now and then under parallel load with a run of zeros or stale values, replace `cupy.asnumpy` in a pytest plugin with a version that copies the same array three times and logs any difference. Copies of an unchanged array that disagree clear the kernel. `GPU_PINNED_MIN_XFER_SIZE=100000` (no pinning of pageable host memory) then tells whether the pinned path is involved. A test's CPU reference can be the damaged side, if it is computed from a host copy. (cucim, ROCm 10.2, gfx942 and gfx1100)
+
+## Review 2026-12-23 (linux-gfx942, fork 89e46bb)
+
+Verdict: `changes-requested`, for findings 1 and 2. Range 529796fc..89e46bb, read commit by commit. A child agent checked every finding against the code. Host: MI300X, ROCm 10.2.0 wheels, CuPy 14.2.0 ROCm wheel, Python 3.12, one GPU pinned. The nvcc compile of the CUDA path runs on another host and is not part of this record. As agreed before the review, packaging, the README ROCm section and cuslide2 are later rounds and are not counted as defects.
+
+### Findings that block
+
+1. `python/cucim/src/cucim/skimage/_vendored/_ndimage_filters_core.py:254-258`: the HIP `convert()` clamps only the upper bound, so a negative value below the int64 range changes sign or is wrong. Measured through the vendored `ndimage` filters (minimum, median, uniform, grey_erosion, correlate; size 3, `output=int64`); every result should be INT64_MIN:
+
+   | input | result |
+   |---|---|
+   | float32 -1e30 | +4294967296 |
+   | float32 -1e19 | +8446744093203103744 |
+   | float64 -1e19 | -9223372034873491456 |
+
+   Fix: add a lower clamp for signed `B`, and a test with values below and above the range for float32 and float64. uint64 output is not affected (`cast()` passes only non-negative values or NaN). NaN gives 0 here; the PTX manual says 0x8000000000000000, which was not checked on NVIDIA. Correct the comment at :236-238 to match what the code then does.
+2. `cpp/plugins/cucim.kit.cuslide/src/cuslide/jpeg/librocjpeg.cpp:350-360` (constant at :29): the staging surface always holds 128 tiles, whatever the batch. It is allocated for each `device="cuda"` read that reaches the hardware decoder and freed afterwards. Peak device memory for reading one 256x256 patch: 180 MiB with 256-pixel tiles, 228 (512), 1668 (2048), 6276 (4096). `NvJpegProcessor` sizes its buffers by the batch. Fix: pass `min(gpu_batch_size_, 128)` from `rocjpeg_processor.cpp:28`.
+
+### To fix in the same round
+
+3. `python/cucim/src/cucim/skimage/feature/tests/test_corner.py:339-340`: the comment blames the workspace size. The cause is a batch count above 65536 (see eigvalsh below). The workaround itself is right.
+4. `cpp/src/filesystem/cufile_driver.cpp:318-323`: this change is not guarded, so the CUDA build loses the "cuFileDriverGetProperties() failed!" message. The default sizes are an improvement on CUDA too (a size of 0 read nothing or wrong data). Keep them and restore the message, at least for CUDA.
+5. No test outside cuslide2 compares GPU-decoded pixels (`test_batch_decoding.py` checks only shapes) and the port adds a decoder without one. Add a cuda-against-cpu pixel test: YCbCr, RGB, shared JPEGTables, and the small-tile CPU fallback. Upstream has the same gap for nvJPEG.
+6. `python/cucim/src/cucim/skimage/_vendored/tests/test_ndimage_cache.py:67-69`: assumes a 100 MHz wall clock. HIP says to query `hipDeviceAttributeWallClockRate` (`hip_runtime_api.h:633`). gfx90a runs it at 25 MHz, so the delay is 4 times longer there. Minor.
+7. The lesson "double to int64 out of range does not saturate cleanly" in this file is incomplete: 0x7FFFFFFF00000000 is only one of the wrong results, and negative and float32 inputs are worse because the sign can flip. Correct it before it is promoted; finding 1 has the values.
+
+### Squash list (commit messages only, not blocking)
+
+- ff851a9: "Out-of-range conversions ... saturate as they do on CUDA" is too broad, see finding 1.
+- e8e3daa: the Test Plan runs `pytest -n 8 tests`. The memory-leak test reads whole-device memory, so `tests` must run serially.
+- 3ff8cfb: does not say that the default cache sizes and the removed message also affect CUDA.
+
+### Inherited from upstream, waiting for a decision
+
+- `read_region(..., device="cuda")` hangs when the locations share few distinct tiles. On a 256-tile JPEG with `batch_size=1, num_workers=1` and 64x64 patches: `[(64*i,0) for i in range(10)]` and `[(0,0)]*20` both hit a 30 s timeout (rc 124); the same calls on the CPU finish, and 10 locations in different tiles finish on the GPU. `rocjpeg_processor.cpp:84-90` returns to wait for more patches when fewer than `gpu_batch_size_` tiles are queued. `nvjpeg_processor.cpp:225-243` has the same rule by reading; it was not run on NVIDIA. This is a plausible real use (dense small patches), so it deserves a fix.
+- Non-JPEG tiles with `device="cuda"` abort the process (rc 134, "Unsupported compression method"): deflate, LZW, and also uncompressed tiles, with `num_workers` 0 and 2. JPEG 2000 was not run. The code is not touched by the port.
+- `ifd.cpp:892-897` calls host `memset` on device memory for a patch outside the image. It works here (rc 0, zeros), so nothing to do for this port.
+
+### Results
+
+| check | result |
+|---|---|
+| `./run build_local all release`, `CUCIM_ENABLE_HIP=ON` | rc 0 |
+| cuslide plugin for all 25 ROCm 10.2 Linux targets | rc 0; 25 distinct targets in `llvm-objdump --offloading`; 3.0 MB. Every GPU run below used this plugin |
+| skimage, core, tests/unit/core, defaults | 17435 passed, 4 failed, 247 skipped |
+| same, `GPU_PINNED_MIN_XFER_SIZE=100000` | 17440 passed, 0 failed, 246 skipped |
+| two 4 GB tests, which can skip on low free memory, alone | 2 passed |
+| reader tests, serial, GPU otherwise idle | 163 passed, 19 skipped, rc 0 (15 cuslide2, 3 gh-998, 1 gh-626) |
+| `cucim_tests` | rc 1: 16 of 17 cases, 1150 of 1151 assertions; the failure is a slide file that is not public (`test_metadata.cpp:185`). No SIGSEGV at exit |
+| `cuslide_tests` | rc 1: 2 of 3 cases, 1252 of 1253; also a missing slide |
+| `cumed_tests` | rc 0 |
+| process exit after a GPU decode | 30 of 30 rc 0 |
+| file I/O and hipFile (5 read flags, 2 write flags; device, pinned, managed, host memory; aligned and not) | 104 cases, 0 wrong |
+| 6 threads, 288 GPU reads | 0 mismatches |
+| JPEG header parser, host only, ASan and UBSan | none of the 1433 proper prefixes and no stream without scan data is accepted for the GPU; 200000 fuzz iterations clean. A scan cut to 1, 2 or 16 bytes that still ends in EOI is accepted; not tried on the GPU |
+| `helper.h` | fresh text, no NVIDIA paragraph; `scan-nvidia` clean; both callers of `unload_library` check for null |
+| `jargon.py --port cucim`, ASCII, titles, trailers | clean |
+| exported `tf::` symbols in `libcucim.so.27` | 0 |
+
+The two skimage passes ran at the same time, 42 workers each. The 4 failures of the default pass are `test_separable_kernel_sizes_3d` (`convolve1d-7-0-shape1`, `convolve1d-10-1-shape1`, `convolve1d-10-2-shape1`: 192 consecutive wrong values, zeros in the two whose output was read) and `test_perimeter[True-0.025-0.1-shape1]` (the reference side has 237 labels against 169). All pass alone, 3 times each. They match `hip-d2h-pageable-copy-holes` and disappear with the setting, so they are attributed to that defect and not to the port. That is one pass with each setting, not a rate.
+
+rocJPEG against `device="cpu"` (tiles of 240, 256 and 512; single and batched reads):
+
+| subsampling | max difference | mean |
+|---|---|---|
+| 4:4:4 and RGB | 3 | not recorded |
+| 4:2:2 | 85 | 2.4 |
+| 4:2:0 | 129 | 3.3 |
+
+Against libjpeg-turbo with `TJFLAG_FASTUPSAMPLE` the maximum is 3 and the mean 0.028 for every subsampling, so the larger 4:2:x differences are chroma interpolation only.
+
+### eigvalsh: a batch-count limit in rocSOLVER
+
+CuPy is not involved. Direct calls to `rocsolver_ssyevj_strided_batched` and `rocsolver_ssyevd_strided_batched` succeed at a batch of 65536 and return `rocblas_status_internal_error` at 65537, 131072 and 262144, for n=3 and n=8. So it is a limit on the batch count, not memory. The open issue ROCm/rocm-libraries#14983 (grids above 65536 in y or z on gfx12) looks related but describes another architecture. Not rerun on a ROCm newer than 10.2.
+
+```cpp
+#include <rocsolver/rocsolver.h>
+#include <hip/hip_runtime_api.h>
+#include <cstdio>
+#include <vector>
+int main() {
+  rocblas_handle h; rocblas_create_handle(&h);
+  const int n = 3;
+  for (int bc : {65536, 65537}) {
+    std::vector<float> a((size_t)n * n * bc);
+    for (int b = 0; b < bc; b++) for (int i = 0; i < n; i++) for (int j = 0; j < n; j++)
+      a[(size_t)b * n * n + i * n + j] = (i == j) * (b % 7 + i) + 0.25f;
+    float *A, *W, *R; int *I;
+    hipMalloc(&A, a.size() * 4); hipMalloc(&W, (size_t)n * bc * 4);
+    hipMalloc(&R, (size_t)n * bc * 4); hipMalloc(&I, bc * 4ull);
+    hipMemcpy(A, a.data(), a.size() * 4, hipMemcpyHostToDevice);
+    auto s = rocsolver_ssyevd_strided_batched(h, rocblas_evect_none, rocblas_fill_lower,
+                                              n, A, n, n * n, W, n, R, n, I, bc);
+    printf("batch=%d %s\n", bc, rocblas_status_to_string(s));
+  }
+}
+```
+
+(Shortened from the program that was run, which also covered syevj, n=8 and the other batch sizes.)
+
+### Commands
+
+`$OPENSLIDE` is the OpenSlide prefix; porter round 1 has the environment setup.
+
+```
+CONDA_PREFIX=$OPENSLIDE CUCIM_ENABLE_HIP=ON ./run build_local all release
+# all targets: set CMAKE_HIP_ARCHITECTURES in the cache of the plugin's build-release with cmake, then
+./run build_local cuslide && ./run build_local cucim
+cd python/cucim
+PYTHONPATH=$PWD/src python -m pytest -q -n <w> --dist=worksteal -p no:cacheprovider src/cucim/skimage src/cucim/core tests/unit/core
+GPU_PINNED_MIN_XFER_SIZE=100000 PYTHONPATH=$PWD/src python -m pytest ...   # same arguments
+```
+
+The suite ran as six parallel shards from an exported copy of 89e46bb. `./run` has no option for GPU targets. `build_local cuslide` deletes the `.so` files from `clara/` (upstream behavior); `build_local cucim` copies them back.
+
+### For the packaging round
+
+- The copied `.so` files keep a RUNPATH into the build tree and the venv SDK, with an empty entry.
+- `./run` needs a way to choose GPU targets.
+- `examples/cpp/CMakeLists.txt.examples.release.in` still has `LANGUAGES CUDA CXX`.
+
+### Environment and what was not tested
+
+The porter's `py312`, `openslide` and `yasm` were hard-link copied with `cp -al`; launcher shebangs and three symlinks were rewritten in the copy only, and nothing in it refers to the old job. No tracked file in the fork clone was changed, and nothing was pushed to the fork.
+
+Not tested: a second GPU, real Aperio or Philips slides, a runtime-only install, use in one process with torch.

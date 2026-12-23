@@ -30,14 +30,22 @@
       "id": "eigvalsh-large-batch-internal-error",
       "kind": "rocm-bug-report",
       "component": "rocSOLVER",
-      "summary": "cupy.linalg.eigvalsh on a (262144,3,3) batch returns rocblas_status_internal_error for f4 and f8 on MI300X, ROCm 10.2; (32768,3,3) is correct. Not yet reduced below CuPy, so the component is a guess.",
+      "summary": "rocSOLVER on MI300X, ROCm 10.2: rocsolver_ssyevj_strided_batched and rocsolver_ssyevd_strided_batched return rocblas_status_internal_error for a batch count of 65537 and above and succeed at 65536 (n=3 and n=8, called directly from C++, no CuPy). cupy.linalg.eigvalsh fails for the same reason. Not rerun on a newer ROCm. Open ROCm/rocm-libraries#14983 (grids above 65536 in y/z on gfx12) looks related. Reproducer in projects/cucim/notes.md, Review 2026-12-23.",
       "refs": [
         "projects/cucim/notes.md: CuPy 14.2 defects found"
       ],
       "status": "open",
       "upstream_issue": null,
       "created_at": "2026-12-22T20:54:11Z",
-      "decided": null
+      "decided": null,
+      "summary_history": [
+        {
+          "summary": "cupy.linalg.eigvalsh on a (262144,3,3) batch returns rocblas_status_internal_error for f4 and f8 on MI300X, ROCm 10.2; (32768,3,3) is correct. Not yet reduced below CuPy, so the component is a guess.",
+          "by": "cucim reviewer (linux-gfx942)",
+          "at": "2026-12-23T00:47:55Z",
+          "reason": "Reduced below CuPy on 2026-12-23: the component is confirmed and the limit is a batch count"
+        }
+      ]
     },
     {
       "id": "hip-d2h-pageable-copy-holes",
@@ -59,6 +67,32 @@
           "reason": "a standalone reproducer now exists and the cause is known (plan rocm-mi300x-host-copy-partial-write.md, 2026-12-22)"
         }
       ]
+    },
+    {
+      "id": "cuda-read-hangs-few-distinct-tiles",
+      "kind": "other",
+      "component": null,
+      "summary": "read_region(device='cuda') with several locations hangs when they share few distinct tiles, e.g. [(64*i,0) for i in range(10)] with 64x64 patches on a 256-tile JPEG, batch_size=1, num_workers=1. RocJpegProcessor::request (rocjpeg_processor.cpp:84-90) waits for more patches when fewer than gpu_batch_size_ tiles are queued. NvJpegProcessor has the same rule by reading; not run on NVIDIA. Reviewer recommends fixing RocJpegProcessor in the current porter round, and an upstream report once it is confirmed on NVIDIA.",
+      "refs": [
+        "projects/cucim/notes.md: Review 2026-12-23"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-23T00:47:55Z",
+      "decided": null
+    },
+    {
+      "id": "cuda-read-non-jpeg-tiles-aborts",
+      "kind": "other",
+      "component": null,
+      "summary": "read_region(device='cuda') on a TIFF whose tiles are not JPEG (deflate, LZW, uncompressed; JPEG 2000 not run) aborts the process with 'Unsupported compression method' instead of raising. Upstream code, not touched by the port. Reviewer recommends not blocking the port: raise an exception or decode on the CPU, as a separate change in shared code.",
+      "refs": [
+        "projects/cucim/notes.md: Review 2026-12-23"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-23T00:47:55Z",
+      "decided": null
     }
   ]
 }

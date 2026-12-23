@@ -13,3 +13,6 @@
 {"kind":"phase","ts":"2026-12-22T23:37:39Z","phase":"compile","seconds":372.592,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/rx7900-20261222-152447-port2-cucim-prompt/moat/projects/cucim/src && ./run build_local all release"}
 {"kind":"phase","ts":"2026-12-22T23:57:47Z","phase":"compile","seconds":6.877,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/rx7900-20261222-152447-port2-cucim-prompt/moat/projects/cucim/src && ./run build_local all release"}
 {"kind":"session","ts":"2026-12-23T00:22:18Z","epoch":1797985338.140924,"event":"end","platform":"linux-gfx1100"}
+{"kind":"session","ts":"2026-12-23T00:29:34Z","epoch":1797985774.825759,"event":"start","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-12-23T00:35:57Z","phase":"compile","seconds":285.63,"exit":0,"cmd":"bash -c cd projects/cucim/src && timeout 5400 ./run build_local all release"}
+{"kind":"session","ts":"2026-12-23T00:48:00Z","epoch":1797986880.925968,"event":"end","platform":"linux-gfx942"}
