@@ -8,12 +8,11 @@
   "ext_type": "cmake",
   "stage": "review-passed",
   "adopted_at": "2026-11-11T20:55:23Z",
-  "updated_at": "2026-12-23T07:58:10Z",
+  "updated_at": "2026-12-23T08:13:20Z",
   "head_sha": "34975c3130f1622ae17c2510b736622afe7e9e8d",
   "depends_on": [
     "cupy"
   ],
-  "porting": null,
   "waivers": {
     "windows": {
       "reason": "No Windows path for the GPU I/O stack: rocJPEG and hipFile (the nvJPEG/GDS replacements) do not exist on Windows, the C++ core is POSIX-heavy, and upstream cuCIM has never supported Windows. Approved 2026-11-11.",
@@ -22,29 +21,6 @@
     }
   },
   "platforms": {
-    "linux-gfx942": {
-      "blocked": false,
-      "blocked_reason": null,
-      "validated_sha": null,
-      "failed_sha": null,
-      "started_at": "2026-12-22T21:46:39Z",
-      "completed_at": null,
-      "updated_at": "2026-12-23T07:29:04Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      },
-      "last_agent": "reviewer"
-    },
     "linux-gfx1100": {
       "blocked": false,
       "blocked_reason": null,
@@ -68,6 +44,30 @@
       },
       "state": "completed",
       "last_agent": "validator"
+    },
+    "linux-gfx942": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "34975c3130f1622ae17c2510b736622afe7e9e8d",
+      "failed_sha": null,
+      "started_at": "2026-12-22T21:46:39Z",
+      "completed_at": "2026-12-23T08:13:20Z",
+      "updated_at": "2026-12-23T08:13:20Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "last_agent": "validator",
+      "state": "completed"
     }
   },
   "license_spdx": "Apache-2.0",

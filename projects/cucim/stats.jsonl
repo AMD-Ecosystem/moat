@@ -53,3 +53,8 @@
 {"kind":"session","ts":"2026-12-23T07:41:04Z","epoch":1798011664.896393,"event":"start","platform":"linux-gfx1100"}
 {"kind":"phase","ts":"2026-12-23T07:47:19Z","phase":"compile","seconds":314.97,"exit":0,"cmd":"bash -c cd projects/cucim/src && ./run build_local all release && RAPIDS_DISABLE_CUDA=true python -m pip wheel python/cucim/ -w dist --no-deps --disable-pip-version-check"}
 {"kind":"session","ts":"2026-12-23T07:58:10Z","epoch":1798012690.153604,"event":"end","platform":"linux-gfx1100"}
+{"kind":"session","ts":"2026-12-23T07:42:12Z","epoch":1798011732.754843,"event":"start","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-12-23T08:03:49Z","phase":"compile","seconds":809.873,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300b-20261222-233913-val-cucim-gfx942-prompt/cu/build.sh"}
+{"kind":"phase","ts":"2026-12-23T08:06:05Z","phase":"test","seconds":120.359,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300b-20261222-233913-val-cucim-gfx942-prompt/cu/reader.sh"}
+{"kind":"phase","ts":"2026-12-23T08:10:52Z","phase":"test","seconds":271.736,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300b-20261222-233913-val-cucim-gfx942-prompt/cu/suite.sh"}
+{"kind":"session","ts":"2026-12-23T08:13:20Z","epoch":1798013600.51147,"event":"end","platform":"linux-gfx942"}
