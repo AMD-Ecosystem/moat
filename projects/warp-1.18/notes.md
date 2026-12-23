@@ -5296,7 +5296,7 @@ No question for jeff from this job.
 ### Environment
 - The dispatcher pin `HIP_VISIBLE_DEVICES=2` was kept: PCI `23:00.0`, **amd-smi GPU 0**. The e52e8c16 validation used the other two cards, `43:00.0` and `46:00.0`. `amd-smi process -g 0` showed no process before the full suite, after it, and after the debug run.
 - Every run used `ulimit -c 0`, a fresh `WARP_CACHE_PATH` under `/tmp` (deleted afterwards), no `PYTHONPATH`, `python -I` and a `timeout -k 60` backstop that never fired. The full suite had the card to itself; the two debug runs ran side by side (7 workers and 1 process). The suites went through `utils/timeit.sh warp-1.18 test`.
-- `test_streams.py` took 5.4 s just before the full suite (31 OK, skipped=3), so the host was not in its slow state. Another job was using a different card when this one started. Load average was about 8 when the full suite started and 2 when it ended.
+- `test_streams.py` took 5.4 s just before the full suite (31 OK, skipped=3), so the host was not in its slow state. Another job was using a different card when this one started. Load average (1 minute) was 6.3 when the full suite started and 2.1 when it ended.
 
 ### Runs
 | run | result |
