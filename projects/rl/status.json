@@ -8,7 +8,7 @@
   "ext_type": "torch-extension",
   "stage": "review-passed",
   "adopted_at": "2026-11-06T02:24:49Z",
-  "updated_at": "2026-11-21T02:37:34Z",
+  "updated_at": "2026-12-23T08:52:06Z",
   "head_sha": "d3b67c350ca22523b4c768af9b5d24a42ea79c09",
   "depends_on": [],
   "porting": null,
@@ -41,11 +41,11 @@
     "linux-gfx942": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "845ee50d3feb81e21555cfa61dfa871df7eb935e",
+      "validated_sha": "d3b67c350ca22523b4c768af9b5d24a42ea79c09",
       "failed_sha": null,
       "started_at": "2026-11-20T22:36:19Z",
-      "completed_at": "2026-11-21T01:11:48Z",
-      "updated_at": "2026-11-21T01:11:48Z",
+      "completed_at": "2026-12-23T08:52:06Z",
+      "updated_at": "2026-12-23T08:52:06Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -60,7 +60,19 @@
         "last_session_at": null
       },
       "last_agent": "reviewer",
-      "state": "completed"
+      "state": "completed",
+      "validated_prior": [
+        "845ee50d3feb81e21555cfa61dfa871df7eb935e"
+      ],
+      "carry_forward": {
+        "from": "845ee50d3feb81e21555cfa61dfa871df7eb935e",
+        "to": "d3b67c350ca22523b4c768af9b5d24a42ea79c09",
+        "method": "binary-equiv",
+        "class": "mixed",
+        "detail": "setup.py delta only adds -std to the hipcc -E probe; read in full. Both shas built at one path on MI300X: codeobj_diff identical, compile command lines identical, probe answers identical (devel builds",
+        "at": "2026-12-23T08:52:06Z",
+        "host_checked": true
+      }
     },
     "linux-gfx950": {
       "blocked": false,

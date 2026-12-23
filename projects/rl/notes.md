@@ -597,3 +597,43 @@ Documented install: `utils/timeit.sh rl compile -- python -m pip install -v --no
 CPU-regression skips are upstream Windows/dependency skips (fork unavailable on Windows, distributed prototype on Windows, ray not installed, etc.); none touch the port's code. Not run: Triton RNN tests (out of scope), test dirs outside `test/rb` (plan's regression subset is `test/rb`; Linux ran the same, 4500 passed with xdist, here fewer tests are collected because of Windows skips and no xdist). Editable install still binds to `0.15.0+gd3b67c35` with the 4 `Cuda*` classes after the test_setup run.
 
 CUDA gate: not run here (no nvcc); passed at this head on the mi355 host. Verdict: pass. Nothing pushed to the fork.
+
+## Validation 2026-12-23 (validator, linux-gfx942 fleet job, MI300X, wave64): head d3b67c35, carried forward
+
+Head `d3b67c350ca22523b4c768af9b5d24a42ea79c09` = reviewed_sha; this platform's last completed validation was `845ee50d`. Result: **carry-forward, `binary-equiv --host-checked`**, with this platform's recorded recipe also rerun at the head as extra evidence (all passed). Fresh clone of `moat-port`; `git status --porcelain` empty at the end. No upstream PR is open; nothing was pushed to the fork.
+
+Host setting: every GPU process ran with `GPU_PINNED_MIN_XFER_SIZE=100000`, because this host's amdgpu driver has a KFD SVM race that can leave part of a pageable host buffer unwritten after a device-to-host copy (plan `rocm-mi300x-host-copy-partial-write.md`). It is a driver workaround for this host, not something the port needs. Also `HIP_VISIBLE_DEVICES=5` (dispatcher pin), `ulimit -c 0`, `timeout` around every GPU run.
+
+Environment: the recipe of the 2026-11-21 validations with `device-gfx942` (`zz-base-links.pth` moved to `$FLEET_VENV/zz-base-links.pth.disabled`, `rocm-sdk init`): torch 2.15.0+rocm10.2.0, `torch.version.hip` 7.17.26434, `ROCM_HOME` = `_rocm_sdk_devel`, tensordict 0.15.7 (0.15.6 in porter round 1), pytest 9.2.0, Python 3.11.18.
+
+### The delta on this platform
+`python3 utils/moatlib.py classify rl 845ee50d... d3b67c35...`: `class=mixed` (`setup.py`, `test/test_setup.py`). Read in full: one new argument, `-std=c++20`/`-std=c++17`, on the `hipcc -E` probe in `_hipcc_error()`, its comment and docstring, and one new test. Nothing the extension is compiled from changed. The flag can affect a build only through the probe's yes/no answer, so both answers were checked here.
+
+- Both commits built one after the other at the same scratch path, each into its own output directory: `PYTORCH_ROCM_ARCH=gfx942 MAX_JOBS=48 python setup.py -v build_ext --build-lib <out> --build-temp <tmp>`, rc=0 each, no "Skipping TorchRL" line. `python3 utils/codeobj_diff.py <out-845ee50d> <out-d3b67c35>`: `verdict=identical` (exported symbols and device ISA identical, 610 exports). The `.so` sha256 values differ; the cause was not looked into.
+- The hipcc and `c++` compile command lines are the same in both logs apart from the temp directory name and ninja's `[1/3]`/`[2/3]` order; both carry `-std=c++20` from torch.
+- Probe answer with each commit's `setup.py`: devel SDK -> no error, `_should_build_cuda()` True; core-only (`ROCM_HOME` set to `_rocm_sdk_core` in both setup.py and `torch.utils.cpp_extension`) -> False with the same warning, `HIPContextLight.h:11:10: fatal error: 'hipsparse/hipsparse.h' file not found`. Same answers at both commits. Gate decision only; the core-only build itself was not repeated here.
+
+### Recorded recipe at the head
+Build: `PYTORCH_ROCM_ARCH=gfx942 MAX_JOBS=48 $FLEET_VENV/bin/python -m pip install -v --no-build-isolation --no-deps -e projects/rl/src` (via `timeit.sh rl compile`), rc=0, `torchrl-0.15.0+gd3b67c35`, build info `"hip_version": "7.17.26434", "force_cuda": false, "build_cuda": true`; `torchrl._torchrl` has `Cuda{Min,Sum}SegmentTreeFp{32,64}`.
+
+| command (`--rootdir=projects/rl/src`, via `timeit.sh rl test`; the suites ran at the same time) | result |
+|---|---|
+| `pytest -q -rs test/rb/test_prioritized.py` | 36 passed, 0 skipped |
+| `pytest -q -rs test/rb/test_storages.py -k cuda` | 8 passed, 162 deselected, 0 skipped |
+| `TORCHRL_SMOKE_REQUIRE_CUDA_EXT=1 pytest -q -rs test/smoke_test.py` | 2 passed |
+| `pytest -q -rs test/test_setup.py -k "not install_no_deps"` | 23 passed, 2 deselected, 0 skipped |
+| `pytest -q -rs test/rb -m gpu` | 53 passed, 1 skipped (`test_rb_distributed.py:413` ray required), 5508 deselected |
+| CPU regression: `HIP_VISIBLE_DEVICES= CUDA_VISIBLE_DEVICES= OMP_NUM_THREADS=4 pytest -q -rs test/rb -n 32` | 4517 passed, 1045 skipped, 0 failed |
+
+The CPU total is the same 5562 as before, with 17 tests moved from skipped to passed. `zstandard` is installed in this venv and no skip names it any more, which is the likely reason; the earlier per-test skip list is not kept, so that is an inference. No skip in the GPU runs says the extension was not built.
+
+Not run: the two `install_no_deps` cases (not in this platform's recipe; they passed at this head on gfx950) and the Triton RNN tests (question 0 unruled).
+
+CUDA gate: already passed at this head ("CUDA compile check (nvcc) at d3b67c35"). `python3 utils/jargon.py --port rl` clean; the ROCm build is documented in README.md, CONTRIBUTING.md and docs/source/index.rst.
+
+### Open questions for jeff, still unruled (checked 2026-12-23)
+`pr-ready rl` is held only by the first two (`surface.json` entries owed). Upstream `main` is 96 commits past the port's base; of the files this port or question 0 touches, only `README.md` changed.
+0. Triton `tanh` fix (porter round 1 question 0, reviewer input 2026-11-21). Recommendation: a separate upstream PR; it is independent of the build change and needs per-architecture handling of explicit `tf32` precisions.
+1. ROCm wheel lane (planning section). Recommendation: option (b), leave `.github/` alone and propose the flip in the PR body.
+2. Fork default branch is still `main`. Recommendation: set it to `moat-port`, per the standing rule.
+3. Windows without ninja (reviewer round 4 input): torch passes hipcc no `-std=` there, so the install fails loudly. Recommendation: leave the port as it is and report it to pytorch.
