@@ -4029,3 +4029,28 @@ python -m pip install --no-deps --force-reinstall dist/warp_lang-1.18.0+rocm10.2
 ### For jeff
 1. Is the one-GPU validation enough for this platform at `be309f82`, or do you want a two-GPU session here too (the plan's row for linux-gfx1201 names one, and GL interop under GLX)? The platform is recorded `completed` on the full one-GPU suite, which is what this job was dispatched for. A two-GPU run needs a `0,1` pin and `c3:00.0` freed.
 2. Host upkeep: `c3:00.0` holds 12.2 GB and `e3:00.0` 2.9 GB with no process visible from this container. Check for holders from the host before the next gfx1201 job.
+
+## Evidence session (linux-gfx1250, evidence only): be309f82, default and strict mode
+
+2026-12-23, requested by jeff Daily under "Ruling: Q1 (gfx1250 hold)". Fleet job `mi450-20261223-060720-warp118-gfx1250-prompt`, dispatcher pin `HIP_VISIBLE_DEVICES=0`.
+
+**Result: NOT RUN. The GPU was in use by a process outside this container, so the session stopped at the pre-check, as the request says to. There is no gfx1250 evidence for `be309f82` yet, in either mode; the evidence Q1 asks for is still owed.** This says nothing about the port. Nothing was cloned, installed in the venv, built or run on the GPU. No lock, no platform state change, no fork push, nothing filed. No `notes-evidence-gfx1250-scripts.md` was written, because no script was run.
+
+### What the pre-check found (14:12-14:13 UTC)
+- `sudo fuser -v /dev/kfd` printed nothing (rc 1), but it cannot answer the question here: the container has its own PID namespace, so `fuser` sees only this container's processes. (`fuser` was missing; `psmisc` was installed in the container with apt.)
+- `/sys/class/kfd/kfd/proc`, which lists the host's KFD processes, showed activity on the host's only GPU (KFD gpu_id 56179, gfx_target_version 120500). No process of this job had opened the GPU for compute work. Seen one after another: 3088344 (listed only, not inspected), then 3089966 (2 compute queues, 1,815,875,584 bytes of VRAM), 3091552 (2 queues, 878,071,808), 3091886 (2 queues, 1,815,875,584) and 3093692 (2 queues, 775,917,568).
+- 12 samples 5 s apart, 14:12:27 to 14:13:22: a process with queues in 3 of them, and none in the last 6. `gpu_busy_percent` was 100 in one of the 3 and 75-77 in all the others, including those with no queue listed. `mem_info_vram_used` was 177,008,640 bytes with no queue-holding process. The pattern looks like a program or test loop starting short GPU processes; the owner and the program were not identified, since those PIDs are not visible from here.
+- One more entry, 200042 (since 07:03:57 UTC), stayed throughout with 0 queues and 0 bytes of VRAM on this GPU.
+- The GPU was not watched further to wait for a gap. A gap between those short processes would not have made it idle, and sharing it would have made failures, stalls and timings impossible to attribute.
+
+### The pre-check to use next time
+```
+for p in /sys/class/kfd/kfd/proc/*; do echo "$(basename $p) queues=$(ls $p/queues | wc -l) vram=$(cat $p/vram_* | tr '\n' ' ')"; done
+```
+Run it several times over a minute, before each GPU step, beside `fuser`. warp-1.17's gfx1250 session recorded only the `fuser` check for foreign holders; whether that session was also in a separate PID namespace is not recorded, so nothing is concluded about its results.
+
+### Still to do (all of the session)
+Fork clone at `be309f82`, ROCm 10.2 venv, build for `gfx1250,gfx1250-strict`, banner and device checks, the full suites and the items alone in both modes, `segsort_many.py` to 100,000,000 segments, and the per-test comparison with 1.17's gfx1250 results and the four Linux validations at `be309f82`.
+
+### Question for jeff
+The GPU was busy with work from outside this container. Whose is it, and when is the GPU free, so that this job can be dispatched again? If the host cannot be freed, does the 1.18 Linux wheel wait for this run, or ship `gfx1250` and `gfx1250-strict` without it?
