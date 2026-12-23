@@ -348,6 +348,53 @@
         }
       }
     },
+    "pr_split": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "prs",
+        "by",
+        "at"
+      ],
+      "properties": {
+        "prs": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "type": "object",
+            "required": [
+              "url",
+              "number",
+              "merged_at"
+            ],
+            "properties": {
+              "url": {
+                "type": "string",
+                "minLength": 1
+              },
+              "number": {
+                "type": "integer"
+              },
+              "merged_at": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "by": {
+          "type": "string",
+          "minLength": 1
+        },
+        "at": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        }
+      }
+    },
     "published_sha": {
       "type": [
         "string",
@@ -370,6 +417,40 @@
           "type": "string"
         },
         "to": {
+          "type": "string"
+        },
+        "by": {
+          "type": "string",
+          "minLength": 1
+        },
+        "at": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        }
+      }
+    },
+    "pr_squash_accepted": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "from",
+        "to",
+        "tree",
+        "by",
+        "at"
+      ],
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        },
+        "tree": {
           "type": "string"
         },
         "by": {
@@ -699,6 +780,46 @@
         }
       }
     },
+    "upstream_tag": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1
+    },
+    "upstream_tag_ruling": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "tag",
+        "by",
+        "at"
+      ],
+      "properties": {
+        "tag": {
+          "type": "string",
+          "minLength": 1
+        },
+        "previous": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "by": {
+          "type": "string",
+          "minLength": 1
+        },
+        "at": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      }
+    },
     "delivery": {
       "type": [
         "object",
@@ -775,6 +896,32 @@
           "type": "array",
           "items": {
             "type": "object"
+          }
+        },
+        "rocm_builds": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "validations": {
+                "type": "object"
+              },
+              "assets": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "approved_by": {
+                "type": "string"
+              },
+              "approved_at": {
+                "type": "string"
+              },
+              "recorded_as": {
+                "type": "string"
+              }
+            }
           }
         }
       }

@@ -20,6 +20,8 @@ Contents:
 - Cover both wavefront widths and each OS the project supports: at least one wave64 (CDNA) GPU, one wave32 (RDNA) GPU, and Windows when the project builds there. Any GPU of the right family covers its width; each validates the same branch independently.
 - Validating on another architecture should not introduce a NEW commit for anything non-essential; if that arch needs no code change, leave the branch untouched. When a fix IS genuinely necessary (e.g. configurable arch), put it in a NEW commit on top -- NEVER amend a commit another arch has already validated: the amended commit is no longer the one that was tested, so every passed arch has to test again. A new commit is cheap by comparison, and one that changes only documentation, comments or formatting, or leaves the HIP code objects byte-identical, needs no new GPU run.
 - A CPU-only docker build (a `rocm/dev-ubuntu-24.04:<version>-complete` image) proves the code compiles and links under ROCm. It cannot observe any fault-class bug, since no GPU runs, so it is never a validation gate. Do NOT wire it into CI that appears to gate the port: a workflow that proves nothing and emails failure noise at whoever watches the repository is pure cost. Run a CPU-only docker build locally if you want a manual compile check.
+- Problem size is a coverage axis too. A project's tests usually run its smallest configuration, and code paths that only exist at larger sizes are never executed: llm.c's tests use C=768, while its `layernorm_forward` asks for more than 64 KiB of LDS from C=1639 (FP32), which fails on gfx942 and aborts before the project's own fallback (platform-limits.md, "Kernels that opt in to more than 64 KB of shared memory per block"), so a port that passed every test crashes on the first wider model. Before calling a port validated, find the size-dependent branches (`MaxDynamicSharedMemorySize` opt-ins, kernel selection by size, workspace sizing) and run one configuration past each threshold the project supports. A dependency that picks kernels by size is the same trap (faults-wavefront.md, the reachability note under "Lane masks and ballots").
+- ROCm versions are a coverage axis too. Build and run the suite on the CURRENT ROCm release as well as the one the port was developed against (and the oldest one the README claims). HIP headers add APIs between releases, so a compat header that fills in something an older ROCm lacks can stop compiling on a newer one. An llm.c port validated only on ROCm 7.2.x defined `cg::plus`/`less`/`greater` in its shim, and one test target does not build on the releases that ship them. Gate such stand-ins on a feature test or `HIP_VERSION_*`, not the ROCm number (SKILL.md, "ROCm version numbers in this skill"). A container per release (`rocm/dev-ubuntu-24.04:<ver>`) on the same GPU is enough when the host's kernel driver is within each release's supported range (the ROCm user/kernel-space compatibility matrix); otherwise update the driver first.
 - For a GUI, viewer or otherwise interactive port, a standalone synthetic kernel test is a SMOKE CHECK, never a validation. Launch the real binary, drive its default scene, and assert on the state the application itself computes (visible geometry, panel values, a per-frame NaN/extent count read back from the live buffers) -- a headless host cannot do this, so route such a project to a platform with a display rather than substituting a kernel test. Velvet was signed off on four platforms against a synthetic kernel program that never constructed the solver's parameter struct, never entered the solve loop and never opened the window; two defects that made the application useless (all simulation parameters zeroed, and a graphics-interop copy that silently transferred nothing) survived every one of those validations and were found the first time anyone ran the actual executable. If the project ships screenshots or a demo scene, reproducing one IS the test.
 - gfx90a and gfx942 are CDNA (wave64); the gfx11xx/gfx12xx parts are RDNA (wave32). A change that passes on one width can still fail on the other via the warp-size class, which is why each arch validates on its own hardware rather than inheriting a result.
 
@@ -314,6 +316,16 @@ artifact is present, never that it is the whole difference. Only the same-direct
 LLVM tools under `<sdk>/lib/llvm/bin` and no `/opt/rocm`. (TurboFNO, gfx90a, a ROCm 7.14
 TheRock nightly, 2026-08)
 
+The CUDA side has its own traps. nvcc's device code can differ between identical compiles:
+cicc (CUDA 12.8) gave 4 distinct PTX outputs from 6 identical invocations on one preprocessed
+file (an Eigen eigensolver kernel file; register numbering, and one pair of scalar loads
+against a vector load). So a PTX or cubin difference before and after a change is not proof
+that the device code changed. Compare the preprocessed input first (`nvcc --keep`, the
+`.cpp1.ii`); if it matches, or differs only by unused code, run cicc several times on each
+input and see whether the output sets overlap. Build both trees at the same absolute path
+here too: nvcc's internal-linkage symbol names hash the path and the file content, so every
+such symbol differs otherwise. (GPU_IPC)
+
 ## What a pass does not prove
 
 ### A passing assertion COUNT is not a list of what was tested
@@ -374,6 +386,18 @@ a real one; the dispatch count was right both times. Three follow-ons:
   corroboration than a second "it is nonzero"; a mismatch with no code difference between
   the two runs is a signal worth chasing. (colmap)
 
+### An onnxruntime GPU provider that fails at session creation falls back to the CPU silently
+
+A script that asks for `MIGraphXExecutionProvider` (or any GPU provider) can run, return correct
+numbers and be slow: onnxruntime's Python API retries on `CPUExecutionProvider` when the
+requested provider fails to initialize, and the `EP Error ... Falling back to
+['CPUExecutionProvider'] and retrying` block is easy to miss in a long log. Assert that
+`session.get_providers()[0]` is the GPU provider in validation runs, and look for the provider's
+own compile log (`[MIGraphX EP] ... Model Compile: Begin`). A MIGraphX built from an older tag
+than the SDK can also fail its run-time kernel compiles with `-Werror,-Wdeprecated-attributes`
+under a newer clang; MIGraphX appends `MIGRAPHX_GPU_HIP_FLAGS` to that compile
+(`-Wno-deprecated-attributes`). (wenet, onnxruntime-migraphx 1.27.1)
+
 ### Read what the project's own cross-backend checker actually compares
 
 A project that ships a "compare backend A against backend B" harness makes an attractive gate, but check which outputs it compares before trusting a pass, and check whether the test INPUT can reach the code you changed at all.
@@ -388,6 +412,24 @@ When the gate cannot see the path, find a second observable rather than reportin
 The decisive form of this evidence is a BASE CONTROL: rebuild the pre-fix source and show the gate passing while the second observable is wrong. On lc0 the pre-fix build passed 34/34 on a moves-left net and simultaneously reported moves left 72 against the CPU reference's 82 in fp16. That single pair is what turns a reviewer's argued finding into a measured one, and it costs one file's recompile when the fix is one file.
 
 Watch the precision variant too: a gate pinned to the fp32 backend can miss a defect that only exists in the fp16 one, and fp16 is often what the auto-selecting backend actually gives users. lc0 registers `hip` as fp32 and `hip-fp16` as half, and `hip-auto` picks half on every gfx11 part, so the recorded fp32 gate command was not testing the configuration users run. Expect an fp16-vs-CPU comparison to fail tight tolerances on ordinary rounding (policy relative 3.4e-02 here) and read the error MAGNITUDE rather than the pass/fail bit: rounding sits orders of magnitude below a corrupted-constant signature.
+
+### A single run inside a tolerance does not show the result is reproducible
+
+A port that is bit-reproducible on wave64 can be non-reproducible on wave32 while every
+single-run check still passes: a check that holds a result to a baseline within a tolerance
+passes both states of a two-state result 0.09 A apart. Before calling a new wavefront width
+validated, run the same input in several fresh processes and compare the outputs in place (for
+coordinates, without superposition). Choose the project's most chaotic input, because a small
+nondeterministic perturbation is amplified there and invisible on a well-determined one (one
+structure-prediction job landed 25 A away each run while a 68-residue protein moved 0.09 A).
+In a long-lived server process the same thing can show as a few hundredths of an angstrom of
+apparent carried state between requests. Three discriminators localize it in minutes without
+a debugger: the project's full-f32 path (reproducible there means the f16 kernels or the
+library's solution choices are the suspects), `AMD_SERIALIZE_KERNEL=3 AMD_SERIALIZE_COPY=3`
+(unchanged means it is not stream ordering), and the libraries' own logs
+(`HIPBLASLT_LOG_MASK=32` for which solutions ran, `ROCBLAS_LAYER=4` for `atomics_mode`). Log
+the BLAS solution choice before reading any kernel for a wave32 hazard: libraries.md, "rocBLAS
+hands some GEMMs to hipBLASLt", was the cause in the case seen. (colabfold-cuda, gfx1201)
 
 ## A project with no tests
 

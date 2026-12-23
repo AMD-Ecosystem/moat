@@ -1,0 +1,434 @@
+{
+  "schema_version": 1,
+  "items": [
+    {
+      "id": "warp-tile-fft-non-pow2-gpu",
+      "kind": "feature-port",
+      "component": null,
+      "summary": "GPU tile_fft for non-power-of-two sizes on HIP: without libmathdx the GPU path supports only power-of-two sizes divisible by block_dim and raises ValueError otherwise (builtins.py:13435-13448); ROCm has no device-callable FFT, so closing the gap means an in-tree Bluestein or direct-DFT path upstream does not have",
+      "refs": [
+        "projects/warp-1.14/plan.md Q1"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-11-18T18:24:31Z",
+      "decided": {
+        "choice": "defer",
+        "by": "jeffdaily",
+        "at": "2026-11-18T18:24:52Z",
+        "note": "2026-11-18: defer, ship upstream's no-libmathdx behaviour in 1.14.0+rocm.0 and name the gap in the release notes"
+      }
+    },
+    {
+      "id": "warp-hip-conditional-graph-nodes",
+      "kind": "feature-port",
+      "component": null,
+      "summary": "Conditional graph nodes on HIP: capture_if/capture_while inside a graph capture need cudaGraphAddNode conditional nodes (CUDA 12.4+), which HIP 7.14 does not have; the port reports them unsupported as upstream does for older CUDA. Adopt native HIP conditional nodes if ROCm ever ships them",
+      "refs": [
+        "projects/warp-1.14/plan.md Q4"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-11-18T18:55:17Z",
+      "decided": {
+        "choice": "defer",
+        "by": "jeffdaily",
+        "at": "2026-11-18T18:55:18Z",
+        "note": "2026-11-18: report unsupported on HIP exactly as upstream does for old CUDA; HIP's plans are unknown and it may be a hardware limitation, so not expected soon"
+      }
+    },
+    {
+      "id": "warp-hip-clang-jit",
+      "kind": "feature-port",
+      "component": null,
+      "summary": "Clang/LLVM GPU compiler options on HIP: wp.config.llvm_cuda (kernels JIT-compiled by the bundled Clang/LLVM instead of the vendor runtime compiler) and the --clang-build-toolchain build option are NVPTX-only; the bundled LLVM has no AMDGPU target. The port makes both fail with a clear error on HIP. Supporting them would mean building and shipping LLVM with the AMDGPU backend and ROCm device libraries; hipRTC is already Clang-based, so there is no known AMD use case",
+      "refs": [
+        "projects/warp-1.14/plan.md Q7"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-11-18T20:07:55Z",
+      "decided": {
+        "choice": "defer",
+        "by": "jeffdaily",
+        "at": "2026-11-18T20:08:21Z",
+        "note": "2026-11-18: do not port it in this line, and make both switches fail clearly instead of misbehaving"
+      }
+    },
+    {
+      "id": "rocprim-radix-sort-u64-end-bit-64",
+      "kind": "rocm-bug-report",
+      "component": "rocPRIM",
+      "summary": "rocPRIM 4.8 (ROCm 10.2 rocm-sdk wheels), gfx950: hipcub::DeviceRadixSort::SortKeys on uint64_t keys returns output that is not sorted by the selected bits when end_bit == 64 and begin_bit > 0 (tested 1, 4, 8, 16, 24, 31, 32, 33, 40) for more than 1024 keys; [0,64), [0,63), [1,63), [16,48), [32,56), [32,63) are correct. cuBQL's GPU builders sort {primID,nodeID} with bits [32,64), so leaves with several primitives were built wrong (Warp test_mesh_query_ray_count_intersections, cubql leaf size 4, 1337/5000 rays). Port works around it by sorting [0,64) under __HIPCC__ in the vendored sah_builder.h; sm_builder.h, elh_builder.h and rebinMortonBuilder.h (not used by Warp) have the same [32,64) sort, and upstream cuBQL's HIP path is affected too",
+      "refs": [
+        "projects/warp-1.14/notes.md (Phase 2, rocPRIM radix sort)"
+      ],
+      "status": "filed",
+      "upstream_issue": "https://github.com/ROCm/rocm-libraries/issues/16299",
+      "created_at": "2026-11-18T22:37:15Z",
+      "decided": {
+        "choice": "now",
+        "by": "jeffdaily",
+        "at": "2026-11-19T00:44:56Z",
+        "note": "2026-11-18: report it; standalone reproducer and draft first, Jeff files"
+      }
+    },
+    {
+      "id": "hip-mallocasync-null-stream-during-capture-segfault",
+      "kind": "rocm-bug-report",
+      "component": "HIP",
+      "summary": "HIP 7.17 (ROCm 10.2 wheels), gfx950: hipMallocAsync on the null stream (0) while another stream of the device is being captured in global mode segfaults inside libamdhip64 instead of returning an error (CUDA returns cudaErrorStreamCaptureImplicit). Seen through cuBQL's refit, which ran on stream 0 during a Warp graph capture (mesh with bvh_constructor=cubql, refit inside wp.ScopedCapture). The port now passes Warp's current stream to cuBQL's refit, which avoids the null stream; the HIP crash itself is unfixed",
+      "refs": [
+        "projects/warp-1.14/notes.md (Phase 3)",
+        "https://github.com/ROCm/rocm-systems/issues/13636#issuecomment-6998834578"
+      ],
+      "status": "filed",
+      "upstream_issue": "https://github.com/ROCm/rocm-systems/issues/16184",
+      "created_at": "2026-11-18T23:07:23Z",
+      "decided": {
+        "choice": "now",
+        "by": "jeffdaily",
+        "at": "2026-11-19T00:44:58Z",
+        "note": "2026-11-18: report it; standalone reproducer and draft first, Jeff files"
+      }
+    },
+    {
+      "id": "hip-module-occupancy-ignores-launch-bounds",
+      "kind": "rocm-bug-report",
+      "component": "HIP",
+      "summary": "HIP 7.17 (ROCm 10.2 wheels), gfx950: hipModuleOccupancyMaxPotentialBlockSize suggests 1024 threads for a hipRTC-compiled kernel declared __launch_bounds__(128), whose hipFuncGetAttribute(HIP_FUNC_ATTRIBUTE_MAX_THREADS_PER_BLOCK) is 128; a launch with the suggested size would fail. Passing the attribute as blockSizeLimit gives 128 (grid 4096). The port clamps the limit in its occupancy wrapper (cuda_util.cpp)",
+      "refs": [
+        "projects/warp-1.14/notes.md (Phase 3)"
+      ],
+      "status": "filed",
+      "upstream_issue": "https://github.com/ROCm/rocm-systems/issues/16182",
+      "created_at": "2026-11-18T23:07:23Z",
+      "decided": {
+        "choice": "now",
+        "by": "jeffdaily",
+        "at": "2026-11-19T00:44:57Z",
+        "note": "2026-11-18: report it; standalone reproducer and draft first, Jeff files"
+      }
+    },
+    {
+      "id": "hip-graph-memcpy-host-graph-alloc-device-mismatch",
+      "kind": "rocm-bug-report",
+      "component": "HIP",
+      "summary": "HIP 7.17 (ROCm 10.2 wheels), 2x gfx942: a captured hipMemcpyAsync between pinned host memory and memory allocated in the same capture (hipMallocAsync) makes hipGraphInstantiateWithFlags return hipErrorNotSupported (801) unless the capture device is 0 and the pinned buffer was allocated with device 0 current (D2H also works when both are device 1); on capture device 0 with the pinned buffer allocated on device 1, H2D segfaults the process. Copies to plain hipMalloc memory are unaffected. Warp's in-capture tests on a non-primary ordinal (test_sparse and test_fem_integrate test_capturability_cuda_1, test_graph test_cuda_graph_alloc_transient_stream_cuda_1) fail with error 801 in wp_cuda_graph_create_exec; the earlier AMD port hid this by limiting those tests to ordinal 0. Standalone reproducer h2d2.hip and the full matrix in the notes",
+      "refs": [
+        "projects/warp-1.14/notes.md (Evidence session linux-gfx942, finding C1)"
+      ],
+      "status": "filed",
+      "upstream_issue": "https://github.com/ROCm/rocm-systems/issues/16188",
+      "created_at": "2026-11-19T01:19:49Z",
+      "decided": {
+        "choice": "now",
+        "by": "jeffdaily",
+        "at": "2026-11-19T05:10:18Z",
+        "note": "2026-11-18: report it; reproducer confirmed on current ROCm and draft first, Jeff files"
+      }
+    },
+    {
+      "id": "hip-mempool-set-access-cannot-revoke",
+      "kind": "rocm-bug-report",
+      "component": "HIP",
+      "summary": "HIP 7.17 (ROCm 10.2 wheels), 2x gfx942: hipMemPoolSetAccess on device 0's default pool grants peer access to device 1 (hipMemAccessFlagsProtReadWrite, hipMemPoolGetAccess then reports 3) but revoking it with hipMemAccessFlagsProtNone returns hipErrorInvalidDevice (101), with or without outstanding allocations, and access stays granted. CUDA documents ProtNone as revoking access. Warp's wp_cuda_set_mempool_access_enabled is correct; test_mempool_access and test_unified_memory's mempool-state peer test fail on it (error 101, Failed to disable memory pool access). Standalone reproducer poolacc.hip in the notes",
+      "refs": [
+        "projects/warp-1.14/notes.md (Evidence session linux-gfx942, finding C2)"
+      ],
+      "status": "filed",
+      "upstream_issue": "https://github.com/ROCm/rocm-systems/issues/16189",
+      "created_at": "2026-11-19T01:19:49Z",
+      "decided": {
+        "choice": "now",
+        "by": "jeffdaily",
+        "at": "2026-11-19T05:10:19Z",
+        "note": "2026-11-18: report it; reproducer confirmed on current ROCm and draft first, Jeff files"
+      }
+    },
+    {
+      "id": "hip-graph-multi-device-kernel-nodes",
+      "kind": "rocm-bug-report",
+      "component": "HIP",
+      "summary": "HIP 7.17 (ROCm 10.2 wheels), 2x gfx942: a stream capture that forks from a device-0 stream to a device-1 stream and launches a kernel on each device makes hipGraphInstantiate return hipErrorNotSupported (801); the same capture with kernels on device 0 only (with or without a peer copy from device 1) instantiates. CUDA supports kernel nodes for several devices in one graph. Warp's test_streams test_stream_arg_graph_mgpu and test_stream_scope_graph_mgpu fail on it once peer access is detected (they skip on hosts where Warp's IOMMU heuristic reports no peer-to-peer). Report as a defect, or record as a documented limitation if HIP declares it one. Standalone reproducer mdev.hip described in the notes",
+      "refs": [
+        "projects/warp-1.14/notes.md (Evidence session linux-gfx942, finding C3)"
+      ],
+      "status": "superseded",
+      "upstream_issue": null,
+      "created_at": "2026-11-19T01:19:49Z",
+      "decided": {
+        "choice": "now",
+        "by": "jeffdaily",
+        "at": "2026-11-19T05:10:20Z",
+        "note": "2026-11-18: report it; reproducer confirmed on current ROCm and draft first, Jeff files"
+      },
+      "closed": {
+        "as": "superseded",
+        "reason": "2026-11-18: not filed; AMD already declined multi-device graphs in ROCm/clr#113 (not supported, not on the roadmap). The port keeps skipping the affected tests with a message naming the HIP limitation, and the release notes state it.",
+        "by": "jeffdaily",
+        "at": "2026-11-19T06:20:26Z",
+        "superseded_by": "https://github.com/ROCm/clr/issues/113"
+      }
+    },
+    {
+      "id": "amdgpu-earlycse-sqrt-keeps-fpmath",
+      "kind": "rocm-bug-report",
+      "component": "LLVM (AMD clang)",
+      "summary": "AMD clang 24 (ROCm 10.2 wheels, hipRTC and offline -O3), gfx950: when one function computes __fsqrt_rn(x) (llvm.sqrt.f32 with !fpmath 3.0, the approximate native sqrt) and sqrtf(x) (llvm.sqrt.f32 without !fpmath, correctly rounded) of the same value, EarlyCSE merges the two calls and keeps the !fpmath tag, so sqrtf becomes the approximation: 2535452 of the 16777216 floats in [1,4) off by 1 ulp, against 0 when sqrtf is alone or at -O0. The merged call should drop !fpmath (the most generic of the two). Seen through a Warp user snippet that used both; Warp's own wp.sqrt is unaffected unless a snippet in the same function uses __fsqrt_rn. Standalone reproducer sq3.hip in the notes; not checked against upstream LLVM main",
+      "refs": [
+        "projects/warp-1.14/notes.md (Porting session 5, __frsqrt_rn)"
+      ],
+      "status": "filed",
+      "upstream_issue": "https://github.com/ROCm/llvm-project/issues/5528",
+      "created_at": "2026-11-19T01:28:49Z",
+      "decided": {
+        "choice": "now",
+        "by": "jeffdaily",
+        "at": "2026-11-19T05:10:21Z",
+        "note": "2026-11-18: report it; reproducer confirmed on current ROCm and draft first, Jeff files"
+      }
+    },
+    {
+      "id": "hip-memcpy3d-async-pageable-host-read-after-return",
+      "kind": "rocm-bug-report",
+      "component": "HIP",
+      "summary": "HIP 7.17 (ROCm 10.2 wheels), gfx1100 (W7800): hipDrvMemcpy3DAsync and the runtime hipMemcpy3DAsync from pageable (malloc) host memory into a hipArray still read the host buffer after the call returns: overwriting the buffer right after the call and then synchronizing leaves every element of the array with the overwritten value (1D w=32/256/4096, 2D 2x2/64x64/1024x1024; runtime API 2048 of 2048 wrong). Linear hipMemcpyAsync H2D stages pageable memory correctly (0 bad). CUDA stages pageable memory before an async copy returns, and Warp relies on that: textures built from NumPy data had their first 16 bytes replaced by glibc free-list pointers once the temporary host copy was freed. Warp now synchronizes the stream after a host-side 3D copy outside a capture. Reproducer m3d_pageable.cpp in the notes",
+      "refs": [
+        "projects/warp-1.14/notes.md (Evidence session 2 linux-gfx1100, Finding 2; Porting session 6)"
+      ],
+      "status": "filed",
+      "upstream_issue": "https://github.com/ROCm/rocm-systems/issues/16190",
+      "created_at": "2026-11-19T02:16:11Z",
+      "decided": {
+        "choice": "now",
+        "by": "jeffdaily",
+        "at": "2026-11-19T05:10:22Z",
+        "note": "2026-11-18: report it; reproducer confirmed on current ROCm and draft first, Jeff files"
+      }
+    },
+    {
+      "id": "hip-drv-memcpy3d-async-not-captured",
+      "kind": "rocm-bug-report",
+      "component": "HIP",
+      "summary": "HIP 7.17 (ROCm 10.2 wheels), gfx1100 (W7800): hipDrvMemcpy3DAsync on a stream capturing in global mode returns success but copies immediately and adds no node to the graph (device->array->device: graph has 0 nodes, the copy has happened before instantiation, a replay after changing the source copies nothing, 2048 of 2048 wrong). The runtime hipMemcpy3DAsync captures correctly (2 memcpy nodes, replays right, all three capture modes, 1 and 4 channels). Related: hipArray3DGetDescriptor returns hipErrorStreamCaptureUnsupported during a global capture and invalidates it. Warp now routes its 3D texture copies through hipMemcpy3DAsync with element sizes recorded at array creation. Reproducer m3d_capture.cpp in the notes",
+      "refs": [
+        "projects/warp-1.14/notes.md (Evidence session 2 linux-gfx1100, Finding 3; Porting session 6)"
+      ],
+      "status": "filed",
+      "upstream_issue": "https://github.com/ROCm/rocm-systems/issues/16191",
+      "created_at": "2026-11-19T02:16:11Z",
+      "decided": {
+        "choice": "now",
+        "by": "jeffdaily",
+        "at": "2026-11-19T05:10:23Z",
+        "note": "2026-11-18: report it; reproducer confirmed on current ROCm and draft first, Jeff files"
+      }
+    },
+    {
+      "id": "hip-graph-autofree-relaunch-races-worker-memfree",
+      "kind": "rocm-bug-report",
+      "component": "HIP",
+      "summary": "HIP 7.17 (ROCm 10.2 wheels), Windows, gfx1151 (Radeon 8060S); also in rocm-systems develop: with no direct dispatch (the Windows default, 'Direct Dispatch: 0'), GraphExec::Run for a graph instantiated with hipGraphInstantiateFlagAutoFreeOnLaunch calls FreeAllMemory() and resets memalloc_nodes_ on the launching thread before launch_stream->finish(), while the worker thread may still run the previous launch's VirtualMemFreeNode::submit (allocation executed, kernel still running). The worker then frees memory the pool no longer owns ('Memory didn't belong to any pool!', hip_graph_internal.hpp:3823), memalloc_nodes_ underflows, and the next launches either return hipErrorInvalidValue from the repeat-launch check or crash with an access violation in amdhip64_7.dll + 0x160C6C on the worker thread. Standalone reproducer graph_autofree_race.hip (hipMallocAsync, 2 ms kernel, hipFreeAsync captured; 10 back-to-back launches) crashes on launch 2; synchronizing the stream before each hipGraphLaunch passes. Seen through Warp test_mesh_refit_graph (crash) and test_grouped_capture_bvh_rebuild (invalid argument). Warp now synchronizes before hipGraphLaunch on Windows (hip_compat.h). Fix would be to finish the stream (or wait for the previous launch) before FreeAllMemory, and make memalloc_nodes_ atomic",
+      "refs": [
+        "projects/warp-1.14/notes.md (Porting session 14)"
+      ],
+      "status": "filed",
+      "upstream_issue": "https://github.com/ROCm/rocm-systems/issues/16265",
+      "created_at": "2026-11-19T18:27:31Z",
+      "decided": {
+        "choice": "now",
+        "by": "Jeff Daily",
+        "at": "2026-11-19T19:26:59Z"
+      }
+    },
+    {
+      "id": "hip-graph-alloc-node-va-unregistered-on-worker",
+      "kind": "rocm-bug-report",
+      "component": "HIP",
+      "summary": "HIP 7.17 (ROCm 10.2 wheels), Windows, gfx1151 (Radeon 8060S); same code in rocm-systems develop: with no direct dispatch (the Windows default), a graph memory allocation node maps its allocation in GraphMemAllocNode::VirtualMemAllocNode::submit on the worker thread (first launch, and by reading every launch of an AutoFreeOnLaunch exec, since GraphExec::Run calls ReleaseCachedMapping which clears mapped_). submit calls amd::MemObjMap::RemoveMemObj on the reserved VA (registered by CreateCommand on the launching thread), then AllocateMemory and only then maps and registers the sub-object. Two consequences. (1) A call on another thread that validates a pointer into the allocation inside that window returns hipErrorInvalidValue: reproducer graph_alloc_first_launch.hip (capture hipMallocAsync + kernel, no free, AutoFreeOnLaunch, launch, hipMemcpyAsync 4 KiB D2H right after hipGraphLaunch) fails 5 of 5 at 1 MiB and 256 MiB; seen through Warp test_cuda_graph_alloc_transient_stream and test_map test_graph_capture; Warp now synchronizes after hipGraphLaunch on Windows (hip_compat.h). (2) Inside hipGraphLaunch: GraphMemsetNode::CreateCommand (launching thread) looks up its destination with getMemoryObjectForCurrentDevice WITHOUT WorkerThreadLock_ (GraphMemcpyNode1D::CreateCommand takes it around the same lookup, and submit holds it across the window), returns hipErrorInvalidValue, and the launch fails with 'Command creation for node id(N) failed!'. Reproducer graph_memset_first_launch.hip (two root branches: hipMallocAsync+hipMemsetAsync+kernel; hipMallocAsync+H2D hipMemcpyAsync; 1 MiB; one launch per process): 2 of 11 launches failed; without the memset node 0 of 21; under AMD_LOG_LEVEL=1 0 of 20. Seen through Warp test_cuda_graph_alloc_transient_stream (node id(3) = memset of the first allocation in Kahn launch order) and test_graph_alloc (single-stream: alloc 512 B, memset, kernels; 2 of 6 test_graph runs), and after such a failed launch the next Warp test hung. Fix: take WorkerThreadLock_ in GraphMemsetNode::CreateCommand like the memcpy node, and/or keep the VA registered (replace the entry atomically) while the alloc node maps physical memory. Warp skips test_cuda_graph_alloc_transient_stream on Windows HIP (9d9a6161).",
+      "refs": [
+        "projects/warp-1.14/notes.md (Porting session 15)"
+      ],
+      "status": "filed",
+      "upstream_issue": "https://github.com/ROCm/rocm-systems/issues/16277",
+      "created_at": "2026-11-19T19:47:04Z",
+      "decided": {
+        "choice": "now",
+        "by": "Jeff Daily",
+        "at": "2026-11-19T21:33:20Z"
+      },
+      "summary_history": [
+        {
+          "summary": "HIP 7.17 (ROCm 10.2 wheels), Windows, gfx1151 (Radeon 8060S); same code in rocm-systems develop: with no direct dispatch (the Windows default), the first launch of a graph holding a memory allocation node runs GraphMemAllocNode::VirtualMemAllocNode::submit on the worker thread, which calls amd::MemObjMap::RemoveMemObj on the reserved VA (registered by CreateCommand on the launching thread), then AllocateMemory (milliseconds for large sizes) and only then maps and registers the sub-object. A call on another thread that validates a pointer into the allocation inside that window returns hipErrorInvalidValue. Standalone reproducer graph_alloc_first_launch.hip (capture hipMallocAsync + kernel, no free, instantiate with AutoFreeOnLaunch, launch once, hipMemcpyAsync 4 KiB D2H on the same stream right after hipGraphLaunch returns) fails 5 of 5 at 1 MiB and 256 MiB; hipStreamSynchronize after the launch passes. Seen through Warp test_graph test_cuda_graph_alloc_transient_stream and test_map test_graph_capture (wp_memcpy_d2h invalid argument after wp.capture_launch). A rarer variant fails inside hipGraphLaunch itself ('Command creation for node id(3) failed!', hipErrorInvalidValue) on a 2-stream graph, consistent with the launching thread validating a memcpy node's pointer while another worker is inside that allocation's window; not reproduced standalone. Warp now synchronizes after hipGraphLaunch on Windows (hip_compat.h). Fix would be to keep the VA registered (or replace the entry atomically) while the alloc node maps physical memory",
+          "by": "porter (windows-gfx1151, session 16)",
+          "at": "2026-11-19T20:46:32Z",
+          "reason": "session 16 identified and reproduced the in-launch variant: it is the memset node's unlocked lookup, not the memcpy node (which holds WorkerThreadLock_), and it also hits single-stream graphs and AutoFreeOnLaunch relaunches"
+        }
+      ]
+    },
+    {
+      "id": "hip-mi300-xcd-lost-writes-after-free-realloc",
+      "kind": "rocm-bug-report",
+      "component": "HIP runtime (clr) or amdgpu/KFD, not yet located",
+      "summary": "MI300X (gfx942, SPX, 8 XCDs), ROCm 10.2, HIP 7.17, amdgpu 6.16.13: a kernel's writes from one XCD (exactly the blocks with blockIdx % 8 == k) are lost when the destination was hipMalloc'd at the address of a buffer hipFree'd just before and other processes run on the same GPU; after hipDeviceSynchronize different XCDs read different values at the same address. Warp-free reproducer copy_flake2.hip (about 120 lines): 8/40000 iterations under 8 load processes, 0/40000 alone, 0/40000 without the address reuse. Seen through Warp's test_async on gfx950 and gfx942.",
+      "refs": [
+        "projects/warp-1.14/notes.md: Evidence session 2 (2026-11-20, linux-gfx942): narrowing the copy flake"
+      ],
+      "status": "filed",
+      "upstream_issue": "https://github.com/ROCm/rocm-systems/issues/16355",
+      "created_at": "2026-11-20T09:45:06Z",
+      "decided": {
+        "choice": "now",
+        "by": "jeff",
+        "at": "2026-11-20T16:40:01Z"
+      }
+    },
+    {
+      "id": "amd-warp-113-cross-stream-free-late-writes",
+      "kind": "other",
+      "component": null,
+      "summary": "AMD-Ecosystem/warp release/1.13.0.amd0 (5035c8ed): temporary free waits only for the allocation stream; an array allocated on stream A, written by a kernel on stream B and dropped with A current is reused while still being written (free_race.py alloc_on_s2 10/10 on gfx950, two runs). Fixed in 1.14 by dd41f3d2. Issue on AMD-Ecosystem/warp to be filed after the 1.14 release.",
+      "refs": [
+        "projects/warp-1.14/notes.md: Porting session 23"
+      ],
+      "status": "filed",
+      "upstream_issue": "https://github.com/AMD-Ecosystem/warp/issues/42",
+      "created_at": "2026-11-20T20:40:53Z",
+      "decided": {
+        "choice": "defer",
+        "by": "jeff",
+        "at": "2026-11-20T20:40:55Z"
+      }
+    },
+    {
+      "id": "amd-warp-113-tile-solve-race",
+      "kind": "other",
+      "component": null,
+      "summary": "AMD-Ecosystem/warp release/1.13.0.amd0: 21 of 128 tile cholesky_solve/upper_solve cells fail against NumPy at block_dim 128/256 (race inherited from upstream 1.13, fixed upstream in 1.14); reproduced on gfx942 and gfx950. Issue on AMD-Ecosystem/warp to be filed after the 1.14 release.",
+      "refs": [
+        "projects/warp-1.14/notes.md: Porting session 21"
+      ],
+      "status": "filed",
+      "upstream_issue": "https://github.com/AMD-Ecosystem/warp/issues/41",
+      "created_at": "2026-11-20T20:40:54Z",
+      "decided": {
+        "choice": "defer",
+        "by": "jeff",
+        "at": "2026-11-20T20:40:56Z"
+      }
+    },
+    {
+      "id": "warp-hip-gfx1250-fp32-wmma",
+      "kind": "feature-port",
+      "component": null,
+      "summary": "tile_matmul fp32 WMMA on gfx1250 ships off: the fragment layout is known from documentation only and no gfx1250 hardware run measured it; the scalar path is used. jeff's Q3 ruling asked for fp32 where the target has it.",
+      "refs": [
+        "notes.md Review 2026-11-23 finding 14; warp/native/tile_matmul_mma.h",
+        "AMD-Ecosystem/warp e9644bf1a '[ROCm] Use fp32 WMMA for tile_matmul on gfx1250', in v1.14.0+rocm10.2.0 and later"
+      ],
+      "status": "done",
+      "upstream_issue": null,
+      "created_at": "2026-11-23T20:37:52Z",
+      "decided": {
+        "choice": "now",
+        "by": "jeffdaily",
+        "at": "2026-11-23T21:06:45Z",
+        "note": "2026-11-23: measure on the gfx1250 host now, assuming the GPU is available; turn it on if the layout checks pass"
+      }
+    },
+    {
+      "id": "rocm-gfx1250-a0-translator-failures",
+      "kind": "rocm-bug-report",
+      "component": null,
+      "summary": "On the gfx1250 fleet device (a0 revision), ROCm 10.2's load-time code-object translator (libhsa_hotswap_rocjitsu) fails to load a Warp kernel that uses s_set_pc_i64: 'indirect branch or call target recovery is not implemented' (module load fails, HIP 209). Still present at warp-1.15's head (5f4ca527, driver 7.2.4, ROCm 10.2.0 wheels). The radix sort 209 and the mesh_query_point mismatches recorded here on 2026-11-23 did not recur at 1.14's final head or in warp-1.15's gfx1250 run. Reproducer: tailspill.hip (warp-1.14 notes, Evidence session 2026-11-24, item 5); in Warp: python -m warp.tests -s autodetect -p test_fem_geometry.py.",
+      "refs": [
+        "notes.md Evidence session (2026-11-23, linux-gfx1250) item 5",
+        "warp-1.15 notes.md, gfx1250 evidence session at 5f4ca527 (Deferral rocm-gfx1250-a0-translator-failures section)"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-11-23T22:26:08Z",
+      "summary_history": [
+        {
+          "summary": "On the gfx1250 fleet device (a0 revision) ROCm 10.2's load-time code-object translator (libhsa_hotswap_rocjitsu) fails or mistranslates three Warp kernels: s_set_pc_i64 'indirect branch or call target recovery is not implemented' (module load fails, HIP 209), the built-in radix sort kernel not loading (209), and wrong mesh_query_point results after 'synthesized s_endpgm boundary' warnings. Reproducer: python -m warp.tests -s autodetect -p test_fem_geometry.py.",
+          "by": "jeffdaily",
+          "at": "2026-12-05T00:08:35Z",
+          "reason": "two of the three cases did not recur at 1.14's final head or in warp-1.15's gfx1250 run; only s_set_pc_i64 remains",
+          "ruling_cleared": {
+            "choice": "defer",
+            "by": "jeffdaily",
+            "at": "2026-12-05T00:08:34Z",
+            "note": "jeff Daily 2026-12-04: \"I'm too nervous to file anything about these gfx1250 issues right now.\" Not filed; stays deferred."
+          }
+        }
+      ],
+      "decided": {
+        "choice": "defer",
+        "by": "jeffdaily",
+        "at": "2026-12-05T00:10:40Z",
+        "note": "jeff Daily 2026-12-04: \"I'm too nervous to file anything about these gfx1250 issues right now.\" Not filed; stays deferred."
+      }
+    },
+    {
+      "id": "hip-gl-interop-rtld-default-lookup",
+      "kind": "rocm-bug-report",
+      "component": null,
+      "summary": "HIP's GL interop on Linux finds Mesa's GLX interop entry points with dlsym(RTLD_DEFAULT), so hipGraphicsGLRegisterBuffer/Image fail with hipErrorInvalidValue when the application loaded libGL with RTLD_LOCAL (Python ctypes, pyglet), and the failed lookup is cached for the process; also HIP has no EGL path, so headless contexts can never register.",
+      "refs": [
+        "notes.md Evidence session (2026-11-23, linux-gfx1201) items 3 and 5; rocm-systems projects/clr hipamd/src/hip_gl.cpp, rocclr/device/rocm/rocglinterop.cpp"
+      ],
+      "status": "filed",
+      "upstream_issue": "https://github.com/ROCm/rocm-systems/issues/16597",
+      "created_at": "2026-11-23T22:48:03Z",
+      "decided": {
+        "choice": "now",
+        "by": "jeffdaily",
+        "at": "2026-11-23T23:07:06Z",
+        "note": "2026-11-23: file now, after the second GL job reported"
+      }
+    },
+    {
+      "id": "hip-gl-mapped-texture-array-depth-and-copy",
+      "kind": "rocm-bug-report",
+      "component": null,
+      "summary": "For an array from hipGraphicsSubResourceGetMappedArray on a GL 2D texture, hipArray3DGetDescriptor reports Depth 1 (CUDA reports 0, and HIP reports 0 for a hipArray3DCreate(Depth=0) array), and hipMemcpy3D, hipMemcpy2DFromArray and hipMemcpy2DToArray return hipErrorInvalidValue for such arrays. Standalone reproducers hip_gl_image_desc.py and hip_gl_image_copy.py (pyglet + ctypes).",
+      "refs": [
+        "notes.md Evidence session 2 (2026-11-23, linux-gfx1201) item 5"
+      ],
+      "status": "filed",
+      "upstream_issue": "https://github.com/ROCm/rocm-systems/issues/15971#issuecomment-7143959160",
+      "created_at": "2026-11-23T23:03:58Z",
+      "decided": {
+        "choice": "now",
+        "by": "jeffdaily",
+        "at": "2026-11-24T19:25:19Z",
+        "note": "file now (2026-11-24, decision 4 (a)); draft shown before posting"
+      }
+    },
+    {
+      "id": "rocprim-stale-last-error-aborts-algorithm",
+      "kind": "rocm-bug-report",
+      "component": null,
+      "summary": "rocPRIM/hipCUB algorithms (SortPairs measured) check hipGetLastError() after their own launches and return on any error, so an error left by an unrelated earlier failed HIP call (hipIpcGetEventHandle -> 9, a refused hipModuleLaunchKernel -> 1) makes the next sort return that error and leave the data unsorted (2,096,613 of 4,194,303 pairs out of order at n = 4,194,304). Standalone reproducer t2.hip in the fourth review's commands.",
+      "refs": [
+        "notes.md Review 2026-11-24, fourth round, changes requested 2; rocprim/common.hpp ROCPRIM_DETAIL_HIP_SYNC_AND_RETURN_ON_ERROR"
+      ],
+      "status": "not-applicable",
+      "upstream_issue": null,
+      "created_at": "2026-11-24T01:24:37Z",
+      "decided": {
+        "choice": "now",
+        "by": "jeffdaily",
+        "at": "2026-11-24T19:25:18Z",
+        "note": "file now (2026-11-24, decision 4 (a)); draft shown before posting"
+      },
+      "closed": {
+        "as": "not-applicable",
+        "reason": "CUB on CUDA behaves the same (V100, CUDA 12.9: a leftover runtime error makes the next SortPairs write nothing and return cudaSuccess); the HIP-only part was the port's driver-API mapping, fixed in 4e0d02ab. Jeff 2026-11-24: close as not applicable.",
+        "by": "jeffdaily",
+        "at": "2026-11-24T19:50:35Z"
+      }
+    }
+  ]
+}

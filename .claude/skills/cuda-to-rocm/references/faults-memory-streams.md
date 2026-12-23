@@ -20,6 +20,15 @@ Contents:
 faults. Kernels reading index +/-1 or +/-width at edges (stencils, neighbour gathers) must
 clamp. (colmap ComputeDOG.)
 
+**An out-of-bounds index into a local array in an unrolled loop can be silent under nvcc and
+wrong on HIP.** A fully unrolled loop that indexes a local array past its end (`float xa[KS][4]`
+written for `ks` up to 7 when `KS` is 4) is undefined behavior. nvcc kept the stray values in
+dead registers and the CUDA results were right on every card; clang let them reach the output,
+so one specialization of a shared kernel produced NaN on AMD while every other size passed.
+When exactly one template instance of a kernel misbehaves on HIP, check its unrolled loop
+bounds against its array extents for that instance before suspecting the wavefront or a
+library. (colabfold-cuda)
+
 **A latent OOB that stopped reproducing is still there, and index math on `size_t` operands
 overshoots UPWARD, not past-the-end.** Two traps, usually together. First, whether a wild
 read faults depends on what the driver happens to have mapped, so the same kernel can abort
@@ -99,6 +108,30 @@ generator's own fix, so check that the vendored code really carries a fix its ch
 claims. The same mechanism with a different symptom, a counter that advances by `warpSize`
 times the real count, is in faults-wavefront.md ("A leader-only write broadcast by shuffle
 must be initialised on every lane"). (symforce, colmap)
+
+**Type punning through a word pointer lets clang drop the stores it reads.** Code that copies
+a struct lane by lane as `uint` words (`reinterpret_cast<const uint*>(&s)[lane]`) is undefined
+behavior that nvcc does not exploit; with type-based alias analysis clang may treat the float
+stores into the struct as dead, so the copy writes zeros or garbage (in PhysX a midphase emitted
+an all-zero transform, and every sphere and capsule fell through meshes). It is the alias-analysis
+cousin of the `noundef` entries (previous entry; faults-wavefront.md, the warp-aggregated atomic).
+Signs: the result changes when a `printf` is added to the kernel, so read device buffers back on
+the host instead of printing on the device. Test with `-fno-strict-aliasing` and `-Xclang
+-no-enable-noundef-analysis` on the HIP sources; where a codebase uses either pattern widely, add
+both to the HIP compile (HIP sources only) rather than patching every site. (PhysX)
+
+**Host code reading a `__device__` variable through a pointer gets HIP's host shadow, not
+the value.** CUDA code often keeps lookup tables as `__device__ static constexpr` arrays so that
+both sides can use them, and reaches them through a `__host__ __device__ constexpr` helper that
+returns `table.data()`. Under nvcc the host side reads the real values. Under HIP, a `__device__`
+variable's host-side symbol is a shadow that only the runtime registration uses, so once the host
+takes its address it reads zeros (or garbage at -O2) where nvcc reads the table. Reading
+`table[i]` directly with a constant index can still constant-fold and look right, which hides
+the problem in small tests. Nothing faults: in cuCollections the HyperLogLog++ host finalizer
+silently skipped bias correction (Spark-parity test 79 vs. 81). Fix on HIP: drop `__device__` and
+keep a plain `static constexpr` array, which clang makes usable from device code as well (verified
+on both sides). nvcc rejects that spelling in device code, so keep `__device__` on the CUDA branch.
+(cuCollections)
 
 ## Handle and object lifetime
 
@@ -182,6 +215,34 @@ enabled GPU path runs. Separate it from upstream races with the counting method 
 diagnosis.md (CPU-only control, many runs, one stack per crash kind). Without core dumps (`ulimit -c 0`), and when gdb slows the run too
 much to finish, a 15-line `LD_PRELOAD` handler that calls `backtrace_symbols_fd` on
 SIGSEGV/SIGABRT still gives the stack. (plvs)
+
+### The first memory pool allocation can deadlock with a stream destroy, free or synchronize on another thread
+
+Symptom: on ROCm 10.1 and 10.2 a process stops for good, with no CPU use and two threads in
+`futex_wait` inside `libamdhip64`: one in its first `hipMallocFromPoolAsync`, the other in
+`hipStreamDestroy`, `hipFree` (also inside `hipblasDestroy`) or `hipStreamSynchronize`. Cause:
+a lock-order inversion in the runtime. The allocation holds the pool's lock and wants the
+device's, to create the legacy stream; the other call holds the device's lock and wants the
+pool's. It can only happen while the legacy stream does not exist yet, which is the case in
+code that runs on per-thread or explicit streams throughout. This is ROCm/rocm-systems issue
+10529; a fix is open as pull request 18472 and is not in a release as of ROCm 10.2.
+
+Workaround: use the legacy stream once before the first memory pool is created, for example
+`unsigned long long id; hipStreamGetId(hipStreamLegacy, &id);`. It costs nothing, since the
+allocation creates that stream anyway, and it does not disturb a graph capture on another
+thread. Joining a helper thread before the first pool allocation only treats one caller, and
+moving only that thread's stream destroy to after the join still stalled.
+
+The window is narrow, so it hides well. A program that ran a BLAS warm-up thread beside its
+weight upload (a common start-up trick on CUDA) stalled in 1 to 4% of starts, and only when
+the warm-up happened to end at the moment the main thread allocated: a change that only makes
+one thread faster can bring the deadlock out, and a test of a few dozen processes usually
+passes. Anything that happens to use the legacy stream first hides it (creating a hipBLASLt
+handle does), so removing such a call elsewhere can bring it out too. To look for it, start
+the program a few hundred times with a time limit on each and take stacks from the ones that
+stop. To test a cure for a race this rare, hold the window open (a preloaded library that
+makes the other thread repeat its call until the allocation returns) and take stacks, since a
+slow start on a busy host looks like a stall. (colabfold-cuda, gfx942 and gfx950)
 
 ## Copies and stream ordering
 
@@ -323,6 +384,37 @@ Bisect with a sync on each side: only the one AFTER the copy fixes it. (TornadoV
 `NativeCommandQueue.mapOnDeviceMemoryNDRegion`, deterministic on Windows gfx1151, passing
 on Linux gfx950/gfx1201.)
 
+**A "last block reduces" kernel needs `__threadfence()`, and MI300X is where its absence shows.**
+A common CUDA pattern computes per-block partial results, writes them to global memory, bumps a
+completion counter with `atomicInc`/`atomicAdd`, and lets whichever block sees the final count
+read every partial and finish the reduction. CUDA's memory model requires a device-scope fence
+between the partial-sum stores and the counter, which is what CUDA's own threadFenceReduction
+sample does. Code that leaves the fences out usually works on an
+NVIDIA GPU, whose single L2 makes other blocks' stores visible in time. MI300X (gfx942) is
+built from eight XCDs, each with its own L2, and a plain store from a block on one XCD is not
+guaranteed to be visible to a block on another without a release/acquire: the last block reads
+stale partials. The result is wrong or run-to-run nondeterministic, with no fault. Add
+`__threadfence()` after the partial stores (before the atomic) and again in the last block before
+it reads the partials; it is correct on CUDA too and costs one fence per block. Grep for
+`atomicInc`, a `gridDim.x - 1` comparison against an atomic's return value, and "last block"
+comments. Without the fences, llm.c's `layernorm_backward_kernel10` failed the project's
+determinism check on every run on gfx942; with them, every test configuration passed. (llm.c)
+
+**A GPU-written host flag can arrive before an earlier small device-to-host copy.** CUDA code
+often reads results back without synchronizing: async device-to-host copies on a stream, then a
+tiny kernel (or a stream write-value) that sets a flag in mapped host memory, and the host spins
+on the flag and reads the copied data. CUDA's stream order makes the copied bytes land first.
+HIP (ROCm 10.2, gfx1201) runs copies of 16 KiB or less that touch host memory as a copy kernel
+whose writes are released only at device scope, so they can still be in the GPU L2 when the
+flag reaches host memory: the host reads stale data, rarely with a kernel-written flag (about 1
+in 10,000) and almost always with `hipStreamWriteValue32`. Host-memory coherence flags make no
+difference. Symptoms are timing-dependent wrong results that vanish with any
+`hipStreamSynchronize`, with `AMD_SERIALIZE_COPY`, or with `GPU_FORCE_BLIT_COPY_SIZE=0` (which
+forces SDMA); unoptimized device code tends to expose it. Fix: `__threadfence_system()` in the
+signalling kernel before the flag store, or record an event between the copies and the signal.
+Find candidates by searching for host spin loops on `volatile` pinned memory and for
+`cuStreamWriteValue`. (PhysX)
+
 **`hipFree` is synchronizing** (`hipFreeAsync` is not), so an explicit
 `hipDeviceSynchronize()` before it is redundant. (anari-visionaray)
 
@@ -342,6 +434,15 @@ change to its own `CompositePdf` (#384) on those grounds. Treat it as hygiene wo
 passing, not as a bug to chase when your numbers are wrong. (GooFit)
 
 **A copy kind that disagrees with the pointers is `hipErrorInvalidValue`.** HIP checks the explicit kind: `hipMemcpyAsync(dst, src, n, hipMemcpyDeviceToHost, s)` with a pageable `malloc` source returns `invalid argument` (gfx942, ROCm 7.16). `hipMemcpyDefault` lets HIP pick the direction from the pointers and copies correctly. Tests that stand in host buffers for device addresses hit this first; check whether upstream ever runs them on a real GPU (a project whose CI uses a simulated host-memory backend may never have). CUDA documents a mismatched `cudaMemcpyKind` as undefined, so do not claim the HIP failure diverges from CUDA without a CUDA run; describe only what HIP did. Do not fix this by mapping `cudaMemcpy{HostToDevice,DeviceToHost,DeviceToDevice}` to `hipMemcpyDefault` in a compat header: the shim must honour the caller's kind, as CUDA's API contract says, and the tests stay as upstream wrote them. If upstream runs them only on a simulated backend, record them as simulated-backend tests and run them in that build (e.g. `-DRUNTIME_ENVIRONMENT=simu`), where they pass; on the GPU they are expected failures. (unified-cache-management: cache2 `DumpThenLoad*` integration tests; a remap tried there was dropped.)
+
+**`hipMemcpyToSymbol` rejects `hipMemcpyDefault`.** CUDA documents `cudaMemcpyDefault` as
+accepted for `cudaMemcpyToSymbol`/`cudaMemcpyToSymbolAsync`; HIP 7.17 (ROCm 10.2) returns
+`hipErrorInvalidMemcpyDirection` for it on `hipMemcpyToSymbol`, `hipMemcpyToSymbolAsync` and
+`hipMemcpyFromSymbol`, while the explicit directions work. The call compiles, so a port that
+only builds never sees it, and an error-check macro turns it into an abort at first use. Grep for
+`MemcpyToSymbol`/`MemcpyFromSymbol` with `Default` and change the kind at the call site to the
+real direction, which is behavior-preserving on CUDA; do not remap `cudaMemcpyDefault` in a
+compat header, because other copies rely on it. (autoware_universe)
 
 ## Host callbacks and fork
 
@@ -415,6 +516,12 @@ captured call, but here the call came from another thread. (oneflow, 021f4ad34: 
 MLP backward run right after an nn.Graph training step under `ONEFLOW_KERNEL_ENABLE_CUDA_GRAPH=1`;
 and, with `ROCBLAS_USE_HIPBLASLT=1`, the first eager device-to-host copy after one, which
 constructs a stream with its rocBLAS and hipSOLVER handles.)
+Still so on ROCm 10.2.0 (gfx942). Handles made at a thread's first GEMM are the exposed ones.
+Find the calls to cover by probing, not from the failures seen: take the binary's imported
+symbols (`nm -D --undefined-only`), call each on one thread while another holds a capture, and
+give each hipBLAS call a process of its own, since only first use shows it. Then repeat the
+threaded test pinned to one core with `taskset`: one program failed 24 of 24 runs there and 0
+of 30 on two cores. (colabfold-cuda)
 
 **hipFFT plan creation fails the same way, but quietly.** `hipfftMakePlan*` /
 `hipfftXtMakePlanMany` (not `hipfftCreate`) runs null-stream work too. Under another thread's
@@ -428,6 +535,29 @@ captures again on its first step). A loop of eager ops placed after the graph ca
 after the capture ends on an idle machine, and passes on the unfixed build. (oneflow: 8 graphs
 with an FFT thread failed 6 of 6 runs on gfx942 before the fix, and 200 FFTs after each graph call
 passed 2 of 2.)
+
+**A synchronous copy, memset or device synchronize on ANY thread fails while another thread
+captures, and breaks that capture.** CUDA's rule is narrow: a legacy-null-stream operation
+while a blocking stream is capturing returns `cudaErrorStreamCaptureImplicit`, and with
+`--default-stream per-thread` each thread's `cudaMemcpy` goes to its own stream, so a program
+with one worker thread per model, each capturing on `cudaStreamPerThread`, is correct. HIP
+(ROCm 10.1 and 10.2) applies the rule to every synchronous `hipMemcpy` in the process while any
+thread's stream is capturing in `hipStreamCaptureModeThreadLocal`, also to `hipMemcpy_spt`, and
+also when the capturing stream is `hipStreamNonBlocking` or `hipStreamPerThread`. The copy
+fails with 906 ("would make the legacy stream depend on a capturing blocking stream") and the
+other thread's capture is invalidated, which surfaces as "operation failed due to a previous
+error during capture" at its next launch. Synchronous memsets and `hipDeviceSynchronize`
+invalidate the other thread's capture the same way; `hipFreeAsync` is refused on the calling
+thread and the capture survives. It is a short-window race that passes most runs. Fix:
+`hipMemcpyAsync` on the calling thread's own stream (or `hipStreamPerThread`) followed by
+`hipStreamSynchronize` of that stream is accepted, so a compatibility header can map the
+synchronous copy and memset forms to that pair; or take one lock around each capture and
+around every one of these calls and every handle and plan creation of the entries above. Cover every
+site: a fix that guarded allocation, free and device synchronization but left the result
+read-backs (a device-to-host `hipMemcpy` at the end of a job) still failed about one run in
+three when two worker threads overlapped (MI355X). Diagnose with a two-thread probe (begin
+capture on A, copy on B, end capture on A), which reproduces every time where the application
+does so once in tens of runs, and measure a fix with tens of repeats. (colabfold-cuda)
 
 ## Managed memory
 
@@ -451,13 +581,13 @@ Disassemble the APPLICATION's code object (`llvm-objdump --offloading <exe>`, th
 it fails; only `global_atomic_cmpswap` means it is passing by accident. A passing
 CPU-vs-GPU differential does not clear this risk. Fix it in the source, never by optimization
 level: put the atomically written buffer in `hipMalloc` memory and copy it back, or use the
-`_system` atomic variants. (cuda_voxelizer on gfx90a/MI250X: `atomicOr`/`atomicXor` voxel
+`_system` atomic variants. (cuda_voxelizer on gfx90a/MI250: `atomicOr`/`atomicXor` voxel
 table, exact at default `-O3` and Debug, 0 of 13,802 / 52,258 voxels at device `-O0`;
 gfx942 and the gfx1151 APU do not drop them. cudaKDTree: int `atomicMin`/`atomicMax`.)
 
 ## Multi-GPU
 
-**Cross-GPU flags in ordinary device memory are never seen by the peer on MI250X.** A barrier
+**Cross-GPU flags in ordinary device memory are never seen by the peer on MI250.** A barrier
 where each GPU writes a flag into its own buffer and spins on the peer's buffer through an IPC
 mapping (oneflow's P2P embedding shuffle) works on NVIDIA, where the owner's L2 is the point of
 coherence for peer accesses. With `hipMalloc` (coarse-grained) memory the write stays in the

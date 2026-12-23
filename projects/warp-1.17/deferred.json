@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "items": [
+    {
+      "id": "rocm-llvm-dfa-jump-threading-miscompile",
+      "kind": "rocm-bug-report",
+      "component": "llvm-project",
+      "summary": "ROCm 10.2.0 and 10.1.0 LLVM (gfx942, gfx1100): a kernel looping over a switch on a merged struct field loses results at -O2/-O3. DFA jump threading (on by default) turns the loop into a two-entry cycle and its output is correct; the mandatory AMDGPU FixIrreducible step then miscompiles it (ControlFlowHub::reconnectPhis moves a PHI entry for an edge it does not redirect). Upstream llvm/llvm-project#232399, fixed by llvm#237917 (2edd62c274ea, 2026-11-04); upstream 23.1.7 affected, ROCm nightly 10.4.0a20261210 fixed. Warp disables the pass for every hipRTC compile (4c51188a, comment 07ebc0ac). Reproducer dfa_repro.hip (212 lines) and a 115-line IR test in plan rocm-llvm-dfa-jump-threading-repro-mi300; owed: a backport request to ROCm/llvm-project (draft for jeff) and correcting the Warp code comment, which blames the wrong pass.",
+      "refs": [
+        "projects/warp-1.17/notes.md (Porting session 4, Finding 2)"
+      ],
+      "status": "superseded",
+      "upstream_issue": null,
+      "created_at": "2026-12-10T21:42:14Z",
+      "decided": null,
+      "summary_history": [
+        {
+          "summary": "ROCm 10.2.0 LLVM (AMD clang 24.0.0git bdc35841, gfx942): DFA jump threading, on by default at -O2/-O3, miscompiles a loop over a switch on a merged struct field (Warp's kind-erased BVH ray query loses 41 of 47 hits). Bisected through hipRTC with -opt-bisect-limit; -mllvm -enable-dfa-jump-thread=false fixes it. Warp now disables the pass for hipRTC compiles; an IR test case exists, a reduced reproducer does not yet.",
+          "by": "Claude (agent, coordinator for jeffdaily)",
+          "at": "2026-12-15T06:11:04Z",
+          "reason": "reproducer job 2026-12-10 found the miscompile is in FixIrreducible, not DFA jump threading"
+        }
+      ],
+      "closed": {
+        "as": "superseded",
+        "reason": "Fixed upstream by llvm#237917 (2edd62c274ea) and in the ROCm 10.4 nightly; jeff ruled no backport request; Warp 1.17 keeps the DFA jump threading pass off for every compiler.",
+        "by": "jeffdaily",
+        "at": "2026-12-17T18:55:52Z",
+        "superseded_by": "https://github.com/llvm/llvm-project/pull/237917"
+      }
+    },
+    {
+      "id": "hip-freeasync-after-mallocasync-oom-double-free",
+      "kind": "rocm-bug-report",
+      "component": "clr",
+      "summary": "ROCm 10.2.0 (TheRock pip SDK, HIP 7.17), RX 9070 XT gfx1201 16 GiB: after hipMallocAsync on a stream returns hipErrorOutOfMemory, hipFreeAsync of the blocks that did succeed followed by process exit aborts with glibc 'free(): double free detected in tcache 2' (rc 134). Without the OOM (the same 182 blocks, one fewer than the failing count) the frees and exit are clean. In Warp with the HIP allocation cache off, any caught device OOM then segfaults or aborts at exit (example_diffray in a suite run at --maxjobs 6); the cache path (hipMalloc) is not affected. Reproducer mallocasync_oom.hip in warp-1.17 notes (Porting session 5).",
+      "refs": [
+        "projects/warp-1.17/notes.md (Porting session 5, Finding 2)"
+      ],
+      "status": "superseded",
+      "upstream_issue": null,
+      "created_at": "2026-12-11T00:38:49Z",
+      "decided": null,
+      "closed": {
+        "as": "superseded",
+        "reason": "duplicate of ROCm/rocm-systems#17242 (filed from warp-1.15); same signature on gfx1201",
+        "by": "jeffdaily",
+        "at": "2026-12-15T19:12:17Z",
+        "superseded_by": "https://github.com/ROCm/rocm-systems/issues/17242"
+      }
+    },
+    {
+      "id": "hip-windows-graph-launch-hang-after-deferred-graph-destroy",
+      "kind": "rocm-bug-report",
+      "component": "clr",
+      "summary": "ROCm 10.2.0 Windows (TheRock pip SDK, HIP 7.17), Radeon 8060S gfx1151: after a stream capture ends, destroying an earlier graph exec and graph (hipGraphExecDestroy/hipGraphDestroy) and freeing graph allocations with hipFreeAsync on the null stream, then launching the newly instantiated graph without a device synchronize first, the hipGraphLaunch plus hipStreamSynchronize never completes (host spins, no TDR). A hipDeviceSynchronize between the deferred work and the launch avoids it; the same sequence completes on Linux. Worked around in the fork at 17dcc9e6 (wp_cuda_graph_end_capture synchronizes on Windows HIP when deferred work ran). Needs a Warp-free reproducer before filing.",
+      "refs": [
+        "projects/warp-1.17/notes.md: Porting session 7 (windows-gfx1151), continuation"
+      ],
+      "status": "filed",
+      "upstream_issue": "https://github.com/ROCm/rocm-systems/issues/18659",
+      "created_at": "2026-12-16T20:28:36Z",
+      "decided": null
+    }
+  ]
+}
