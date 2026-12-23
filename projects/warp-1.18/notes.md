@@ -5375,3 +5375,61 @@ Result: configure stops as intended. The message ends "build supports NVIDIA GPU
 - MI450 (linux-gfx1250): host-wide `/sys/class/kfd/kfd/proc` showed 0 processes over six samples 5 s apart (gpu_busy_percent stuck at 38 with no process, read as stale). Dispatched the gfx1250 evidence run at e52e8c16 as job mi450-20261223-152420-warp118-gfx1250-prompt (agent_space/warp118-gfx1250-prompt.txt, default and strict, segmented sort to 100M segments).
 - Slurm login node: still in maintenance; the V100 parity runs (67342f9f, 03b2533f) and `test:nvidia-libmathdx` stay owed.
 - Laptop: Windows work for this line is complete at e52e8c16; nothing needs it.
+## CUDA compile check (mi355, CUDA 13.4), e52e8c16
+
+2026-12-23, requested by jeff Daily (away until 2027-01-04): the plan's one compile at the final head with CUDA 13.4, 1.18's new default toolkit (owed entry `test:cuda-nvcc-compile`). Method as this file's "CUDA compile check (mi355)" sections. `port/warp-1.18` checked out and `orient.sh` run only to sync; no lock, no stage or platform change, no fork push, no GPU used. Host: mi355 fleet host, nvcc 13.4.92 (CUDA 13.4.3), g++ 13.3.0, job venv Python 3.11.18, no NVIDIA GPU.
+
+**Verdict: no CUDA 13.4 break and no warning.** The fork at `e52e8c16fc25dbf1348823e1792c98b4789a32ca` builds with CUDA 13.4.3, with the same diagnostics as pristine `release-1.18` (`f2eaed82`) built with it. The fork's change to the CUDA preprocessed units is the same under 13.4 as under 12.8, except for the toolkit version constant in two lines of `warp.cu`. Compile only: nothing was run on an NVIDIA GPU, and libmathdx was not used.
+
+### Toolkit
+NVIDIA's `cuda_13.4.3_linux.run` (4,191,013,652 bytes, md5 `d79b49d3ab39f5d45d48d91b31275de4`, equal to NVIDIA's published `md5sum.txt`), from `developer.download.nvidia.com/compute/cuda/13.4.3/local_installers/`. Upstream's `deps/cuda-toolkit-deps.packman.xml` pins 13.4.2, one patch release older.
+```
+sh cuda_13.4.3_linux.run --silent --toolkit --extract=<jobdir>/cuda134 --tmpdir=<jobdir>/w/tmp
+```
+`--extract` leaves one directory per component, which `--cuda-path` cannot use. The toolkit components (`cuda_nvcc`, `cuda_crt`, `cuda_cudart`, `cuda_nvrtc`, `libnvptxcompiler`, `libnvvm`, `cccl`, `cuda_cuobjdump`, `cuda_nvdisasm` and the libraries) were merged with `cp -al <component>/. <jobdir>/cuda134-root/`, and the builds used that directory. The listings of `/usr/local/cuda` and `/etc/ld.so.conf.d` are the same before and after.
+
+### 1. Builds
+Fresh clone (`GIT_LFS_SKIP_SMUDGE=1`, then `git lfs pull`; push URL `DISABLED`), with worktrees for pristine `release-1.18` and for a 12.8 build of the head. In each:
+```
+python build_lib.py --cuda-path <jobdir>/cuda134-root --no-use-libmathdx -j 32    # /usr/local/cuda for the 12.8 row
+```
+
+| tree | toolkit | result | `warp.so` | nvcc warnings |
+|---|---|---|---|---|
+| fork `e52e8c16` | 13.4.92 | "Warp build succeeded", exit 0, 24 s | 199,604,632 | 0 |
+| pristine `f2eaed82` | 13.4.92 | "Warp build succeeded", exit 0, 27 s | 199,379,352 | 0 |
+| fork `e52e8c16` | 12.8.93 | "Warp build succeeded", exit 0, 43 s | 264,390,128 (as at `be309f82`) | 13 |
+
+`warp-clang.so` is 69,063,608 bytes in all three.
+
+- **Warnings that differ from 12.8:** 13.4 adds none. The 13 "offline compilation for architectures prior to ..._75" warnings are gone, because `build_dll.py` passes no target older than Turing for CUDA 13. The 2 "Could not find or load the NVIDIA CUDA driver" lines from the post-build import remain in all three.
+- **Targets with 13.4:** sm_75, 80, 86, 89, 90, 100, 120, plus compute_75 and compute_121 PTX. With 12.8: also sm_52, 60, 61 and 70, and compute_120 PTX in place of compute_121. This is upstream's selection.
+- Build output, fork against pristine with 13.4: the only difference after path normalization is the printed argument `Namespace` (the port's extra options).
+
+### 2. Preprocessed units (`cuda_pp.sh`), sm_90, no libmathdx
+`cuda_pp.sh` and `sort_cc.sh` with the hard-coded `/usr/local/cuda/bin/nvcc` replaced by `${CUDA_ROOT:-/usr/local/cuda}/bin/nvcc`; `pp_cmp.sh` unchanged. Run at `release-1.18` and `e52e8c16` with 13.4 and with 12.8: all four times 28 units and 13 objects.
+
+- `pp_cmp.sh release-1.18 e52e8c16`: 28 DIFF with 13.4 and 28 DIFF with 12.8, as expected, because the port changes headers that every unit includes (the carried-delta check in "CUDA compile check (mi355), bf826edc").
+- `dd.sh` (below) compares the two deltas, `release-1.18` -> `e52e8c16` under 13.4 against the same under 12.8, with paths, `__LINE__` values and whitespace normalized. **26 units have exactly the same changed lines.** `warp.cpp1.i` and `warp.cpp4.i` differ in 2 lines each, which hold only the toolkit version: `13040 >= 12040 && wp_cuda_driver_version() >= 12040` against `12080 >= 12040 && ...`. So the port has no CUDA-visible change that depends on the 13.x headers, and the 12.8 sections' reading of the delta holds for 13.4.
+
+### 3. `sort.cu` alone (`sort_cc.sh`), 13.4
+- sm_70, the script's first target, cannot be built: "nvcc fatal : Unsupported gpu architecture 'compute_70'", at both revisions. CUDA 13 has no Volta target. sm_75 was used in its place, with sm_90.
+- sm_75 and sm_90, release and `-G`: no diagnostics at either revision. `strict`: the same warnings with the same counts at both revisions once line numbers are normalized; none names `segmented_sort_copy_back`.
+- `cuobjdump -res-usage`, release, both instantiations of `segmented_sort_copy_back_kernel`: 38 registers on sm_75 and 32 on sm_90, `STACK:0 SHARED:0 LOCAL:0`.
+
+Integrity: `git status --porcelain --untracked-files=no` empty in all three trees at the end.
+
+Not done: no `cuobjdump -sass` comparison, no NVRTC probe of generated kernels with 13.4, no build with libmathdx, no NVIDIA GPU run. `test:nvidia-libmathdx` and `feature:segment-offset-validation` stay owed for the V100 run.
+
+`test:cuda-nvcc-compile` moved from `owed` to `covered`, citing this section. No questions for jeff from this check.
+
+### Script
+`agent_space/scripts/dd.sh <unit>`, run from `agent_space` with `cuda_pp.sh` output in `pp/<134|128>_<rev>`:
+```
+#!/bin/bash
+# Per unit: changed-line counts of pristine -> fork under 13.4 and 12.8 (paths, __LINE__ and whitespace normalized), and lines only one toolkit's delta has.
+norm() { sed -E 's#"[^"]*tree/warp/native/#"tree/warp/native/#g; s#("tree/warp/native/[a-z_]+\.(cu|h)", (unsigned\(|\(unsigned int\))?)[0-9]+#\1L#g; s/[[:space:]]+/ /g; s/^ //; s/ $//' "$1"; }
+d() { diff <(norm pp/$1_release-1.18/$2) <(norm pp/$1_e52e8c16/$2) | grep '^[<>]' | sort; }
+d 134 $1 > dd/$1.134; d 128 $1 > dd/$1.128
+echo "$1 134=$(wc -l < dd/$1.134) 128=$(wc -l < dd/$1.128) only134=$(comm -23 dd/$1.134 dd/$1.128 | wc -l) only128=$(comm -13 dd/$1.134 dd/$1.128 | wc -l)"
+```

@@ -1042,6 +1042,10 @@
     {
       "id": "feature:cmake-build-hip",
       "evidence": "configure on the ROCm-only laptop (no nvcc, CUDA_PATH/CUDA_HOME/CUDACXX unset, ROCm 10.2 SDK on PATH) at e52e8c16 stops at CMakeLists.txt:52 warp_check_rocm_only_host with the build_lib.py / -DWARP_ENABLE_CUDA=OFF message (notes: CMake configure check (windows-gfx1151), e52e8c16)"
+    },
+    {
+      "id": "test:cuda-nvcc-compile",
+      "evidence": "CUDA 13.4.3 (nvcc 13.4.92), 1.18's default toolkit line, at e52e8c16: build_lib.py --no-use-libmathdx succeeds with 0 nvcc warnings, as pristine release-1.18 does; cuda_pp.sh delta against release-1.18 the same as under nvcc 12.8 except the toolkit version constant in warp.cu (notes: 'CUDA compile check (mi355, CUDA 13.4), e52e8c16'). nvcc 12.8: 'CUDA compile check (mi355)' at bf826edc, 5c5d62d4, 5daf7903 and 67342f9f, Porting session 10 section 3 (078091a5 -> be309f82), and the build at e52e8c16 ('Validation 2026-12-23 (linux-gfx950, validator), e52e8c16', Gates). Compile only, no NVIDIA GPU"
     }
   ],
   "scoped_out": [
@@ -1094,10 +1098,6 @@
     {
       "id": "packaging:wheel-linux",
       "reason": "the two gfx1250 targets. 'Ruling: Q1 (gfx1250 hold)' (jeff, (a)) holds the 1.18 release for one MI450 run at the final head in default and strict mode; none has happened ('Evidence session (linux-gfx1250, evidence only): be309f82, default and strict mode' NOT RUN, host GPU in use by another container; still busy in the later Heartbeats of 2026-12-23), so gfx1250 and gfx1250-strict are built but never run in 1.18. Everything else is proven: Release wheel (Linux), e52e8c16: manylinux_2_28 rootfs, 26 targets, sha256 07d816555f03f6f09d14cf0ac3d3676ef3fef181567a0232fd00e668833d6590, highest GLIBC_2.27, RUNPATH $ORIGIN only, 13 CCOB bundles, no build-path strings, smoke test of the exact file in a clean ubuntu:22.04 venv on MI355X (exact results); full suites from that file on gfx942 and gfx1100 (Release wheel suite (linux-gfx942|linux-gfx1100), 07d81655)"
-    },
-    {
-      "id": "test:cuda-nvcc-compile",
-      "reason": "the plan's one CUDA 13.4 compile at the final head (plan, Validation plan, mi355 row: 1.18's new default toolkit); no section records a CUDA 13.4 build at any 1.18 head. Done with nvcc 12.8: 'CUDA compile check (mi355)' at bf826edc, 5c5d62d4, 5daf7903 and 67342f9f (cuda_pp.sh against release-1.18), Porting session 10 section 3 (078091a5 -> be309f82, the 03b2533f fix), and the nvcc build at e52e8c16 ('Validation 2026-12-23 (linux-gfx950, validator), e52e8c16', Gates; e52e8c16 changes only a HIP-only test)"
     },
     {
       "id": "test:nvidia-libmathdx",
