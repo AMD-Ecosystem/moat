@@ -4054,3 +4054,10 @@ Fork clone at `be309f82`, ROCm 10.2 venv, build for `gfx1250,gfx1250-strict`, ba
 
 ### Question for jeff
 The GPU was busy with work from outside this container. Whose is it, and when is the GPU free, so that this job can be dispatched again? If the host cannot be freed, does the 1.18 Linux wheel wait for this run, or ship `gfx1250` and `gfx1250-strict` without it?
+
+## Heartbeat 2026-12-23 (primary)
+
+- Two-GPU sessions at be309f82 still running (mi300, rx7900).
+- gfx1250: the MI450 host still has two host-wide GPU users (`/sys/class/kfd/kfd/proc`) and 75% busy; the evidence session is not re-dispatched yet.
+- Slurm login node still in maintenance; V100 segsort parity still pending.
+- Laptop: still in use by another session (catboost-1.2 Windows release build); Windows validation at be309f82 waits for it.
