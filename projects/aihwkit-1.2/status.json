@@ -8,7 +8,7 @@
   "ext_type": "cmake",
   "stage": "review-passed",
   "adopted_at": "2026-12-04T06:27:08Z",
-  "updated_at": "2026-12-23T10:31:32Z",
+  "updated_at": "2026-12-23T10:32:19Z",
   "head_sha": "ec1852cc5068a7ce7f8e0cd4474cf0a40f99fccc",
   "depends_on": [],
   "waivers": {},
@@ -39,11 +39,11 @@
     "windows-gfx1151": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "45603fd4ba6064b67ebf84ce39a817945633aecd",
+      "validated_sha": "ec1852cc5068a7ce7f8e0cd4474cf0a40f99fccc",
       "failed_sha": "8869c2fbfe64858427547ac0bf0c4862113562dd",
       "started_at": "2026-12-09T06:52:49Z",
-      "completed_at": "2026-12-09T22:40:47Z",
-      "updated_at": "2026-12-23T10:31:32Z",
+      "completed_at": "2026-12-23T10:32:19Z",
+      "updated_at": "2026-12-23T10:32:19Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -57,21 +57,14 @@
         "first_session_at": null,
         "last_session_at": null
       },
-      "last_agent": "reviewer",
+      "last_agent": "validator",
       "state": "completed",
       "validated_prior": [
         "8f7f08cf71f30a88397cc603b18d61efd9812dc5",
         "670fd61545998303ed522389878b6f417aa420ed",
-        "623421cbd6850975335d6e1d8047b9771d545bb1"
-      ],
-      "carry_forward": {
-        "from": "623421cbd6850975335d6e1d8047b9771d545bb1",
-        "to": "45603fd4ba6064b67ebf84ce39a817945633aecd",
-        "method": "source-class",
-        "class": "doc-only",
-        "detail": "no changes",
-        "at": "2026-12-10T00:21:01Z"
-      }
+        "623421cbd6850975335d6e1d8047b9771d545bb1",
+        "45603fd4ba6064b67ebf84ce39a817945633aecd"
+      ]
     },
     "linux-gfx1100": {
       "blocked": false,
