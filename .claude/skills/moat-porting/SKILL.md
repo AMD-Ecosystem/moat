@@ -328,6 +328,27 @@ This is a docs, diff, and review checkout, not a build checkout -- a compile nee
   not a crash; `MOAT_TRACEBACK=1` shows the traceback when it is one.
 - `timeit.sh` and `session.sh` refuse a `projects/<name>` that does not exist (exit
   2, and `timeit.sh` then runs nothing), so a mistyped name is caught, not recorded.
+- `timeit.sh` changes to the repository root before it runs the wrapped command, so
+  `timeit.sh <name> test -- python3 tests/run.py` typed in a project clone fails with exit
+  127 or 2 and still records a phase entry in `stats.jsonl`. Name every script and path
+  absolutely. (colabfold-cuda)
+- `codeobj_diff.py` reports one verdict per binary. To say which targets changed, split
+  its device-ISA extraction by target and keep a LIST per target: a fat binary's offload
+  bundle carries one code object per translation unit for each gfx target (three each in
+  colabfold-cuda's), and a per-target dictionary that kept the last one reported every
+  target identical while the binary differed. (colabfold-cuda)
+- `notes.md` merges by union, so two hosts that append sections at the same time can
+  interleave them. Two validations committed in the same hour left one card's result and
+  wall-time tables inside the other card's section; a later round quoted the wrong card's
+  247.9 s, which became a porter brief about "a 7.6x gap between two cards", and another
+  validator compared its card against the other card's table and reported a run-to-run
+  change that never happened. When validators for several platforms run at once, each
+  writes its section as one contiguous append at the very end after a fresh pull, and
+  every table names its card in a column or caption. Before quoting a number from another
+  platform's section, check that the heading and the text agree (the baseline file it
+  names, the card in its scope line); `git log -S'<the number>' --
+  projects/<name>/notes.md` names the commit, and so the host, that wrote it.
+  (colabfold-cuda)
 - Platform detection is `bash utils/detect_arch.sh`. `MOAT_PLATFORM=<os>-<gfx>`
   bypasses it, `MOAT_OS` overrides only the operating system, `MOAT_HIPINFO` names
   the Windows `hipInfo` binary, and a gitignored `.moat.local` in the repository root
@@ -348,6 +369,22 @@ This is a docs, diff, and review checkout, not a build checkout -- a compile nee
   regression. `setsid` also gives such a run its own process group: record its id, stop
   the run with `kill -- -<pgid>`, and afterwards confirm with `amd-smi process -g <gpu>`
   that nothing of yours still holds the GPU. (warp-1.15)
+  Do not take that id from `$!`: after `setsid nohup ./driver.sh &` in a non-interactive
+  shell `$!` is the `setsid` wrapper's pid, which forks the real leader, so `kill -- -$!`
+  kills nothing and a relaunch runs two drivers on one GPU. Read the group from `ps -o
+  pid,pgid` on the driver's own command line, or start it with `setsid -w` or `setsid
+  --fork` deliberately and record the child's pgid. (colabfold-cuda)
+- A build script that writes its log or a pid marker at a fixed `/tmp` path (colabfold-cuda's
+  `build.sh`) collides between two builds of the project on one host, such as a
+  validator's hipcc build and a CUDA no-regression compile in another worktree: each
+  overwrites the other's log, and a warning or error count taken from it describes neither.
+  Grep the build script for fixed `/tmp` paths before running two builds at once; give each
+  a private `/tmp` (`bwrap --dev-bind / / --tmpfs /tmp ...`) or run them one after the
+  other, and take counts from each build's own captured stdout. (colabfold-cuda)
+- Do not overwrite a job script under a running job. bash reads a script incrementally: a
+  staged `steps.sh` replaced by `scp` while its job still had it open ended in a syntax
+  error after every step had completed, and the batch state read FAILED. Stage a new
+  directory, or wait for the job to leave the queue. (colabfold-cuda)
 - Installing TheRock wheels into a job: the ROCm 10.x releases are on
   `https://stable.repo.amd.com/rocm/whl-next/`, installed into `$FLEET_VENV` only
   (`$FLEET_VENV/bin/python -m pip install --index-url ... "rocm[libraries,devel]==10.2.0"
