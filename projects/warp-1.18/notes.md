@@ -3865,3 +3865,54 @@ Session 10's `segsort_many.py` from the wheel: int keys at 1,048,576, 67,108,860
 
 ### Surface
 No entry moved.
+## Validation 2026-12-23 (linux-gfx1100, validator), be309f82
+
+Requested by jeff Daily (away until 2027-01-04): gate validation of `be309f82c72ee5ee18ff7337397c6ff4f03783bc` (review passed at that head) on wave32. Fleet job `rx7900-20261223-050551-warp118-val-gfx1100-prompt`, dispatcher pin `HIP_VISIBLE_DEVICES=0` kept: **one** AMD Radeon Pro W7800 48GB (gfx1100, wave32, 45 GiB usable, 64 KiB shared memory per block), PCI `43:00.0`, which is amd-smi GPU 2. `amd-smi process` was empty on every card before the first run, and on this card at the end. No lock (validation), no fork edit or push, no GitHub write. Every GPU run under `ulimit -c 0`, `timeout -k 60`, a fresh `WARP_CACHE_PATH`, no `PYTHONPATH`, cwd `/tmp`, through `utils/timeit.sh warp-1.18 test`.
+
+**Verdict: pass, on one GPU.** The wheel built from `be309f82` passes the full default suite, the tile tests in release and debug mode, and the one-GPU form of the two-GPU file list, with 0 failures and no rerun. No known intermittent appeared, `test_texture_sample_rejects_32bit_int` included. **The two-GPU session was not run at this head**, because the pin is one card (below).
+
+### Environment and build
+- Job venv `$FLEET_VENV` (Python 3.11.18), ROCm 10.2.0 with `rocm-sdk-devel` already present (`python -m rocm_sdk version` 10.2.0), so no ROCm install was needed. Added `usd-core` 26.11 and `nlopt` 2.11.0, then `numpy==1.26.4`. No torch, no matplotlib.
+- Clone: `GIT_LFS_SKIP_SMUDGE=1 git clone --branch release/1.18.0.amd0 https://github.com/AMD-Ecosystem/warp projects/warp-1.18/src`, HEAD `be309f82`; `git lfs pull` (72 files) with git-lfs 3.4.1 unpacked in `agent_space` (sha256 checked against its release; apt needs root here); LFS `pre-push` moved to `.git/hooks/pre-push.lfs-original`; `protect-fork warp-1.18`.
+- Build (`utils/timeit.sh warp-1.18 compile`): `python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx1100 -j 32 --no-rocm-rpath` -> "Warp build succeeded"; 40 warnings, all the known `hipError_t` `nodiscard` set (20 `warp.cu`, 16 `apic.cu`, 4 `cuBQL/builder/cuda.h`).
+- Wheel: `python -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64` -> `warp_lang-1.18.0+rocm10.2.amd0-py3-none-manylinux_2_28_x86_64.whl`, 37,004,630 bytes, sha256 `1d9b2e5839952654cc8ba96e510f12b958c55e89fc2d085dc1ddbc18a2841938` (gfx1100 only: a validation wheel, not the release file). METADATA `Version: 1.18.0+rocm10.2.amd0`, `Requires-Dist: rocm<10.3,>=10.2`; `warp.so.rocm` = `10.2.0`; RUNPATH `$ORIGIN` only. Installed with `pip install --no-deps --force-reinstall`; installed `warp.so` (`e232f0c9...0c45`) and `warp-clang.so` (`460fe925...cab5`) equal the wheel members. Every run imports it from site-packages. Banner `Warp 1.18.0+rocm10.2.amd0 initialized:` / `ROCm 10.2, HIP runtime 7.17`.
+
+### Results (head `be309f82`, installed wheel, `python -m warp.tests -s autodetect ...`)
+| run | result |
+|---|---|
+| full default suite, `--maxjobs 8` | **Ran 9461 tests in 698.4 s, OK (skipped=145)**; junit 9316 pass, 145 skip, 0 fail, 0 error; 13 error lines |
+| `-p "test_tile*.py" --maxjobs 8` | **Ran 1021 in 250.8 s, OK (skipped=17)**, 0 error lines |
+| `--warp-debug -p "test_tile*.py" --maxjobs 7`, one `-k warp.tests.tile.<file>.` for each of the 32 files other than `test_tile_struct.py` | **Ran 992 in 402.0 s, OK (skipped=17)**, 0 error lines |
+| `test_tile_struct.py`, debug mode, without `test_tile_struct_constructor_assign_stack_cpu` (deferral `warp-cpu-blocks-debug-broadcast-assert`) | **Ran 28, OK** |
+
+- These four ran at the same time on the one card (about 17 GB of VRAM in use when sampled, host load at most 17 when sampled on 32 cores), so the wall times are not comparable with earlier sections.
+- Same counts as this host's one-GPU suite at `5daf7903` (session 6: 9461, skipped=145, 13 error lines). Error lines are the expected one-GPU set: 7 x 906, 3 x 719, 2 x `1: invalid argument`, 1 x `2: out of memory`. No traceback, segfault or error 700.
+- Skips, main groups: conditional graph nodes and pause/resume; 28 "No suitable devices"; 12 MathDx; 10 JAX too old; 5 Matplotlib; 4 tile cases over the 64 KiB shared-memory budget; 4 NVRTC; 4 warp-clang ASan; and the gates that need two GPUs, peer access or mempool access. Every reason belongs to a capability, package or platform gate; none is a failure.
+- Tile skips, the same in both modes: 12 MathDx, 1 NVRTC, 4 shared-memory budget (66688 x2, 66816, 67584 bytes).
+- WMMA: `llvm-objdump -d --mcpu=gfx1100` on the release tile run's code objects shows 16 `v_wmma` in each of two `test_tile_matmul_strides` modules (`_2e88d2e`, `_2ef67ca`), as in 1.17.
+- Known intermittents, all passing in the suite: 8 radix bit-range cases, 1885 `*PoolOff*` copies, `test_array_runtime_zero_step_*`, `test_devices_can_access_self_*`, `test_tape_copy_adjoint_stream_cuda_0`, and both `test_texture_sample_rejects_32bit_int_*`.
+
+### The two-GPU file list, on one GPU
+One runner per file, `--maxjobs 4`, five files at a time; `test_mempool` and `test_hip_alloc_cache` afterwards with nothing else running. All OK:
+
+| file | result | file | result |
+|---|---|---|---|
+| test_peer | 4 (skipped=2) | test_unified_memory | 35 (skipped=10) |
+| test_mempool | 9 (skipped=2) | test_array_fill_capture | 4 |
+| test_multigpu | 5 (skipped=5) | test_capture_mode | 3 |
+| test_streams | 31 (skipped=3), 7 error lines | test_utils | 115 (skipped=3) |
+| test_graph | 46 (skipped=7) | test_kernel_attributes | 21 (skipped=1) |
+| test_ipc | 4 | test_devices | 14 |
+| test_sparse | 66 | test_hip_alloc_cache | 13 (skipped=2), 1 error line |
+| test_async | 2373 | | |
+
+This repeats coverage already in the full suite; it is **not** the two-GPU session. The `cuda_1`, cross-device and forced-p2p cases have no gfx1100 run at `be309f82`. The latest here is session 6 at `5daf7903`: 13779 tests, the 15 files and forced p2p, all OK. Since then the only library change is `warp/native/sort.cu`, the segmented sort copy-back (`67342f9f`, `03b2533f`); the rest is documentation and a test docstring.
+
+### The delta: segmented sort above 67 million segments
+Session 10's `segsort_many.py`, int and float keys, at 1,048,576, 67,108,860, 67,108,861, 67,109,864 and 100,000,000 segments: **0 wrong elements in all 10 rows**, no error line. On gfx1100 Warp's 32-bit sorts end in the primary half ("Segmented sort check (gfx1100), 67342f9f"), so this shows that nothing regressed; the proof of the copy-back fix itself is gfx950's and gfx942's. Session 7's `segsort_gaps.py cuda:0`: 20 of 20.
+
+### Content gates
+`jargon.py --port warp-1.18` clean. Documentation: the ROCm install and build are in `docs/user_guide/installation.rst` beside the CUDA build, and the install example names the `v1.18.0-amd0` wheel. Integrity: `git -C projects/warp-1.18/src status --porcelain` empty after the build and at the end; `audit-clean` OK. The CUDA compile gate at this head is recorded in session 10, section 3, so it was not repeated.
+
+### Question for jeff (not blocking)
+The plan's gfx1100 row lists the two-GPU session, and this job had one card. Is the `5daf7903` two-GPU evidence enough given the `sort.cu`-only library delta, or should a two-card job on this host run the two-GPU suite at `be309f82`, or at the release wheel, before the review PR?

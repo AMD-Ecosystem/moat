@@ -8,12 +8,11 @@
   "ext_type": "python-build-nvrtc",
   "stage": "review-passed",
   "adopted_at": "2026-12-17T18:58:32Z",
-  "updated_at": "2026-12-23T13:21:55Z",
+  "updated_at": "2026-12-23T13:25:13Z",
   "head_sha": "be309f82c72ee5ee18ff7337397c6ff4f03783bc",
   "depends_on": [
     "warp-1.17"
   ],
-  "porting": null,
   "waivers": {},
   "platforms": {
     "windows-gfx1151": {
@@ -62,28 +61,6 @@
       },
       "last_agent": "reviewer"
     },
-    "linux-gfx1100": {
-      "blocked": false,
-      "blocked_reason": null,
-      "validated_sha": null,
-      "failed_sha": null,
-      "started_at": "2026-12-17T21:40:53Z",
-      "completed_at": null,
-      "updated_at": "2026-12-17T23:11:56Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      }
-    },
     "linux-gfx950": {
       "blocked": false,
       "blocked_reason": null,
@@ -106,6 +83,30 @@
         "last_session_at": null
       },
       "state": "completed"
+    },
+    "linux-gfx1100": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "be309f82c72ee5ee18ff7337397c6ff4f03783bc",
+      "failed_sha": null,
+      "started_at": "2026-12-17T21:40:53Z",
+      "completed_at": "2026-12-23T13:25:13Z",
+      "updated_at": "2026-12-23T13:25:13Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "state": "completed",
+      "last_agent": "validator"
     }
   },
   "delivery": {
