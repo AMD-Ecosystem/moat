@@ -193,6 +193,19 @@
       "upstream_issue": null,
       "created_at": "2026-12-23T05:24:39Z",
       "decided": null
+    },
+    {
+      "id": "cuslide-deflate-short-tile-accepted",
+      "kind": "other",
+      "component": null,
+      "summary": "Upstream cuCIM: decode_deflate() ignores the size that libdeflate returns (cpp/plugins/cucim.kit.cuslide/src/cuslide/deflate/deflate.cpp), so a Deflate tile that ends early is accepted and the rest of it is not written. Reached by the default plugin on CUDA and ROCm; cuslide2 on ROCm no longer uses it since fork 7405baa. Waits for Jeff: fix it in the shared decoder?",
+      "refs": [
+        "projects/cucim/notes.md Porter round 8"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-23T05:56:15Z",
+      "decided": null
     }
   ]
 }

@@ -2010,3 +2010,115 @@ Started from `cuslide/build-release/lib`, as "Porter round 5" says, `cucim_tests
 ### Not covered
 
 Default settings, the installed wheel, a runtime-only ROCm environment (this one has `rocm[devel]`, so the VA-API driver name of the 10.2 runtime wheel was not exercised), a second GPU, real Aperio or Philips slides.
+
+## Porter round 8 (2026-12-23, linux-gfx942, fork 5c4597d)
+
+Answers "Review 6", findings 1 to 8. Eight commits on 64ddce3, no history rewritten. No file of the shared cuslide decoders was changed, nor the two upstream loader issues or the `~TIFF` guard. The state is `delta-ported`; the work lock is released.
+
+| finding | commit | change |
+|---|---|---|
+| 1 | dadd960 | the CPU path uses `checked_tile_size` (2 GiB) for tiles and `checked_raster_size` (16 GiB) for strips, the limits of the default plugin; OverflowError |
+| 2 | b28bd5c | the JPEG 2000 header must name three unsigned 8-bit components, without subsampling unless the tile is converted from YCbCr |
+| 3 | 3327b31 | 8 bytes of 0xFF behind the LZW data stop the shared decoder |
+| 4 | 7405baa | libdeflate is called directly and the size is compared with `stored_size`; `deflate.cpp` leaves cuslide2's HIP source list, because nothing uses it any more |
+| 8 | 0711073 | a decoder with more than 1 MiB of tiles is freed after the read; README |
+| 6 | effd9b1 | test that no JPEG file falls back to the CPU |
+| 7 | de90073 | README on `CUCIM_MAX_DECODER_THREADS` |
+| 5 | 5c4597d | `renderd` in codespell's `ignore-words-list` |
+
+### Whose defect, and is cuslide2 covered while the shared decoder is unfixed
+
+| finding | the defect is in | cuslide2 on ROCm | default plugin (also CUDA users) |
+|---|---|---|---|
+| 1 tile size | the port | fixed | never had it |
+| 2 JPEG 2000 | upstream, `color_conversion.cpp`; the port called it without a check | fully covered: such a tile never reaches the shared code | **open**: the subsampled test file ends the process with SIGSEGV; 12-bit samples are cut silently |
+| 3 LZW | upstream, `lzw_libtiff.cpp` | no read outside of the buffer any more; one gap, see below | **open**: the test file is "decoded", its last 64 bytes come from behind the buffer |
+| 4 Deflate | upstream, `deflate.cpp` ignores `out_size` | fully covered: that function is no longer used | **open**: the short file is "decoded" |
+
+The default plugin column was run with the test files of this round (33005, LZW and Deflate, CPU).
+
+**Why 8 bytes are enough for LZW.** A code of only ones is above every entry of the table at each code width, so its length is 0 and the decoder fails. The exception is entry 4095 of a full table; the next code then fails with "Corrupted LZW table". Right after a clear code any code above 256 fails. So at most a partial code, a clear or last-entry code and one more are read past the end, 36 bits.
+
+**The gap for LZW.** If the data ends inside a code, its missing bits are read as ones. If that code exists and completes the tile, the last pixels are wrong without an error. They come from the tile's own table, not from other memory. Only a check in the shared decoder can close this (question 1).
+
+### Tests
+
+Each new case in `test_bad_files_raise` reads a crafted file on the CPU and for the GPU, with and without a cache, single and in batches. With the plugin of 64ddce3 all six fail; now they pass:
+
+| case | 64ddce3 |
+|---|---|
+| `lzw_huge_tile` (6 GB tile), `huge_strip` (19 GB strip) | no size error |
+| `jpeg2000_subsampled` | SIGSEGV |
+| `jpeg2000_12_bit`, `lzw_short`, `deflate_short` | "decoded" |
+
+- `lzw_short` sets `MALLOC_MMAP_THRESHOLD_`, so that glibc puts zeros behind the data; without that the old result depends on the heap.
+- `test_open_images_keep_little_gpu_memory`: 199.5 MiB for each image at 64ddce3, limit 64. The driver reports the whole GPU, so other processes shift the value (90.5 with a second suite running); hence the large tiles.
+- `test_jpeg_tiles_are_decoded_on_the_gpu`: a build whose `lacks_jpeg_decoder` always returns true fails it, and passes all 26 pixel comparisons. With `noring.so` it is skipped, because rocJPEG itself then finds no decoder.
+
+### GPU memory and speed (finding 8)
+
+| | 64ddce3 | 5c4597d |
+|---|---|---|
+| kept for each open 4096x4096 image, 256x256 tiles, after a whole read | 55.8 MiB | 0.2 MiB |
+| whole image, GPU, best of 3, three runs | 30.8 to 40.0 ms | 38.7 to 44.3 ms |
+| one 256x256 patch | 0.77 to 0.90 ms | 0.73 to 0.88 ms |
+| 256 random patches, batches of 64 | 123 to 133 ms | 124 to 144 ms |
+
+The host is shared and the runs scatter by as much as they differ, so a cost of a few milliseconds for each large read is possible.
+
+### Results (MI300X, ROCm 10.2.0 wheels, CuPy 14.2.0 ROCm wheel, Python 3.12.3, source tree, `GPU_PINNED_MIN_XFER_SIZE=100000` exported)
+
+| check | result |
+|---|---|
+| `./run build_local all release`, HIP, all 25 ROCm 10.2 Linux targets, and the wheel, at 5c4597d | rc 0; 25 targets in cuslide2, RUNPATH unchanged, no undefined nvimgcodec symbol |
+| `hip_decoder.cpp` of each code commit | compiles on its own; the full build ran for the last one |
+| `test_cuslide2_rocm.py` | 84 passed (76 before, 8 new) |
+| reader tests, default plugin | 284 passed, 1 skipped (upstream gh-626), 0 failed |
+| reader tests, `ENABLE_CUSLIDE2=1`, without the two cuslide2 files | 183 passed, 1 skipped, 2 failed: `test_load_rgba_image_metadata`, `test_load_slow_path_warning`, as in "Review 6" |
+| `cuslide2_tests` | rc 1: 4 of 5 cases, 1439 of 1440 assertions; private `philips_tiff_000.tif` |
+| `cuslide_tests` | rc 1: 2 of 3 cases, 1252 of 1253 assertions; same file |
+| `cucim_tests` | rc 1: 19 of 20 cases, 1174 of 1175 assertions; same file |
+| skimage, core, tests/unit/core | 17505 passed, 0 failed, 245 skipped |
+| ASan and UBSan, CPU path, the 304 files that stopped in "Review 6" | 304 of 304 end normally |
+| the same, 85440 newly damaged files | 0 stops |
+| the same, valid files | same pixel sums as 64ddce3 |
+| ruff 0.16.3 check and format, codespell 2.4.3, whitespace, on all files of the branch | clean |
+| `jargon.py --port cucim`, titles, trailers, ASCII | clean |
+
+- The two ASan runs over damaged files had `CUCIM_MAX_TILE_BYTES` and `CUCIM_MAX_RASTER_BYTES` at 256 MiB, so that large but permitted tiles do not hit ASan's own limit. They used a build from the review job's tree with this round's `hip_decoder.cpp`, which was read there and not changed.
+- ruff must run with `--force-exclude`, as pre-commit does. Without it, it also reports files that `pyproject.toml` excludes.
+- Upstream has no sign-off rule; one contributor signs off, and the branch has no sign-offs, as before.
+- **Not run**: the installed wheel, the copyright hook, PyTorch in one process, any other GPU than the MI300X.
+
+### Commands
+
+As in "Porter round 7 (cuslide2)", plus:
+
+    cd python/cucim
+    PYTHONPATH=src python -m pytest -q tests/unit/clara/test_cuslide2_rocm.py -k "huge or jpeg2000 or lzw or deflate or memory or decoded_on_the_gpu"
+    ruff check --force-exclude --config python/cucim/pyproject.toml <files>; ruff format --force-exclude --check <files>      # from the top folder
+
+After a full build, `./run build_local all release` again takes 24 s if only `hip_decoder.cpp` changed. The fleet guard refuses a `git push` whose command contains shell variables; write the path out.
+
+### What the review must check
+
+- **mi355 CUDA check: not owed again.** No file that a CUDA build compiles changed. `cucim.kit.cuslide2/CMakeLists.txt` did, by one line inside `if (CUCIM_ENABLE_HIP)`; `pyproject.toml` only for codespell. The result at 64ddce3 (byte-identical to upstream) should therefore stand; this was read, not compiled.
+- The strip limit is new. A strip of more than 16 GiB now raises an error on the CPU path; the default plugin has the same limit, and `CUCIM_MAX_RASTER_BYTES` raises it.
+- A tile of up to 2 GiB is still allocated by each decoding thread (at most 8 by default), also for a damaged file. The default plugin has the same limit for each tile.
+- JPEG 2000 tiles with signed samples are now rejected; before, negative values were cut to 8 bits.
+- An error in a Deflate stream now says "Failed to decode TIFF tile N" and no longer gives libdeflate's reason.
+- Unchanged and still open: a real Aperio and a real Philips slide, a GPU without a JPEG decoder (gfx1034), the gfx1100 runs, a manylinux_2_28 build, Python 3.13 and 3.14.
+
+### Squash list, in addition to the earlier ones
+
+dadd960, b28bd5c, 3327b31, 7405baa and 0711073 fold into 81fcd21 and cc4b111, their README part and de90073 into bf73790; effd9b1 into cc4b111; 5c4597d into the commit that adds `librocjpeg.cpp`.
+
+### Questions for Jeff
+
+1. **Three upstream decoders accept or over-read damaged tiles (JPEG 2000 with subsampled chroma, cut-off LZW, short Deflate). Fix them in the shared cuslide code, for the default plugin and CUDA users too?** cuslide2 on ROCm is protected now, but the default plugin crashes on the first and returns wrong pixels for the other two. Recommendation: yes, three commits without the `[ROCm]` prefix, each with this round's test file. The guards in cuslide2 for LZW and Deflate can then go. It needs one mi355 compile.
+2. **Apply the `~TIFF` double-delete fix to CUDA builds too?** Unchanged. Recommendation: yes, without the guard and the prefix, in the same mi355 compile.
+3. **Speed up JPEG batches in cuslide2 before the first release?** Unchanged. Recommendation: no; the plugin is opt-in and the default one is fast.
+4. **A TIFF with one bad tile size hangs `read_region(device="cuda")` of the default plugin (`cuda-read-hangs-on-bad-tile-size`). Fix it in the next porter round?** Unchanged. Recommendation: yes, in its own commit without the prefix.
+5. **A patch across the image border keeps one unfilled row per empty tile on the GPU (`cuda-border-patch-unfilled-row`). Fix it in the next porter round?** Unchanged. Recommendation: yes, with a test against the CPU path.
+6. **`rocJpegDestroy` crashes after a failed `rocJpegCreate` in ROCm 10.3.0rc1; `main` is fixed. Ask the rocJPEG team to take the fix into 10.3?** Unchanged. Recommendation: yes, while 10.3 is a release candidate; the draft comes to you first.
+7. **rocJPEG returns `EXECUTION_FAILED` on a GPU without a JPEG decoder (`rocjpeg-no-decoder-wrong-status`). Prepare a bug report?** Unchanged. Recommendation: yes, after a repeat on the 10.4 nightly and a search for existing issues.
