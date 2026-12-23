@@ -278,14 +278,22 @@
       "id": "hip-pool-alloc-vs-stream-destroy-deadlock",
       "kind": "rocm-bug-report",
       "component": "clr",
-      "summary": "HIP runtime, ROCm 10.2.0 and 10.1.0 TheRock wheels, gfx950 (host runtime code): lock-order deadlock between hipMallocFromPoolAsync on one thread and hipStreamDestroy, hipFree or hipStreamSynchronize on another; gdb shows each thread waiting on a mutex inside libamdhip64. Seen in cf-af3 start-up (BLAS warm-up thread beside a pool allocation) in 1 to 4 percent of starts when rocBLAS runs its own kernels (ROCBLAS_USE_HIPBLASLT=0). A two-thread program with only these calls did not reproduce it; a small reproducer and a rerun on the newest ROCm are owed before any report.",
+      "summary": "HIP runtime lock-order deadlock (host code; ROCm 10.2.0 and 10.1.0 TheRock wheels, and a rocm-systems build of 6d77f814a5, 2026-12-06): a process's first hipMallocFromPoolAsync holds the pool's lock and takes the device's lock in Device::NullStream to make the legacy stream, while hipStreamDestroy, hipFree or hipStreamSynchronize on another thread holds the device's lock and takes the pool's. Only while the legacy stream does not exist yet. A plain-HIP program of about 40 lines hangs in 24 of 24 attempts (hipFree, hipStreamSynchronize) on an MI300X; source, build line and counts in notes.md, porter round 2026-12-23 (44edb02f to the legacy-stream fix), section 3. Owed before any report: a search for an existing issue or fix, and a run on the newest nightly.",
       "refs": [
         "projects/colabfold-cuda/notes.md, Review 2026-12-23 of 18f399fc..44edb02f, finding 1"
       ],
       "status": "open",
       "upstream_issue": null,
       "created_at": "2026-12-23T02:31:07Z",
-      "decided": null
+      "decided": null,
+      "summary_history": [
+        {
+          "summary": "HIP runtime, ROCm 10.2.0 and 10.1.0 TheRock wheels, gfx950 (host runtime code): lock-order deadlock between hipMallocFromPoolAsync on one thread and hipStreamDestroy, hipFree or hipStreamSynchronize on another; gdb shows each thread waiting on a mutex inside libamdhip64. Seen in cf-af3 start-up (BLAS warm-up thread beside a pool allocation) in 1 to 4 percent of starts when rocBLAS runs its own kernels (ROCBLAS_USE_HIPBLASLT=0). A two-thread program with only these calls did not reproduce it; a small reproducer and a rerun on the newest ROCm are owed before any report.",
+          "by": "linux-gfx942 porter",
+          "at": "2026-12-23T03:03:55Z",
+          "reason": "The cause is now known and a small reproducer exists; the old text said there was none and tied the hang to rocBLAS's routing."
+        }
+      ]
     }
   ]
 }
