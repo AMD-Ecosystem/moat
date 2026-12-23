@@ -611,7 +611,8 @@ The baseline of the new tests ran the kernels of 89e46bb from `git archive` and 
 
 ### What the review must check
 
-- **CUDA compile with nvcc on the mi355 host at f8daea5.** New since 89e46bb on that path: `cufile_driver.cpp` only. The rocJPEG files are not in the CUDA build. The list from round 1 stands.
+- **CUDA compile with nvcc on the mi355 host at f8daea5.** 89e46bb passed there ("CUDA 12.8 compile check at 89e46bb", which arrived during this round). New on that path since then: `cufile_driver.cpp` in C++, and text inside `#ifdef __HIP__` in the skimage `cast()` kernels. The rocJPEG files are not in the CUDA build.
+- That check's item 2 (lost cuFile message) is fixed by cb7f544. Not acted on, because they were not part of this round: item 1 (`cuFileDriverClose_v2` lookup on CUDA; suggested fix: `#name` in the CUDA branch of `IMPORT_FUNCTION`), item 3 (`helper.h` signature), and the extra `convert<B>()` call in `cast()` that changes instruction selection on CUDA. The reviewer decides whether they need a change.
 - **gfx1100 run of the new tests at f8daea5:** `tests/unit/clara/test_rocjpeg_decoding.py` (serial; the pixel limits were measured on gfx942 only) and `src/cucim/skimage/_vendored/tests/test_ndimage_filters.py -k int64`, plus `test_ndimage_cache.py`, whose clock rate now comes from HIP.
 - `RocJpegProcessor::request`: after every return, the first `gpu_batch_size_` queued tasks must have their tiles in the cache. That is the argument against a hang.
 - The new JPEG tests are skipped on CUDA: by reading, nvJPEG would hang in them, and the pixel limits were not measured there.
