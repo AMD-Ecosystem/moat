@@ -5533,3 +5533,75 @@ One `./mvnw -B -Dtornadovm.sdk -o verify -Paccel-tests -Dtest=<class> -Dsurefire
 
 1. **May we use the LFM2 weights?** `LFM2-8B-A1B` and `LFM2.5-24B-A2B` are under the LFM Open License v1.0, which grants no commercial use to a company with 10 million dollars or more in yearly revenue. Your rule is to treat AMD as commercial, so I did not download them. Earlier validations on gfx942, gfx950 and gfx1100 did use them. Recommendation: stop using them unless Legal clears it, and leave those classes out on every platform (the gfx950 validator asks the same question). The cost is that no real LFM2 model has been checked since the sync.
 2. **Should RCCL be rerun on two GPUs at 75feda8c?** It passed at 0804d27d; round 17 and its review asked for it in this run, but I had one GPU. Recommendation: yes, as a short two-GPU job (the layer split, `TensorParallelLlamaAccelTest` and `TensorSplitAgainstLayerSplitAccelTest`), before the PR opens.
+
+## Validation 2026-12-23 (linux-gfx942, two MI300X, validator; addendum to the 75feda8c full run: option:nccl)
+
+Requested by Jeff Daily: repeat the option:nccl section of "Validation 2026-12-22 (linux-gfx942, two MI300X ...)" at 75feda8c on TornadoVM 8.3.1. The full run had one GPU. This answers its question 2. `HIP_VISIBLE_DEVICES=2,3` from the dispatcher (kept), `ulimit -c 0`, a timeout around every GPU run. Nothing pushed to the fork; the platform stays `completed` at 75feda8c.
+
+**Result: pass, with one speed regression that is not from the port.** The `nccl` profile builds against the SDK's `tornado-nccl` 8.3.1 and binds RCCL 2.32.3 from ROCm 10.2. The layer split prints the same text as one GPU, and every tensor-split figure matches 0804d27d. The RCCL layer split of Llama-3.2-1B is about 30% slower than before the sync (306 against 439 tok/s), at least partly because of TornadoVM 8.3.1. See "Speed" below.
+
+### Toolchain
+
+- Copied (`cp -a`) from the 75feda8c full-run job, which was only read: JDK Temurin 21.0.13.1, the Maven repository, TornadoVM 8.3.1 HIP-only (jdk21), and Llama-3.2-1B and 3B Q8_0. TornadoVM 8.3.0 and its Maven repository were copied later for the speed comparison.
+- Text files and symlinks repointed. No text file, symlink or RUNPATH under `tc/` names another job. `libtornado-ck.so` and its build objects still hold an old job name as strings, as before.
+- ROCm 10.2.0 is the image's Python environment, read-only. No LFM2 weights were used.
+
+### Build and binding
+
+`./mvnw -B -o -Dtornadovm.sdk -Pnccl clean install -DskipTests`: BUILD SUCCESS; `jitllm-3.3.0-jdk21.jar` holds `NcclTransport` and `NcclCollectives`. `tornado --devices` lists HIP `0:0` and `0:1`, both AMD Instinct MI300X.
+
+RCCL is confirmed two ways: the running JVM maps `_rocm_sdk_devel/lib/librccl.so.1`, and `NCCL_DEBUG=INFO` prints `RCCL version : 2.32.3-HEAD:2a0e6e6`, `ROCm version : 10.2.0.0` and 32 `P2P/direct pointer` channels each way. The one-GPU and host-transport runs do not map it.
+
+### Generation, two GPUs against one
+
+`./jitllm run --gpu --hip -v --temperature 0 --max-new-tokens 64 -m <model> --prompt "Explain in three sentences why the sky is blue." [flags]`, sha256 of stdout. The SDK is HIP-only, so no `tornado.hip.priority` is needed.
+
+| flags | Llama-3.2-1B Q8_0 | Llama-3.2-3B Q8_0 (new here) |
+|---|---|---|
+| `--no-batch-prefill` (one GPU, reference) | `93c4d251d0c272c9` | `b4969b65e8729968` |
+| `--devices 0:0,0:1 --split-transport nccl` | **same** | **same** |
+| `--devices 0:0,0:1 --split-transport host` | **same** | not run |
+| `--devices 0:0,0:1 --split-mode tensor` | `66ecb142fa36d2c5`, same answer in other words | **same** |
+| none (one GPU, batched prefill) | `624ce16f789ff963`, as in the full run | not run |
+
+The 1B tensor split also differed in wording at 0804d27d, because it uses int8 activations by default. With `NCCL_DEBUG=INFO` RCCL writes to stdout, so those hashes differ; the generated text inside is the same.
+
+### Accelerator classes
+
+`./mvnw -B -o verify -Paccel-tests,nccl -Dtornadovm.sdk -Dsurefire.failIfNoSpecifiedTests=false -Dtest=<class>`
+
+| class, model, devices | result | figures | 0804d27d |
+|---|---|---|---|
+| TensorParallelLlama, 1B, `0:0` | 2 / 0 / 0 / 0 | FP32 1.88e-4, 32/32; int8 0.0155, 30/32 | same |
+| TensorParallelLlama, 1B, `0:0,0:1` | 2 / 0 / 0 / 0 | FP32 1.82e-4, 32/32; int8 0.0223, 31/32 | same |
+| TensorParallelLlama, 3B, `0:0,0:1` (`-Djitllm.test.tp.model`) | 2 / 0 / 0 / 0 | FP32 2.30e-4, 32/32; int8 0.0170, 32/32 (one device 0.0225) | not run |
+| TensorSplitAgainstLayerSplit, 3B, `0:0,0:1` | 1 / 0 / 0 / 0 | 0.0154, top-1 64/64 | same |
+
+FP32 is the split against one device; int8 is the split against FP32. No `hipError` in any log at `AMD_LOG_LEVEL=1`. The classes and the first set of generations ran at the same time on the two GPUs, so no speed is quoted from them.
+
+### Speed: the RCCL layer split is slower since the sync
+
+Llama-3.2-1B, the `achieved tok/s` line of the command above, median of 4. Runs one at a time, the two versions alternating, on a busy host.
+
+| jitllm | TornadoVM | one GPU | layer split, RCCL | layer split, host transport |
+|---|---|---|---|---|
+| a9ce8676 (before the sync) | 8.3.0 | 450 | **439** | not run |
+| 75feda8c | 8.3.1 | 416 | **306** | 414 (separate set) |
+| upstream `1f60963f`, no port, `--fp32-kv-cache` | 8.3.0 | | 137 | 138 |
+| the same source | 8.3.1 | | **128** | 140 |
+
+- The RCCL split takes about 1.0 ms more per token than before the sync. The ranges do not overlap (375 to 448 against 299 to 322).
+- **TornadoVM 8.3.1 causes at least part of it.** `1f60963f` builds against both versions. Changing only TornadoVM costs its RCCL split about 0.55 ms per token (133 to 139 against 124 to 129 tok/s) and its host transport nothing.
+- **The port is not the likely cause.** `NcclTransport` did not change between the two commits. The remaining 0.4 ms is not explained; upstream's 3.3.0 changes are the other candidate.
+- Not the RCCL thread spin time: `tornado.nccl.spin.wait.micros` at 0, 1000 and 20000 gives 312 to 334 tok/s.
+- One GPU is about 7% slower in this short run (416 against 450). The full run's `bench` decode figures were within 4%, so this may be startup cost. Not pursued.
+- Whether NVIDIA with NCCL slows down too was not tested.
+
+### Gates
+
+`jargon.py --port jitllm`: clean. `audit-clean jitllm`: OK. `git -C projects/jitllm/src status --porcelain`: clean at 75feda8c.
+
+### Questions for Jeff
+
+1. **Should the slower RCCL layer split hold up the upstream PR?** Recommendation: no. Results are correct, the cause we could isolate is in TornadoVM 8.3.1, and the split exists for models too large for one GPU, where 1 ms per token matters less.
+2. **Should we find the TornadoVM change and report it?** Recommendation: yes, as a separate task: bisect TornadoVM 8.3.0 to 8.3.1 with `1f60963f`, and run the same pair with NCCL on two NVIDIA GPUs, to show whether it is HIP-only before drafting a report. Not recorded as a deferral.
