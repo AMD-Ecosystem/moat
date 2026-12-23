@@ -282,3 +282,5 @@
 {"kind":"phase","ts":"2026-12-23T00:51:08Z","phase":"test","seconds":438.03,"exit":0,"cmd":"bash /d/Develop/winbuild/cb/p/v/runw.sh r13_s_TestPairwiseHistWithoutOneHot catboost/cuda/methods/ut catboost-cuda-methods-ut.exe TPairwiseHistogramTest::TestPairwiseHistWithoutOneHot"}
 {"kind":"phase","ts":"2026-12-23T00:58:29Z","phase":"test","seconds":439.601,"exit":0,"cmd":"bash /d/Develop/winbuild/cb/p/v/runw.sh r13_s_TestPairwiseHistPlusDiagDer2WithoutOneHot catboost/cuda/methods/ut catboost-cuda-methods-ut.exe TPairwiseHistogramTest::TestPairwiseHistPlusDiagDer2WithoutOneHot"}
 {"kind":"phase","ts":"2026-12-23T01:04:31Z","phase":"test","seconds":360.74,"exit":0,"cmd":"bash /d/Develop/winbuild/cb/p/v/runw.sh r13_s_TestPairwiseHistPlusDiagDer2WithOneHot catboost/cuda/methods/ut catboost-cuda-methods-ut.exe TPairwiseHistogramTest::TestPairwiseHistPlusDiagDer2WithOneHot"}
+{"kind":"session","ts":"2026-12-23T01:10:04Z","epoch":1797988204.576569,"event":"start","platform":"windows-gfx1151"}
+{"kind":"session","ts":"2026-12-23T01:14:06Z","epoch":1797988446.551636,"event":"end","platform":"windows-gfx1151"}
