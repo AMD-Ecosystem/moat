@@ -427,3 +427,4 @@
 {"kind":"phase","ts":"2026-12-23T13:42:30Z","phase":"test","seconds":4.062,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi300-20261223-050537-warp118-val-gfx942-prompt/moat/agent_space/run.sh p2p_test_kernel_attributes 900 d -m warp.tests -s autodetect -p test_kernel_attributes.py --maxjobs 6"}
 {"kind":"phase","ts":"2026-12-23T13:42:33Z","phase":"test","seconds":2.05,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi300-20261223-050537-warp118-val-gfx942-prompt/moat/agent_space/run.sh p2p_test_devices 900 d -m warp.tests -s autodetect -p test_devices.py --maxjobs 6"}
 {"kind":"phase","ts":"2026-12-23T13:44:01Z","phase":"test","seconds":88.454,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi300-20261223-050537-warp118-val-gfx942-prompt/moat/agent_space/run.sh p2p_test_async 900 d -m warp.tests -s autodetect -p test_async.py --maxjobs 6"}
+{"kind":"session","ts":"2026-12-23T13:50:10Z","epoch":1798033810.180473,"event":"end","platform":"linux-gfx942"}

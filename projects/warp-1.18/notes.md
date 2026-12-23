@@ -44,6 +44,8 @@ Added by porter session 6 (2026-12-17/18, gfx1100):
 - The two-GPU full suite on the rx7900 host takes about 25 minutes (`--maxjobs 8`). One run there slowed every stream and event synchronize about 25-fold while the host was loaded (`test_streams.py` 234 s against 8.5 s, `test_cuda_graph_alloc_transient_stream_cuda_0` 52 s against 1.7 s) and hit the runner's one-hour limit, which then reports every uncollected test as an error ("timed out while running this test suite"). A runner stop at 3600 s with thousands of errors is that, not a failure. Time `test_streams.py` alone on both cards first (warp-1.17 and 1.18 both take about 10 s), and rerun when the host is quieter.
 - GL interop under GLX on the rx7900 host: no X server with GPU rendering is installed, so unpack Weston and Xwayland into the job directory (porting session 6). On that host Weston renders on `renderD131` (`26:00.0`, HIP device 3), and pyglet's headless EGL device for the same card is index 0.
 
+Added by the linux-gfx942 validation of 2026-12-23: run GPU suites one at a time per GPU. Two 8-worker tile runs side by side on one MI300X stalled in module load (queue oversubscription), in default mode too. `TestHipAllocCache.test_no_reuse_across_streams_cuda_0` failed once in an overloaded run (128 elements), unexplained; alone 10 of 10. Rerun it alone and record any new sighting.
+
 ## Intake screen and planning (2026-12-17, windows-gfx1151 host, intake and planner)
 
 Intake: a release line of an already-adopted fork, so the screen is a formality. `set-intake warp-1.18 fork` (duplicate effort: the previous line `release/1.17.0.amd0`, this project's dependency; viable yes), then `screened` (the fork exists). `utils/licenses.py scan-nvidia warp-1.18` on the fork clone: the same 4 license-notice files as 1.14-1.17 (`README.md`, `licenses/cuda-LICENSE.txt`, `licenses/libmathdx-LICENSE.txt`, `licenses/nanovdb-LICENSE.txt`), no proprietary source. Git LFS: the clone carried LFS's `pre-push`; moved to `.git/hooks/pre-push.lfs-original`, then `protect-fork warp-1.18` installed the fork guard.
@@ -3916,3 +3918,65 @@ Session 10's `segsort_many.py`, int and float keys, at 1,048,576, 67,108,860, 67
 
 ### Question for jeff (not blocking)
 The plan's gfx1100 row lists the two-GPU session, and this job had one card. Is the `5daf7903` two-GPU evidence enough given the `sort.cu`-only library delta, or should a two-card job on this host run the two-GPU suite at `be309f82`, or at the release wheel, before the review PR?
+
+## Validation 2026-12-23 (linux-gfx942, validator), be309f82
+
+Requested by jeff Daily (away until 2027-01-04). Fleet job `mi300-20261223-050537-warp118-val-gfx942-prompt`, one MI300X (`AMD Instinct MI300X HF`, 192 GiB, `gfx942:sramecc+:xnack-`, SPX/NPS1), dispatcher pin `HIP_VISIBLE_DEVICES=0` kept, amdgpu 6.16.13, `amd-smi process -g 0` empty at the start and end. No lock (validation). Every GPU run under `ulimit -c 0`, `timeout -k 30` and a fresh `WARP_CACHE_PATH`, cwd outside the tree.
+
+**Verdict: completed at `be309f82`, on one GPU.** The full default suite has one failure, the known pool-off copy intermittent (ROCm/rocm-systems#16355), which passes alone 3 of 3. The CPU-only suite, the tile tests in both modes, the allocation-cache-off set and warp-1.17's per-file set all pass. **Not run: the two-GPU session** that `plan.md` lists for gfx942, because the job was pinned to one GPU (question 1 below).
+
+### Environment and build
+- Job venv (Python 3.11.18): ROCm 10.2.0 was already there, as links to the image's packages, so nothing was installed; `python -m rocm_sdk version` 10.2.0. `python -m rocm_sdk test`: 15 of 27 fail, all because the linked packages put no console scripts (`hipcc`, `amdclang`, ...) in the venv's `bin`. Added `usd-core` 26.11, `nlopt` 2.11.0, `build`, then `numpy==1.26.4` again.
+- Fork clone at `be309f82`, `git lfs pull`, `git lfs fsck` OK, LFS `pre-push` moved aside, `protect-fork` installed, push URL `DISABLED`.
+- Build: `python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx942 -j 100 --no-rocm-rpath` -> "Warp build succeeded", 40 warning lines, all the known `nodiscard`/`unused-value` kind. `warp.so` sha256 `9ee0f3b9516ae5d7c2b4d27fe67d5b0dacda8ed504f95d19f26358fa1a884ced`, RUNPATH `$ORIGIN`.
+- Wheel: `python -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64` -> `warp_lang-1.18.0+rocm10.2.amd0-py3-none-manylinux_2_28_x86_64.whl`, 37,196,319 bytes, sha256 `0699ceca0789c822c80f7174363961258f432f181cca84c00ad102075f2f0796`: the 709 tracked files under `warp/`, 3 files in `warp/bin`, 20 dist-info files. One gfx942 target, so a development wheel, not a release file. `Requires-Dist: rocm<10.3,>=10.2`.
+- **Every test ran from this wheel**: installed in the job venv, or unpacked into a private directory first on `PYTHONPATH` (`warp.so` byte-identical in all).
+
+### Results (one GPU, so `cpu` + `cuda_0`)
+| run (`python -m warp.tests -s autodetect ...`) | result |
+|---|---|
+| full suite, `--maxjobs 16` | Ran 9459 in 485.3 s, FAILED (failures=1, skipped=153), 13 `Warp CUDA error` lines |
+| CPU-only suite (`HIP_VISIBLE_DEVICES=`), `--maxjobs 24`, at the same time | Ran 4396 in 91.3 s, **OK (skipped=653)**, 0 error lines |
+| tile, `-p "test_tile*.py" --maxjobs 8` | Ran 1021 in 41.4 s, **OK (skipped=17)**, 0 error lines |
+| tile, same with `--warp-debug`, without `test_tile_struct_constructor_assign_stack_cpu` ("For validators") | Ran 1020 in 29.5 s, **OK (skipped=17)**, 0 error lines |
+
+- The failure: `TestAsync.test_copy_c2i_d2d_SrcPoolOn_DstPoolOff_NoStream_NoGrad_Graph_AccessDstSrc`, 124928 of 1000000 (12.5 %) wrong in a pool-off destination, no error line before it: the #16355 signature. Alone 3 of 3 OK, and all 2373 `test_async.py` cases pass on their own (table below).
+- Error lines, the usual one-GPU set: 7 x 906, 3 x 719, 2 x 1, 1 x 2 (`test_oom_failure`).
+- Other intermittents did not appear in the full suite: `test_texture_sample_rejects_32bit_int_*`, the 8 `*bit_range*` cases, zero-step and `can_access_self` cases pass. So do `test_tile_sort_radix_path_cuda_0`, both `test_tile_reduce_struct_texture_field*` and the 41 segmented-sort cases.
+- Tile skips, both modes: 12 MathDx, 4 of the 64 KiB budget, 1 NVRTC.
+
+One file at a time, `--maxjobs 6`, all OK; the number in parentheses is skips. Left: `WARP_ENABLE_HIP_ALLOC_CACHE=0`. Right: cache on, warp-1.17's two-GPU file list on this one GPU, `check_p2p()` forced True.
+
+| cache off | result | cache on | result | cache on | result |
+|---|---|---|---|---|---|
+| test_utils | 115 (3) | test_peer | 4 (2) | test_unified_memory | 35 (10) |
+| test_hash_grid | 46 | test_mempool | 9 (2) | test_array_fill_capture | 4 |
+| test_sparse | 66 | test_multigpu | 5 (5, needs two GPUs) | test_capture_mode | 3 |
+| test_deterministic* | 116 (2) | test_streams | 31 (3) | test_utils | 115 (3) |
+| test_hip_alloc_cache | 13 (11) | test_graph | 46 (7) | test_kernel_attributes | 21 (1) |
+| test_graph | 46 (7) | test_ipc | 4 | test_devices | 14 |
+| test_linear_solvers | 53 (2) | test_sparse | 66 | test_async | 2373 |
+| test_core_library_binary | 4 (1) | test_hip_alloc_cache | 13 (2) | | |
+| test_apic* | 182 (7) | | | | |
+
+### Void runs: too many test processes on one GPU (validator's mistake)
+Two earlier attempts at these smaller runs are not evidence.
+
+1. Two copies of the batch script ran at once and shared log names and kernel caches. The tile errors came from caches deleted mid-run, but there were also wrong results that a deleted cache does not explain: 4 pool-off `test_async` copies (12.4 to 25 %), `test_radix_sort_pairs_float_bit_range_cuda_0` (2 subtests), both known under load, and one **not recorded before**, `TestHipAllocCache.test_no_reuse_across_streams_cuda_0`: 128 of 1052672 elements wrong, off by 2 at most.
+   - It passes in the full suite, in the per-file run above and alone 10 of 10.
+   - Not reproduced. Ten processes looping the test's body: 0 wrong in 12,281 loops, all from the one process that finished (the others stalled, item 2, and reported nothing). Six processes filling and reading a buffer at a just-freed address: 0 wrong in 76,715 loops. The 1.17.0 release wheel: 0 wrong in 21,830 (3 of 10 finished) and 77,013.
+   - Not a missing wait in the test: `array.numpy()` copies on the null stream, which waits for the other streams.
+   - Unexplained. The trigger of #16355 (a freed address reused while other processes use the GPU) fits, the amount lost does not (128 elements, not an eighth). No deferral registered on one sighting.
+2. The release and debug tile runs side by side (8 workers each): the debug run passed (the row above), the release run **stalled** after about 1000 tests. Two workers spun at 100 % CPU for 9 minutes with GFX activity 0 %. Both had the native stack of "Release-notes check (linux-gfx942, SPX)": `hipModuleLoadDataEx` -> `hsa_executable_freeze` -> `InvalidateCodeCaches` -> `AqlQueue::ExecutePM4` -> `WaitRelaxed`. The driver listed 35 queues when sampled, against 24 hardware slots, and logged "Runlist is getting oversubscribed due to too many queues". The same command alone passes in 44 s.
+   - New for deferral `hip-debug-module-load-hang-multi-gpu`: **it also happens with one GPU and default-mode kernels** once the queues are oversubscribed. That answers part of item 3 of that check's "For jeff": a default-mode stall with the same stack.
+   - 10 processes of the stream probe also stopped making progress at this head (9 of 10 hit their time limit) and with the 1.17.0 release wheel (7 of 10). No stacks were taken there.
+
+### Gates
+Integrity: `git status --porcelain` in the clone empty. `jargon.py --port warp-1.18` clean. ROCm install and build are documented in `docs/user_guide/installation.rst`. `surface.py check` fully accounted for; no entry moved. CUDA compile: done at this head in porting session 10, not repeated. Not run here: the C++ examples.
+
+### For jeff (none blocks this record)
+1. The two-GPU session was not run at `be309f82` on gfx942. Is one GPU enough here, or should a job with two GPUs run warp-1.17's 15 files before the release?
+2. Release notes: the known issue "many Warp processes running debug-mode kernels on two GPUs" also happens on one GPU with default-mode kernels. Suggested wording: "Many Warp processes sharing an MI300X can hang while loading kernels."
+
+## Lesson for moat-porting: run test suites one at a time on a pinned GPU
+Two test pools on one GPU are not two independent runs. On an MI300X, two 8-worker pools passed the 24 hardware queue slots, and one hung in a code-object load. Run a CPU-only suite next to a GPU suite, but GPU suites one after the other. Give a batch script a lock (`flock`), and never edit it while it runs.
