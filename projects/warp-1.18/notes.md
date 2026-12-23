@@ -4490,3 +4490,10 @@ if os.environ.get("WARP_ISOLATED_TEST_ID"):
                   [n for _, d, _ in os.walk(w.config.kernel_cache_dir) for n in d if "hip_alloc_cache" in n], file=f)
     atexit.register(note)
 ```
+
+## Heartbeat 2026-12-23, later (primary)
+
+- Head e52e8c16 (review-passed). The four Linux revalidations at e52e8c16 are running (gfx942 and gfx1100 on two GPUs, gfx950 and gfx1201 on one).
+- gfx1250: the MI450 host still has one host-wide GPU process at 50% busy, so the evidence session is not dispatched. When it is, it runs at e52e8c16, not be309f82.
+- Slurm login node still in maintenance.
+- Laptop: still held by another session; Windows validation waits for it.
