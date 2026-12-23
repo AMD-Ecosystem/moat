@@ -2233,3 +2233,130 @@ The suites are as in "Porter round 8". For the sanitizer builds, the plugin's ho
 7. **A patch across the image border keeps one unfilled row per empty tile on the GPU (`cuda-border-patch-unfilled-row`). Fix it in the next porter round?** Unchanged. Recommendation: yes, with a test against the CPU path.
 8. **`rocJpegDestroy` crashes after a failed `rocJpegCreate` in ROCm 10.3.0rc1; `main` is fixed. Ask the rocJPEG team to take the fix into 10.3?** Unchanged. Recommendation: yes, while 10.3 is a release candidate; the draft comes to you first.
 9. **rocJPEG returns `EXECUTION_FAILED` on a GPU without a JPEG decoder (`rocjpeg-no-decoder-wrong-status`). Prepare a bug report?** Unchanged. Recommendation: yes, after a repeat on the 10.4 nightly and a search for existing issues.
+
+## Porter round 9 (2026-12-23, linux-gfx942, fork 34975c3)
+
+Answers "Review 7", findings 1 and 2, with one commit on 5c4597d; no history rewritten. The round-8 hardening and its tests are unchanged, except for how the memory test measures. No shared cuslide decoder and none of the open upstream issues was touched. The state is `delta-ported`; the work lock is released.
+
+### Cause and change
+
+Median microseconds of the parts of a decoder (`cost.py` below): HIP stream create 2327 and destroy 1020; allocate 2 MiB 35 and free it 166; rocJPEG stream handle 4 and 1. So the lost 3.3 to 4 ms are almost only the HIP stream, not the buffers whose size decided about it.
+
+| finding | change |
+|---|---|
+| 1 | idle decoders are in one pool for each GPU, shared by all images and levels. They always keep the HIP stream and the rocJPEG handle, and their buffers up to 16 MiB in total; larger buffers are freed after the read |
+| 2 | follows from the pool: an open image keeps nothing. README.md:191 now states what an idle decoder keeps |
+
+A higher limit alone (the review's 16 MiB column) was not used: it restores the speed, but leaves a decoder in each level of each image, 8 MiB plus buffers.
+
+`RocJpegDecoder` gets `reset()`, `free_buffer()` and `buffer_size()`. The default plugin compiles this file too, but it only runs `reset()` once, from the constructor.
+
+### Speed
+
+GPU otherwise idle, two alternating runs. One patch at a random place, one image kept open, ms, median of 5 x 40 reads (the review's `patch.py`, plus 512/1024):
+
+| tile, patch | 64ddce3 | 5c4597d | 34975c3 | default plugin |
+|---|---|---|---|---|
+| 256, 256 | 0.91, 0.91 | 0.88, 0.89 | 0.74, 0.89 | 4.92 |
+| 256, 512 | 1.70, 1.70 | 5.14, 5.19 | 1.62, 1.63 | 6.06 |
+| 256, 1024 | 4.42, 4.44 | 8.36, 8.50 | 4.21, 4.27 | 9.46 |
+| 512, 256 | 1.48, 1.51 | 5.00, 4.87 | 1.39, 1.44 | 5.65 |
+| 512, 512 | 2.05, 2.08 | 5.99, 5.75 | 1.96, 1.98 | 6.29 |
+| 512, 1024 | 3.73, 3.92 | 7.55, 7.52 | 3.65, 3.65 | 8.47 |
+| 1024, 256 | 4.30, 4.24 | 8.00, 7.87 | 4.09, 4.12 | 8.48 |
+| 1024, 512 | 4.87, 4.96 | 8.82, 8.64 | 4.96, 4.93 | 9.21 |
+
+1024 random 256x256 patches in batches, and the whole image, ms, range of three alternating runs (`perf.py`; the plugin was built before a change of line breaks only):
+
+| tile | read | 64ddce3 | 5c4597d | round 9 |
+|---|---|---|---|---|
+| 256 | batches of 64 | 474-540 | 557-595 | 453-500 |
+| 256 | batches of 256 | 518-563 | 563-571 | 469-503 |
+| 256 | whole | 39-43 | 46-47 | 37-42 |
+| 512 | batches of 64 | 390-394 | 419-441 | 360-388 |
+| 512 | batches of 256 | 408-434 | 434-439 | 366-368 |
+| 512 | whole | 22 | 25-26 | 21-22 |
+| 1024 | batches of 64 | 401-440 | 448-459 | 381-392 |
+| 1024 | batches of 256 | 419-461 | 437-459 | 391-401 |
+| 1024 | whole | 23-24 | 27-28 | 18-23 |
+
+### GPU memory
+
+MiB for each open image, `memGetInfo`, 32 images (8 for the whole read):
+
+| read | 64ddce3 | 5c4597d | 34975c3 |
+|---|---|---|---|
+| one 256x256 patch | 8.0 | 8.0 | 0.0 |
+| a patch from each of 4 levels | 32.1 | 32.1 | 0.0 |
+| whole image, 256x256 tiles | 54.5 (review) | 0 (review) | 0.0 |
+
+So it was 8 MiB for each level: 4 for the HIP stream, 4 for the rocJPEG handle, and small buffers that fit into what the runtime had already reserved.
+
+What the process keeps now, measured with 17 threads that read at the same time, for each further decoder: 10.2 MiB after 256/256 patches, 20.1 after 256/1024, 24.1 after 512/1024 (the largest that stays below the limit), 8.1 after whole images. This is where the README's "about 8 MB" and "buffers of up to 16 MB" come from. The memory stays until the process ends, also after all images are closed.
+
+### Tests
+
+- `test_open_images_keep_little_gpu_memory`: as before, 4 whole images with large tiles. New `test_open_images_keep_no_decoders`: 32 images, a small patch from each of 4 levels. Both fail with the plugin of 64ddce3; the new one also fails with that of 5c4597d.
+- Both now read the memory of their own process from `/proc/self/fdinfo`. With `memGetInfo`, which reports the whole GPU, both failed once while the skimage suite ran beside them. fdinfo counts some memory more than once, so its values are only good for "nothing kept"; they are not in the tables above. Without the fdinfo keys, `memGetInfo` is used.
+- `test_different_images_share_decoders`: five images with different tile sizes, color spaces and JPEG tables, read in turn and by 8 threads, against the CPU.
+
+### Results (MI300X, ROCm 10.2.0 wheels, CuPy 14.2.0 ROCm wheel, Python 3.12.3, clean clone at 34975c3, `GPU_PINNED_MIN_XFER_SIZE=100000` exported for the Python suites)
+
+| check | result |
+|---|---|
+| `./run build_local all release`, HIP, all ROCm 10.2 Linux targets, and the wheel | rc 0; RUNPATH unchanged, no undefined nvimgcodec symbol; the wheel was not installed |
+| `test_cuslide2_rocm.py` | 86 passed (84 before, 2 new) |
+| the other reader tests, default plugin | 200 passed, 1 skipped, 0 failed |
+| reader tests, `ENABLE_CUSLIDE2=1`, without the two cuslide2 files | 183 passed, 1 skipped, 2 failed: `test_load_rgba_image_metadata`, `test_load_slow_path_warning`, as in "Review 7" |
+| `cuslide2_tests`, `cuslide_tests`, `cucim_tests` | rc 1 each: 1439 of 1440, 1252 of 1253, 1174 of 1175 assertions; the private `philips_tiff_000.tif` is missing |
+| skimage, core, tests/unit/core | 17505 passed, 0 failed, 245 skipped |
+| the review's 404 damaged files, CPU, and 383 for the GPU | no crash; the same result for each file as at 5c4597d |
+| the same 404 files on the CPU, ASan and UBSan | 0 reports |
+| GPU reads of valid files with 17 threads and with 32 images of 4 levels, ASan and UBSan (host code) | 0 reports |
+| `test_cuslide2_rocm.py` with a driver that reports no JPEG decoder (`noring.so`) | 85 passed, 1 skipped |
+| ruff check and format, codespell, whitespace, on all files of the branch | clean |
+| `jargon.py --port cucim`, title, trailers, ASCII | clean |
+
+- The runs on damaged files, with sanitizers and with `noring.so` used an incremental build in a copy of the review job's tree, with the same C++ sources.
+- The environment is a `cp -al` copy of the review job's; the source tree was copied in full. The copied `.pyc` files still named the old job and made two `test_warning_stacklevel` tests fail there, so the suites above ran in a new clone, which names nothing of the old job.
+- **Not run**: more than one GPU in a process (the pool is separate for each GPU, but only one was pinned), the installed wheel, any other GPU than the MI300X.
+
+### Commands
+
+As in "Porter round 8" and "Review 7". The cost of the parts: time `hipStreamCreateWithFlags`, `hipMalloc`, `hipMemsetAsync`, `hipStreamSynchronize`, `rocJpegStreamCreate`, their counterparts, 31 times through ctypes, and take the median without the first. An idle decoder:
+
+    # N = 17 images and threads, tile T, patch P
+    read(images[0]); before = used()       # memGetInfo
+    # all threads wait at a barrier, then each reads its own image 6 times
+    print((used() - before) / (N - 1))
+
+### What the review must check
+
+- **No CUDA check is owed.** The changed C++ files are `librocjpeg.cpp`, `librocjpeg.h`, `hip_code_stream.h` and `hip_decoder.cpp`. The CMake files list them only for HIP builds. The headers are included only by HIP sources and, through `rocjpeg_processor.h`, by the default plugin's `ifd.cpp:35` inside `#if CUCIM_ENABLE_HIP`. Read, not compiled. The rest is `README.md` and `test_cuslide2_rocm.py`.
+- **The pool is never destroyed**, on purpose: its decoders would call HIP in a static destructor. Before, decoders ended with their image.
+- **The number of idle decoders has no limit of its own.** It is the largest number of GPU reads that ever ran at the same time. The rocJPEG handles already behaved like that.
+- **`gpu_mutex` stays**, so reads of one level still take turns, as before. It no longer protects a decoder, only the amount of memory; removing it is a question of speed (question 5).
+- `RocJpegDecoder::decode_on_gpu` now computes the layout of its buffer for each call and waits for its stream before it may free the buffer.
+
+### Squash list, in addition to the earlier ones
+
+- 34975c3 replaces the limit of 0711073; both fold into cc4b111 and 81fcd21, the README part into bf73790.
+- 0711073: "The time for whole images, single patches and batches does not change measurably" is not true, nor is that the rocJPEG handle is the slow part. Drop both; the text of 34975c3 describes the final state.
+
+### Questions for Jeff
+
+None is new; all are about upstream code or ROCm. 1 to 3 are the most useful to decide now, because they can share one porter round and one mi355 compile.
+
+1. **The default plugin crashes when it opens a valid Deflate TIFF that uses a predictor (`cuslide-deflate-predictor-open-crash`). Fix it in the next porter round?** Upstream code, so CUDA users should be affected too. Recommendation: yes, first of all, in its own commit without the `[ROCm]` prefix and with a test.
+2. **Fix the shared cuslide decoders for damaged files (JPEG 2000 with subsampled chroma, cut-off LZW, short Deflate), for the default plugin and CUDA users too?** Recommendation: yes, one commit each without the prefix.
+3. **A damaged tile in a batch read aborts the process, and a wrong strip table is read past its end (`cuslide-batch-decode-error-aborts`, `cuslide-strip-table-read-past-end`). Fix them in the same round?** Recommendation: yes, otherwise the new errors of question 2 would still abort batch reads.
+4. **Apply the `~TIFF` double-delete fix to CUDA builds too?** Recommendation: yes, without the guard and the prefix, in the same mi355 compile.
+5. **Speed up JPEG batches in cuslide2 before the first release?** Recommendation: no; the plugin is opt-in and the default one is fast.
+6. **A TIFF with one bad tile size hangs `read_region(device="cuda")` of the default plugin (`cuda-read-hangs-on-bad-tile-size`). Fix it in the next porter round?** Recommendation: yes, in its own commit without the prefix.
+7. **A patch across the image border keeps one unfilled row per empty tile on the GPU (`cuda-border-patch-unfilled-row`). Fix it in the next porter round?** Recommendation: yes, with a test against the CPU path.
+8. **`rocJpegDestroy` crashes after a failed `rocJpegCreate` in ROCm 10.3.0rc1; `main` is fixed. Ask the rocJPEG team to take the fix into 10.3?** Recommendation: yes, while 10.3 is a release candidate; the draft comes to you first.
+9. **rocJPEG returns `EXECUTION_FAILED` on a GPU without a JPEG decoder (`rocjpeg-no-decoder-wrong-status`). Prepare a bug report?** Recommendation: yes, after a repeat on the 10.4 nightly and a search for existing issues.
+
+## Lesson for cuda-to-rocm: Creating a HIP stream for each call costs milliseconds
+
+For `references/performance.md`. On an MI300X with ROCm 10.2, `hipStreamCreateWithFlags` took 2.3 ms and `hipStreamDestroy` 1.0 ms, against 35 and 166 microseconds to allocate and free 2 MiB, and each stream kept 4 MiB of GPU memory. Code that creates a stream with each short-lived object (a decoder, a request) therefore loses more time to the stream than to its buffers, and code that keeps one with each long-lived object (an open file) loses memory. Keep a few streams in a pool that all objects share, and time the parts of a slow constructor before choosing which to cache: here a size limit on the buffers had decided whether the stream was destroyed as well.
