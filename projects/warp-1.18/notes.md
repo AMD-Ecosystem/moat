@@ -3980,3 +3980,52 @@ Integrity: `git status --porcelain` in the clone empty. `jargon.py --port warp-1
 
 ## Lesson for moat-porting: run test suites one at a time on a pinned GPU
 Two test pools on one GPU are not two independent runs. On an MI300X, two 8-worker pools passed the 24 hardware queue slots, and one hung in a code-object load. Run a CPU-only suite next to a GPU suite, but GPU suites one after the other. Give a batch script a lock (`flock`), and never edit it while it runs.
+## Validation 2026-12-23 (linux-gfx1201, validator), be309f82
+
+Requested by jeff Daily (away until 2027-01-04): validate the reviewed head `be309f82c72ee5ee18ff7337397c6ff4f03783bc` (`release/1.18.0.amd0`) on gfx1201, full run, no carry-forward, warp-1.17's "Validation 2026-12-16 (linux-gfx1201, validator), 01543347" as the model. Fleet job `gfx1201-20261223-050555-warp118-val-gfx1201-prompt`, dispatcher pin `HIP_VISIBLE_DEVICES=0` kept (one card); no lock (validation). Every test and probe run went through `agent_space/run.sh` ("Phase 3 check (linux-gfx1201), 67342f9f", with `PYTHONPATH` unset so the installed wheel is tested, and `PYTHONFAULTHANDLER=1`): `ulimit -c 0`, `timeout -k 60`, a fresh `WARP_CACHE_PATH`, cwd outside the tree, the zombie reaper (it never fired).
+
+**Verdict: pass.** The release wheel built from `be309f82` for gfx1201 passes the full default suite at `--maxjobs 2` on the first run (**Ran 9461, OK (skipped=149)**, only the 13 expected error lines), and the tile files in release and debug mode. No out-of-memory error outside the test that expects one, and no known intermittent appeared.
+
+### Host and environment
+- AMD Radeon RX 9070 XT (gfx1201, wave32, 16 GiB), HIP 0 = `e3:00.0` = amd-smi GPU 1. Banner `Warp 1.18.0+rocm10.2.amd0 initialized:` / `ROCm 10.2, HIP runtime 7.17` / `(16 GiB, gfx1201, mempool enabled)`; `Device.arch` 120.
+- Startup check: 30 fresh `hipGetDeviceCount` processes, 30 of 30 `exit 0`, `rc 0 count 1`.
+- Job venv (Python 3.11.18): `pip install --ignore-installed --extra-index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[devel,device-gfx1201]==10.2.0"`, `pip install usd-core nlopt build py-spy` (usd-core 26.11, nlopt 2.11.0), then `pip install --no-deps --force-reinstall numpy==1.26.4`; `python -m rocm_sdk version` 10.2.0.
+- Fork clone at `be309f82`, push URL `DISABLED`, git-lfs 3.4.1 in `agent_space/bin`, `git lfs fsck` OK, `protect-fork warp-1.18`.
+
+### Build and wheel
+```
+python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx1201 -j 24 --no-rocm-rpath
+python -m build --wheel -C--build-option=-Plinux-x86_64
+python -m pip install --no-deps --force-reinstall dist/warp_lang-1.18.0+rocm10.2.amd0-py3-none-manylinux_2_28_x86_64.whl
+```
+"Warp build succeeded", 40 `warning:` lines, all the known `nodiscard` set. Wheel sha256 `4f5a30f40399a153de67fb88964cbfd85119dbada2e05a477153fb5876ff19da` (gfx1201 only: a test wheel, not a release file); METADATA `Version: 1.18.0+rocm10.2.amd0`, `Requires-Dist: rocm<10.3,>=10.2`; installed `warp/bin/warp.so` RUNPATH `[$ORIGIN]` only. The first build attempt stopped before compiling, on two mistakes of this session: the script lacked a `cd` (`timeit.sh` runs from the repository root), and two processes made the first `rocm_sdk path` call at once, so the second found the devel archive already unpacked and removed.
+
+### Results (installed wheel, HIP 0, `python -m warp.tests -s autodetect ...`)
+| run | result |
+|---|---|
+| `-p "test_tile*.py" --maxjobs 2` (beside the next two rows) | Ran 1021 in 254.4 s, **OK (skipped=17)**, 0 error lines |
+| `--warp-debug --maxjobs 2`, the 32 tile files other than `test_tile_struct.py` (`-k warp.tests.tile.<file>.` each) | Ran 992 in 342.7 s, **OK (skipped=17)**, 0 error lines |
+| `test_tile_struct.py` in debug mode without `test_tile_struct_constructor_assign_stack_cpu` (`run_except.py`) | **Ran 28, OK**, 0 error lines |
+| full suite `--maxjobs 2`, alone on the card | Ran 9461 in 2650.7 s, **OK (skipped=149)** |
+
+- Tile skips, both modes: MathDx 8 + 4, the 64 KiB budget 4 (66688 x2, 66816, 67584 bytes needed), NVRTC 1, as at `67342f9f`. `test_tile_sort_radix_path_cuda_0` and `test_tile_reduce_struct_texture_field{,_single_warp}_cuda_0` pass in both modes. Debug mode leaves out the one upstream CPU case (deferral `warp-cpu-blocks-debug-broadcast-assert`).
+- Full suite: the test count, the skip count and the error lines equal the clean `--maxjobs 2` run at `67342f9f`: 7 x 906, 3 x 719, 2 x 1 (invalid argument), 1 x 2 (`alloc_cache_alloc`). `USED_VRAM`, sampled once a second, peaked at 16224 of 16304 MB.
+- Known intermittents: none appeared. `test_texture_sample_rejects_32bit_int_*` passed in the suite, and its `cuda_0` case 3 of 3 alone afterwards; the radix-sort bit-range, zero-step and int32 segmented-sort cases passed too.
+- The 4 "Insufficient free memory" skips are `test_copy_large_stride_*` and `test_fill_large_cuda_0`, which need 12 GB free. Each alone in one process (`python -m unittest -v warp.tests.<id>`): `cpu_cuda0`, `cuda0_cpu`, `cuda0_cuda0` and `test_fill_large_cuda_0` all **OK**. Through the runner with `--maxjobs 1` the same three copies and the fill skipped, and `cpu_cpu` passed.
+- `sort.cu` is the only native file changed since `67342f9f`, so session 10's `segsort_many.py` was run on the wheel: int and float keys at 1,048,576, 67,108,860, 67,108,861, 67,109,864 and 100,000,000 segments, **0 wrong elements in all 10 rows**, no error line. This was not compared with a build before the fix, and whether gfx1201's int sorts reach the copy-back was not checked.
+
+### Not run
+- Two-GPU session (the model's 15 files) and the two-GPU full suite: the job is pinned to one card, and the other showed 12.2 GB in use. The latest two-GPU evidence on gfx1201 is at `67342f9f`, accepted by jeff for Phase 3.
+- GL interop under GLX (the plan's gfx1201 row): not run here at any 1.18 head; session 6 ran it on gfx1100.
+
+### Host note: VRAM held with no process
+`e3:00.0` read 570 MB `USED_VRAM` before the tests, 2110 MB after the tile runs and 2898 MB after the full suite, and stayed there with no process of this container left. `amd-smi process` listed nothing and `/sys/class/kfd/kfd/proc` was empty (a container may not see other containers' processes). `c3:00.0`, which this job never used, read 12254 MB from the start. The cause is not known; single Warp starts and the texture trap test add at most 1 MB each. It resembles the residue the 2026-12-17 check recorded on `c3:00.0`. It failed no test, but it lowers the free memory for the next suite on this card. No reset was tried: other containers may be using the cards.
+
+### Gates and content
+- CUDA gate: already recorded at this head (session 10, "CUDA compile check (mi355), `078091a5` -> `be309f82`"), not repeated.
+- `jargon.py --port warp-1.18` clean; `audit-commits` names none of the 19 first-parent commits; `surface.py check` fully accounted for. The ROCm build is documented in `docs/user_guide/installation.rst`.
+- Integrity: `git -C projects/warp-1.18/src status --porcelain --untracked-files=no` empty at `be309f82`; no fork edit, nothing pushed to the fork.
+
+### For jeff
+1. Is the one-GPU validation enough for this platform at `be309f82`, or do you want a two-GPU session here too (the plan's row for linux-gfx1201 names one, and GL interop under GLX)? The platform is recorded `completed` on the full one-GPU suite, which is what this job was dispatched for. A two-GPU run needs a `0,1` pin and `c3:00.0` freed.
+2. Host upkeep: `c3:00.0` holds 12.2 GB and `e3:00.0` 2.9 GB with no process visible from this container. Check for holders from the host before the next gfx1201 job.
