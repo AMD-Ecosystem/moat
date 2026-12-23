@@ -1641,3 +1641,11 @@ As ruled on 2026-12-21. The 22 modules and `test_handler_mlflow` stayed out of t
 ## Lesson for cuda-to-rocm: check that a test which now passes still reaches the code that failed
 
 For `validation.md`. After swapping a dependency, a test can turn green because it no longer takes the failing path. On MONAI (gfx1100), 71 tests had failed in CuPy's precompiled sort. With a CuPy wheel that has code for the GPU all of them passed, but cuCIM had been removed in the same step, and without it MONAI uses the CPU: only 2 tests still called that sort. Wrap the function that failed, count its calls per test, and test it directly when the count drops.
+
+## Follow-up 2026-12-23 (linux-gfx1100): the cuCIM cases run with MOAT's cuCIM wheel
+
+Answers question 1 of "Validation 2026-12-23 (validator, linux-gfx1100)". At 2a75b282, with `cucim-rocm-10-2` 27.2.0 (cuCIM port 34975c3), `cupy-rocm-10-2` 14.2.0 and no `LD_PRELOAD`, all 215 cases skipped there pass, `TestCuCIM.test_read_malformats_2/_3` included. The eight modules of the former CuPy sort errors pass (467 tests), and 55 of those tests now reach CuPy's sort, against 2 without cuCIM. `GPU_PINNED_MIN_XFER_SIZE=100000` was set for every GPU process.
+
+One correction to that section's skip count: of the 102 cases it puts in the whole-slide-image files, 10 are in `tests/apps/pathology/test_lesion_froc.py`.
+
+Details, commands and limits: `projects/cucim/notes.md` on `port/cucim`, "MONAI with the cucim-rocm-10-2 wheel on gfx1100 (2026-12-23)". No state was changed.
