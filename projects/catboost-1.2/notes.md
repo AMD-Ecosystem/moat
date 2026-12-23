@@ -1932,3 +1932,60 @@ Fork `release/1.2.10.amd0`: fd7bb726 (MinSizeRel), 5e8b7046 (NextUniformL), ddec
 - Finding C (Ordered boosting and cv same-seed failures, a memcpy-task ordering race on windows-gfx1151) is not fixed; see above for how far it is narrowed.
 - The three new commits need review, a CUDA compile on nvcc (both touch shared C++: `cpu_random.h` is included widely, the searcher `.cpp` is host code), Linux revalidation (results there must not change: `unsigned long` is already 64 bits and the added `WaitComplete` only orders), and windows revalidation including the CLI e2e and the module smoke at the new head.
 - 5e8b7046 and ddec40a3 fix shared upstream code (see the commit bodies); candidates for separate upstream catboost PRs.
+
+## Porting 2026-12-22, round 13 (porter, windows-gfx1151, Radeon 8060S, ROCm 10.2.0 pip SDK): Finding C root cause
+### Lock
+`set-state catboost-1.2 windows-gfx1151 porting` refused (`illegal transition ported -> porting`): the project is `ported` at ddec40a3 awaiting review, and `ported` has no edge back to `porting` (moat-porting skill, warp-1.15 entry). The round therefore ran without the work lock: all diagnosis and verification in the diag tree `D:/Develop/winbuild/cb/diagsrc`, the fix committed **locally** in `projects/catboost-1.2/src` as d2a07203eee62c38f9abc931b43a4ccd0596c778, **not pushed, no `advance-head`**. The fork's `release/1.2.10.amd0` is still at ddec40a3. To land it a person either rules a lock takeover (`port-lock catboost-1.2 --take windows-gfx1151`) or a reviewer records `changes-requested` on Finding C (the legal route), after which a porter round pushes d2a07203 and runs `advance-head`.
+
+### Root cause (shared code, latent upstream race, CUDA too)
+`catboost/cuda/targets/pointwise_target_impl.h`, `TPointwiseTargetsImpl::GradientAt(point, weightedDer, weightedDer2, stream)`: the derivative kernels run on `stream`, but the weight copy that follows, `weightedDer2.Copy(GetTarget().GetWeights());`, has no stream argument and runs on stream 0. The querywise target's `GradientAt` passes `stream` to the same copy (`querywise_targets_impl.h:143`). Consumer: `TFeatureParallelObliviousTreeSearcher::ComputeWeakTarget` (`oblivious_tree_structure_searcher.cpp`) computes each ordered-boosting fold's learn and test targets on `streams[(2i) % n]` / `streams[(2i+1) % n]` and, when `ModelLengthMultiplier` is set (the default), runs `DivideVector(testTarget, testWeights, s)`, `DotProduct(...)` (host read), `MultiplyVector(testTarget, testWeights, s)` on the test fold's stream, with no wait on stream 0. When the divide runs before the stream-0 copy it divides by `0 + 1e-15` (`ZeroAwareDivide`), the multiply then sees the real weight 1.0, and the fold's weighted derivatives come out exactly 1e15 too large. Every split of the tree is then scored on them.
+Affected: GPU training with ordered boosting (feature-parallel searcher, fold-based tasks) and a pointwise loss (RMSE in all these tests, including the `querywise` data set). Plain boosting uses the single-task path (no per-fold streams); querywise losses already pass the stream. CUDA: the same race exists in an upstream CUDA build (catboost's streams are all `cudaStreamNonBlocking`, so stream 0 gives no implicit ordering); there the 4-byte-per-doc copy is enqueued first and finishes first in practice. Not ROCm-specific, so its commit carries no `[ROCm]` prefix; candidate for a separate upstream catboost PR. Whether upstream master already passes the stream was not checked (no network tools this round).
+
+### How it was found (diag tree only, never committed; patch kept as `agent_space/cb12p/r13/diag_hooks.patch`)
+Diag hook `NCudaLib::DiagCopyHook` around the free `CopyMemoryAsync` (`cuda_base.h/.cpp`), with a call-site tag: `W` master write (H2D task), `R` master read (D2H task), `T` `TMemoryCopyTasks` (D2D `TDataCopier`), `S` staged, `X` reduce-scatter; env `CB_DIAG_CHB`/`CB_DIAG_CHA` (sites to stream-sync before/after), `CB_DIAG_CHS` (byte-size range), `CB_DIAG_CHN` (copy-index ranges), `CB_DIAG_CHL` (log index, site, pointer kinds, size, stream). Test `Ordered-integer-querywise` alone (`fix/r13/run.sh`, 11 s per run, deterministic FAIL at baseline):
+| sync | result |
+|---|---|
+| after / before every `W` | FAIL / FAIL |
+| after / before every `R` | FAIL / FAIL |
+| after / before every `T` | PASS / PASS |
+| after `T` of 1024 B, of < 1024 B, of > 1024 B, of 128 B, of 1908 B, of 4092 B | PASS each |
+| after `T` of 168 B, 2000 B, 6000 B; after copy 0 only | FAIL each |
+Index-range bisection gave contradictory results (each half of the copies FAIL; the exact index list of the 128-byte copies FAIL while the 128-byte size filter PASS): a sync that fixes a tree changes how many depths later trees grow, so copy indices from a failing log do not line up in a fixed run (a fixed run had 1850 copies against 1888). Split prints (`CB_DIAG_SPLIT`) then showed the failing run's scores at about -6.7e13 from tree 0 depth 0 (fixed run about -1.1), and buffer dumps after `Gather` showed `subsets.WeightedTarget` max 3.49e14 (fixed 2.01) with weights and doc indices correct. Recomputing each fold's target synchronously after `ComputeWeakTarget` (`CB_DIAG_WT`): only task 0's test fold differed, every value exactly 1e15 times the recomputed one (`9.49798883e+12` vs `0.00949798897`, max `3.49498e+14` vs `0.349498`), weights 1 in both. The copy log showed the twelve `T` copies of `ComputeWeakTarget` (124 ... 1908 B) all on one stream, the stream 0 used by the `W` writes, instead of six fold streams, which led to the missing stream argument.
+Standalone HIP checks on gfx1151 found no runtime fault: `agent_space/cb12p/r13/concopy.hip` (12 concurrent D2D copies into adjacent slices of one buffer on six streams, separate allocations and one pool) and `copyorder.hip` (D2D `hipMemcpyAsync` then a kernel reading the destination on the same stream): 0 wrong in 30 and 20 iterations each.
+
+### Fix commit (fork, local only)
+d2a07203 `Copy pointwise weights on the caller's stream in GradientAt`: `weightedDer2.Copy(GetTarget().GetWeights());` -> `weightedDer2.Copy(GetTarget().GetWeights(), stream);`. One line, shared code. `jargon.py --port catboost-1.2`: clean.
+
+### Verification (diag tree = ddec40a3 + this line + the inert `CB_DIAG_GPU_RAM_PART` hook; `_catboost.pyd` sha256 aced8d54..., all other diag hooks reverted, 245-step rebuild)
+- Finding C ids (`fix/rest_ids`: `Ordered-integer-querywise`, `Ordered-block-higgs`, `test_cv_fold_count_alias[GPU]`): 3 passed.
+- All 26 same-seed ids (`fix/same_seed_ids`, one process, 0.1 fixture): **26 passed**, 67 s.
+- `select_features` GPU ids (`-k "select_features and GPU"`, 14 ids: `test_select_features` x2, `..._by_single_feature_tags` x6, `..._by_multi_feature_tags` x6): **14 passed**, 67 s.
+- `first_probe.py`, three orders (`default default rs0_bootNo default`, `bootNo bootNo default rs0 rs0`, `rs0_bootNo default bootNo default`): every fit bit-equal to Linux (default 39:0.007499675266444683 / 0.08381130726473116, rs0 0.08376421224224267, bootNo 32:0.5 / 0.0838055114487478, rs0_bootNo 47:0.7370344996452332 / 0.0837581588794411).
+- `cb_border_probe.py`: GPU1 == GPU2 (borders, splits, leaves), learn 0.08381130726473116, eval 0.08554833258514957 (= Linux gfx1100); CPU 0.08380628604220984. `cb_rand_probe.py`: all four variants, all six splits and learn RMSE identical to "Randomness-off one-tree probe on Linux gfx1100".
+- `-k "test_training_and_prediction_equal_on_pandas_dense_and_sparse_input and Ordered and GPU"` (the commit's Test Plan command, 14 ids): 12 passed, 2 xfailed (`cloudness_small`, MultiClass, an upstream xfail for GPU ordered boosting).
+
+### Unit tests at d2a07203 (methods-ut rebuilt in g3, `p/v/b_mut.bat`, 8 steps; `p/v/fix/r13/chainu.sh`, `runw.sh` guards, `CB_DIAG_GPU_RAM_PART=0.1`, `HARD=3600 NOPROG=480`, one GPU process at a time, AC and standby clean; log `p/v/fix/r13/chainu.log`)
+| Test | Result | Wall |
+|---|---|---|
+| `TAddingLangevinNoiseTest` | FAIL at `test_langevin.cpp:92`, unchanged from round 12 (the Linux and NVIDIA failure mode) | 11 s |
+| `TExactLeavesEstimationTest` | ok (all) | 11 s |
+| multistat `WithoutOneHot1`, `WithOneHot3` | good, good (`WithoutOneHot1` exit rc 127 after `[DONE] ok: 1`: the known Windows exit-time crash, see "Diagnosis: methods-ut multistat exit crash") | 21 s, 21 s |
+| pointwise FeatureParallel without / with one-hot | good / good | 198 s / 167 s |
+| pointwise DocParallel without / with one-hot | good / good | 41 s / 41 s |
+| pairwise `TestPairwiseHistWithOneHot` | good | 296 s |
+| pairwise `TestPairwiseHistWithoutOneHot` (not run in round 12) | good | 436 s |
+| pairwise `TestPairwiseHistPlusDiagDer2WithoutOneHot` (not run in round 12) | good | 438 s |
+| pairwise `TestPairwiseHistPlusDiagDer2WithOneHot` (not run in round 12) | good | 359 s |
+
+### State left
+- Fork clone `projects/catboost-1.2/src`: `release/1.2.10.amd0` at d2a07203 locally, one commit ahead of `origin` (ddec40a3); tracked tree clean. The commit was amended once before any push (Test Plan wording only); it was never pushed or validated.
+- Diag worktree `D:/Develop/winbuild/cb/diagsrc`: ddec40a3 plus the one-line fix (uncommitted there) plus the `CB_DIAG_GPU_RAM_PART` hook; g3 `_catboost.dll` and `catboost-cuda-methods-ut.exe` are built from exactly that tree, and `mv/v312u64` carries that pyd.
+- The s22 release tree and wheels were not rebuilt.
+
+### Open after this round
+- Push d2a07203 and `advance-head` need the work lock, which `ported` cannot re-enter (see Lock above).
+- Then: review of d2a07203; CUDA compile on nvcc (one header line in shared code, `pointwise_target_impl.h`); Linux revalidation (results there should not change: the added stream argument only orders the copy before work that already ran after it in practice); windows revalidation at the new head including the CLI e2e and the module smoke.
+- d2a07203, 5e8b7046 and ddec40a3 fix shared upstream code; candidates for separate upstream catboost PRs.
+
+## Lesson for cuda-to-rocm: AMD_SERIALIZE_COPY also exposes a copy on the wrong stream
+Belongs in `references/faults-memory-streams.md`, next to the `AMD_SERIALIZE_COPY=3` triage and the cross-stream ordering hazard. When `AMD_SERIALIZE_COPY=3` makes a failure pass and `AMD_SERIALIZE_KERNEL=3` does not, the copy-lifetime bug described there is one cause; another is a device copy issued on a different stream from the kernels that read its result, typically a wrapper chain that threads a stream argument through every call but one (catboost: `weightedDer2.Copy(GetTarget().GetWeights())` without `stream`, read on the caller's stream by the next kernel). CUDA hides it because the small copy is enqueued first and finishes first. To find it, log each copy's stream and call site and compare with the stream of the kernels around it; bisect by call site or copy size rather than by copy index, because a sync that repairs one iteration changes the later control flow (tree depths, early stops) and shifts every later index. A result off by an exact power of ten can point at the consumer: here `x / (w + 1e-15)` on not-yet-copied zero weights made every value exactly 1e15 too large. (catboost)
