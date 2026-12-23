@@ -1380,3 +1380,91 @@ On this image `python3.12 -m venv` fails because ensurepip is missing. Use `--wi
 ## Lesson for cuda-to-rocm: Do not destroy the handle of a failed rocJpegCreate
 
 For `libraries.md` (rocJPEG). `rocJpegCreate` can return an error and still set the handle. Passing that handle to `rocJpegDestroy` crashes in `vaDestroyContext` on ROCm 10.2.0 and 10.3.0rc1 if the VA-API driver could not be loaded (fixed in the 10.4 nightly of 2026-12-22). A user reaches this with `LIBVA_DRIVER_NAME` set to another driver. Leave the handle alone and report the error. If the status is `ROCJPEG_STATUS_HW_JPEG_DECODER_NOT_SUPPORTED`, remember it per device, so that a fallback to the CPU does not leak a handle on every call. Test it in a child process with a wrong `LIBVA_DRIVER_NAME`.
+
+## Review 5 2026-12-23 (linux-gfx942, fork c8b93f4)
+
+Verdict: `changes-requested`, for finding 1 only. Range 82c57a2..c8b93f4, four commits, six files. One child agent read the diff on its own, another tried to refute each finding; the text below has its corrections. Nothing was pushed to the fork. All findings of Review 4 are fixed as asked; finding 1 is about a premise that Review 4 itself suggested.
+
+### Finding that blocks
+
+1. **On a GPU without a JPEG decoder, `read_region(device="cuda")` raises an error for every JPEG tile. The CPU fallback, and the new per-device cache, are never reached.** `cpp/plugins/cucim.kit.cuslide/src/cuslide/jpeg/librocjpeg.cpp:94-100`. The README lists gfx1034 as supported, and gfx1034 is such a GPU.
+   - The code waits for `ROCJPEG_STATUS_HW_JPEG_DECODER_NOT_SUPPORTED`. The Mesa driver answers `VA_STATUS_ERROR_UNSUPPORTED_PROFILE` when a codec is missing (`vlVaQueryConfigEntrypoints`), and rocJPEG turns that into `ROCJPEG_STATUS_EXECUTION_FAILED` at `rocjpeg_vaapi_decoder.cpp:652` (10.2), before the line that would return the expected status. The order is the same in 10.3 and `main`.
+   - Measured on MI300X with the real ROCm 10.2 driver: a preload makes rocJPEG ask about MPEG-2, which this GPU lacks, instead of JPEG. The driver answers 0xc, `rocJpegCreate` returns -6, and cuCIM raises "could not open the JPEG decoder of GPU 0 (ROCJPEG_STATUS_EXECUTION_FAILED) ... unset LIBVA_DRIVER_NAME", which is the wrong advice. Each read also leaks 3 render-node descriptors and about 4 MB.
+   - Round 6's simulation replaced `rocJpegCreate` by one that returns the expected status, so it did not show this. That case was repeated here and works.
+   - That gfx1034 is affected comes from the sources, not from a run: for VCN 3.0.33 the kernel adds no JPEG block (`amdgpu_discovery.c`), and Mesa reports JPEG only if the GPU has JPEG queues. No other target in the README lacks one on bare metal. Some SR-IOV guests may.
+   - Fix: ask for the number of JPEG rings before `rocJpegCreate` (libdrm, `amdgpu_query_hw_ip_info` for the JPEG block on the GPU's render node). With none, use the CPU path; that also avoids the leak. If that is too much, treat `EXECUTION_FAILED` as "no decoder" with a warning that names the status, but do not cache it: HIP failures and `vaCreateContext` return it as well, and those can be temporary. A wrong or missing driver and no access to `/dev/dri` return `NOT_INITIALIZED` and must go on raising.
+   - Test it with a driver that really lacks the codec (`nojpeg.c` below), not with a replaced `rocJpegCreate`.
+
+### To fix in the same round, not blocking
+
+2. `librocjpeg.cpp:91-106`: every failed `rocJpegCreate` that raises also leaks one descriptor of `/dev/dri/renderD*` and about 4 MB, not only a small handle (200 reads with `LIBVA_DRIVER_NAME=radeonsi`: 19 to 218 descriptors, 881 to 2038 MiB). Only a process that keeps retrying notices. Destroying the handle is no option before 10.4. State the cost in the code comment.
+3. `python/cucim/tests/unit/clara/test_rocjpeg_decoding.py:318`: the test accepts any creation error, because every such message contains `LIBVA_DRIVER_NAME`. It still catches the crash. Expect `ROCJPEG_STATUS_NOT_INITIALIZED`, and make one read with the variable unset as a control.
+4. The lesson "Do not destroy the handle of a failed rocJpegCreate" says to rely on `ROCJPEG_STATUS_HW_JPEG_DECODER_NOT_SUPPORTED`. Correct it with finding 1 before it is promoted.
+
+### The points the review was asked to check
+
+- **`LIBVA_DRIVER_NAME` in subprocesses** (installed wheel, runtime packages only):
+
+| value | result |
+|---|---|
+| unset | cucim sets `librocm_sysdeps_gallium`; decodes on the GPU |
+| `no_such_driver`, `radeonsi` | kept; RuntimeError on each read, exit 0 (was 139) |
+| empty | kept; same error |
+| corrected in the same process after two failed reads | decodes |
+| new process with the variable unset | decodes |
+
+- **The cache cannot hide a later success after a wrong driver name.** Driver failures return `NOT_INITIALIZED`, which is not cached, and the cache lives in the process.
+- **Import side effect:** only with `rocm_version.txt` of 10.2, never over a user's value. Review 4's analysis of system ROCm, other VA drivers and narrower fixes stands; it is now limited to 10.2 and in the README. That ROCm fixed the driver lookup after 10.2 was confirmed in Review 4 and not looked up again.
+- **README:** its install commands were extracted from the file and run as written in a new venv. ROCm pip packages only, no device-selection variable, CPU formats, the non-JPEG limit and the packages it cannot share an environment with are named. Its GPU list is what finding 1 contradicts.
+
+### Results (MI300X, ROCm 10.2.0 wheels, CuPy 14.2.0 ROCm wheel, Python 3.12.3; everything built from a clean clone at c8b93f4)
+
+| check | result |
+|---|---|
+| `./run build_local all release`, HIP, all targets, and the wheel | rc 0; 25 targets; every RUNPATH is `$ORIGIN:$ORIGIN/../../_rocm_sdk_core/lib`; no cuslide2 |
+| README install, new venv | rc 0, `pip check` clean, smoke test passes, every ROCm library comes from the venv |
+| `pip show`, `Requires-Dist` | `cucim-rocm-10-2` 27.2.0; `cupy-rocm-10-2>=14.2.0`, `rocm[libraries]<10.3,>=10.2`; no NVIDIA runtime package |
+| CUDA wheels with a stand-in `nvcc` (12.8, 13.4), against 529796fc | `cucim-cu12`, `cucim-cu13`; METADATA headers and file lists identical; no `rocm_version.txt` |
+| reader tests, installed wheel, serial, no suite running | 193 passed, 19 skipped, rc 0 |
+| skimage, core, tests/unit/core, source tree, `GPU_PINNED_MIN_XFER_SIZE=100000` | 17505 passed, 0 failed, 245 skipped |
+| `cucim_tests` | rc 1: 19 of 20 cases, 1174 of 1175 assertions; `test_metadata.cpp:185`, private `philips_tiff_000.tif`. In the folder the notes name, the message is that the cumed plugin cannot be loaded, because only cuslide is there; from a folder with both plugins it is the missing file |
+| `cuslide_tests` | rc 1: 2 of 3 cases, 1252 of 1253 assertions; private `philips_tiff_000.tif` |
+| with PyTorch 2.16.0+rocm10.2 in one process, both import orders | pass |
+| `jargon.py --port cucim`, titles, trailers, ASCII, `bash -n run` | clean; branch not behind `main` |
+
+### Squash list (commit messages only)
+
+b49fae8 says it remembers the GPUs without a JPEG decoder, which is not true with the real driver; it changes with the fix of finding 1. Nothing else beyond the earlier lists.
+
+### Owed
+
+- CUDA check with a real nvcc at c8b93f4, running on mi355 in parallel; its result was not seen here.
+- A GPU JPEG read on a gfx1034, if one is available.
+- Unchanged: the gfx1100 runs, a manylinux_2_28 build of the wheel, Python 3.13 and 3.14, the reader tests on ROCm 10.3 or 10.4, `test_rocjpeg_decoding.py` not asserting that the hardware decoder ran.
+- The deferrals `rocjpeg-destroy-after-failed-create-crash` and `rocjpeg-destroy-after-failed-create-segfault` describe the same defect; a person can close one.
+
+### Commands
+
+Build, install and suites as in "Porter round 5". The driver without the codec (`gcc -shared -fPIC -o nojpeg.so nojpeg.c -ldl`, then `LD_PRELOAD=$PWD/nojpeg.so python -c "from cucim import CuImage; CuImage('jpeg.tif').read_region(device='cuda')"`):
+
+    // LD_PRELOAD: rocJPEG asks the real driver about MPEG-2, which MI300X does not decode, instead of JPEG.
+    // The answer is what the real Mesa driver says for a codec the GPU lacks.
+    #define _GNU_SOURCE
+    #include <dlfcn.h>
+    #include <stdio.h>
+    typedef int (*fn)(void*, int, int*, int*);
+    int vaQueryConfigEntrypoints(void* d, int profile, int* list, int* n)
+    {
+        void* h = dlopen("librocm_sysdeps_va.so.2", RTLD_NOLOAD | RTLD_LAZY);
+        fn f = (fn)dlvsym(h, "vaQueryConfigEntrypoints", "AMDROCM_SYSDEPS_1.0");
+        int r = f(d, 1 /* VAProfileMPEG2Main */, list, n);
+        fprintf(stderr, "shim: profile %d asked as MPEG2Main: status 0x%x, %d entrypoints\n", profile, r, *n);
+        return r;
+    }
+
+### Questions for Jeff
+
+1. **A TIFF with one bad tile size hangs `read_region(device="cuda")` (upstream code, `cuda-read-hangs-on-bad-tile-size`). Fix it in the next porter round?** Recommendation: yes, in its own commit without the `[ROCm]` prefix; a damaged file should not hang a user's process.
+2. **A patch across the image border keeps one unfilled row per empty tile on the GPU (upstream code, `cuda-border-patch-unfilled-row`). Fix it in the next porter round?** Recommendation: yes, in its own commit with a test against the CPU path; the wrong pixels are silent.
+3. **`rocJpegDestroy` crashes after a failed `rocJpegCreate` in ROCm 10.3.0rc1; `main` is fixed. Ask the rocJPEG team to take the one-line fix into 10.3?** Recommendation: yes, while 10.3 is a release candidate; the draft comes to you first.
+4. **New: rocJPEG returns `EXECUTION_FAILED` instead of `HW_JPEG_DECODER_NOT_SUPPORTED` on a GPU without a JPEG decoder, `main` included (`rocjpeg-no-decoder-wrong-status`). Prepare a bug report?** Recommendation: yes, after the simulation has been repeated on the 10.4 nightly and existing issues have been searched. cuCIM needs its own fix for 10.2 either way.

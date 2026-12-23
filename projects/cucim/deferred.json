@@ -154,6 +154,19 @@
       "upstream_issue": null,
       "created_at": "2026-12-23T03:49:10Z",
       "decided": null
+    },
+    {
+      "id": "rocjpeg-no-decoder-wrong-status",
+      "kind": "rocm-bug-report",
+      "component": "rocjpeg",
+      "summary": "On a GPU without a JPEG decoder rocJpegCreate returns ROCJPEG_STATUS_EXECUTION_FAILED instead of ROCJPEG_STATUS_HW_JPEG_DECODER_NOT_SUPPORTED: Mesa's vaQueryConfigEntrypoints answers VA_STATUS_ERROR_UNSUPPORTED_PROFILE and CHECK_VAAPI returns before the check for zero entrypoints. Simulated on MI300X with ROCm 10.2.0 by asking the real driver about MPEG-2; same code order in main (read, not run). Not run on a real GPU without JPEG (gfx1034) or on a newer ROCm.",
+      "refs": [
+        "projects/cucim/notes.md Review 5"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-23T04:15:54Z",
+      "decided": null
     }
   ]
 }
