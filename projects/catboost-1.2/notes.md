@@ -2285,3 +2285,43 @@ rc 0, `OK`. Both runs bestTest 0.1530259094, equal to the recorded CLI e2e value
 
 ### To finish
 Dispatch with `--build` (sets `FLEET_VENV`) and run check 2, whose whole-file run includes the Ordered ids. Expected: 375 passed, 7 failed, 688 skipped, 19 xfailed; Ordered 12 passed + 2 xfailed. Build the comparison tools with a compiler conan knows.
+
+### Part 2 (2026-12-23, job with `FLEET_VENV`): cp312 Python GPU suite and Ordered ids, pass
+
+Evidence only: no lock, no stage or platform state changed. Same host, files and environment as part 1 (`HIP_VISIBLE_DEVICES=16` dispatcher pin, amdgpu 6.16.13, one GPU process, `ulimit -c 0`, `GPU_PINNED_MIN_XFER_SIZE=100000` confirmed in the pytest process's environment). `sha256sum -c SHA256SUMS`: OK for all six before and after.
+
+**Verdict for both parts: ARTIFACTS GOOD on gfx942.** The five wheels and the CLI archive passed the part 1 smokes, the cp312 wheel passed the one-tree probe, and the cp312 suite has exactly the expected counts and failures. This closes checks 2 and 3 above. Only the cp312 wheel ran the whole suite; the other four have the part 1 smoke.
+
+**Venv.** uv CPython 3.12 in the job directory, `<python> -m venv $FLEET_VENV/testenvs/3.12`, then
+```
+$FLEET_VENV/testenvs/3.12/bin/pip install <staging>/catboost-1.2.10+rocm10.2.amd0-cp312-cp312-manylinux_2_28_x86_64.whl --extra-index-url https://stable.repo.amd.com/rocm/whl-next/
+$FLEET_VENV/testenvs/3.12/bin/pip install pytest scikit-learn ipywidgets
+```
+rocm and rocm-sdk-core 10.2.0, numpy 2.5.5, pandas 3.1.2, scipy 1.18.1, pytest 9.2.0, scikit-learn 1.10.0, ipywidgets 8.1.9, traitlets 5.16.1.
+
+**Comparison tools (CPU-only, finished before the suite started).** Source: a local `git clone --no-hardlinks` of part 1's clean clone, HEAD 25592f72, because a `--shallow-since` clone from GitHub was still running after 10 minutes. No modified tracked file after the build and the suite. Compiler: the image's ROCm SDK AMD clang 24 (not the 10.1 SDK clang of 2026-12-05), with conan 2.35.0, cython 3.0.12 and numpy in `$FLEET_VENV/bldenv`. 3633/3633 steps, 65 s for the whole script on its final run.
+```
+printf 'compiler:\n  clang:\n    version: ["24"]\n' > $CONAN_HOME/settings_user.yml
+conan install --tool-requires=openjdk/21.0.2 -g VirtualBuildEnv -of <job>/jdk --build=missing
+conan install . --output-folder=build_tools --build=missing -s build_type=Release -s compiler.cppstd=20
+source <job>/jdk/conanbuild.sh
+cmake -G Ninja -S . -B build_tools/cm -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=$L/clang -DCMAKE_CXX_COMPILER=$L/clang++ "-DCMAKE_C_STANDARD_LIBRARIES=-lc -lm" "-DCMAKE_CXX_STANDARD_LIBRARIES=-lc -lm" -DCMAKE_PROJECT_TOP_LEVEL_INCLUDES=cmake/conan_provider.cmake
+ninja -C build_tools/cm -j192 limited_precision_dsv_diff limited_precision_json_diff model_comparator
+```
+`L=/opt/python-3.11-venv/lib/python3.11/site-packages/_rocm_sdk_core/lib/llvm/bin`. The `settings_user.yml` entry fixes part 1's conan error. The first configure then stopped on `Could NOT find Python3 (missing: Python3_NumPy_INCLUDE_DIRS NumPy)` (the hnsw module's CMake): the build venv needs numpy too.
+
+**Suite.** Whole file, serial, one process, in a scratch directory with `gpu/conftest.py`, `gpu/canondata` and `medium/test.py`; `LD_LIBRARY_PATH`, `LD_PRELOAD`, `ROCM_PATH` and `HIP_PATH` unset:
+```
+PYTHONPATH=<src>/catboost/pytest CMAKE_SOURCE_DIR=<src> CMAKE_BINARY_DIR=<src>/build_tools/cm TEST_OUTPUT_DIR=<out> PYTHONHASHSEED=0 GPU_PINNED_MIN_XFER_SIZE=100000 $FLEET_VENV/testenvs/3.12/bin/python -m pytest -p lib.common.pytest_plugin -q -rfE --junitxml=<junit> test.py
+```
+`7 failed, 375 passed, 688 skipped, 19 xfailed` (1089) in 500 s, as expected. `/proc/<pid>/maps`: `_catboost.so`, `libamdhip64.so.7` and `libhsa-runtime64.so.1` from the cp312 testenv. The 7 failures:
+- `test_shap_feature_multiclass_probability[GPU]`: 0.70300173296919788, the recorded value (upstream behavior).
+- six `ModuleNotFoundError: No module named 'numba'`: `test_custom_gpu_objective_metric[GPU]`, `test_custom_gpu_eval_metric[GPU]`, `test_eval_metric_correct_selection[GPU-*]` x4.
+
+Same-seed ids, from that run:
+
+| Test | Result |
+|---|---|
+| `test_training_and_prediction_equal_on_pandas_dense_and_sparse_input[GPU-Ordered-*]` | 12 passed, 2 xfailed (`integer-cloudness_small`, `block-cloudness_small`) |
+| `test_cv_fold_count_alias[GPU]` | passed |
+| `test_select_features*` | 14 passed, 1 skipped (`test_select_features_with_custom_eval_metric`) |
