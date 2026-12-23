@@ -2469,3 +2469,101 @@ As in "Review 7" and "Porter round 9". `count.c` wraps `hipStreamCreateWithFlags
 The nine of "Porter round 9" stand unchanged. One is new:
 
 1. **cuslide2 leaks one file descriptor for each image it opens, so a process fails after about 1000 images (`cuslide2-open-leaks-descriptor`). Fix it in the next porter round?** Recommendation: yes, in its own commit without the `[ROCm]` prefix and with a test. It affects valid files, and the change is small: the file handle must own its descriptor. It touches a shared file, so it goes into the same mi355 compile as questions 1 to 4 of "Porter round 9". It need not hold up validation now, because the plugin is opt-in; if you want the fix in the first release, decide before the validations start, because the fix moves the head.
+
+## Validation 2026-12-23 (linux-gfx1100, fork 34975c3)
+
+Verdict: `completed`. First validation of this project on this platform. No port defect found. Nothing was pushed to the fork, and `git status` in the clone shows only the generated test images.
+
+Host: Radeon Pro W7800 48GB (gfx1100, warp 32), one GPU pinned with `HIP_VISIBLE_DEVICES=3`, amdgpu 7.1.9, kernel 6.8.0-149, ROCm 10.2.0 wheels, CuPy 14.2.0 ROCm release wheel by URL, Python 3.12.3, NumPy 2.5.5, SciPy 1.18.1, scikit-image 0.26.0, GCC 13.3.
+
+**`GPU_PINNED_MIN_XFER_SIZE=100000` was exported for every GPU test process**, because this host's amdgpu driver has the KFD SVM copy race (`hip-d2h-pageable-copy-holes`, plan `rocm-mi300x-host-copy-partial-write.md`). The only exception is the rocJPEG capability query, which copies no data. So nothing here says how the suites behave with default settings.
+
+### Results
+
+| check | result |
+|---|---|
+| `./run build_local all release` and the wheel, fresh clone, `CUCIM_HIP_ARCHITECTURES="$(rocm-sdk targets)"`, 16 jobs | rc 0, 315 s; `cucim_rocm_10_2-27.2.0-cp312-abi3-linux_x86_64.whl` |
+| the wheel, inspected | 25 targets in both cuslide and cuslide2; every RUNPATH is `$ORIGIN:$ORIGIN/../../_rocm_sdk_core/lib`; no undefined nvimgcodec symbol; requires `cupy-rocm-10-2>=14.2.0` and `rocm[libraries]<10.3,>=10.2` |
+| README install in a new venv without `rocm[devel]` | rc 0, `pip check` clean; import works with no ROCm variable set, and sets `LIBVA_DRIVER_NAME=librocm_sysdeps_gallium` |
+| `cucim.skimage`, `cucim.core`, `tests/unit/core`, source tree, cold kernel cache, 30 workers | **17505 passed, 0 failed, 245 skipped** (table below) |
+| reader tests, **installed wheel**, serial, default plugin | **294 passed, 4 skipped, 0 failed** |
+| reader tests, **installed wheel**, serial, `ENABLE_CUSLIDE2=1` | **292 passed, 4 skipped, 2 failed**: `test_load_rgba_image_metadata`, `test_load_slow_path_warning`, the two known one-channel tests |
+| the same two runs from the source tree | the same counts and the same 2 failures |
+| of these, in each of the two installed-wheel runs | `test_rocjpeg_decoding.py` 21, `test_cuslide2_rocm.py` 86, `test_cuslide2_plugin.py` 15, all passed |
+| damaged and unsupported files, `test_bad_files_raise` (part of the 86) | 14 of 14 passed in both runs |
+| `cucim_tests` | rc 1: 19 of 20 cases, 1174 of 1175 assertions |
+| `cuslide_tests` | rc 1: 2 of 3 cases, 1252 of 1253 assertions |
+| `cuslide2_tests` | rc 1: 4 of 5 cases, 1439 of 1440 assertions |
+| `cumed_tests` | rc 0: 1 case, 1 assertion |
+| the one failing case in each of the three | the private `philips_tiff_000.tif` is missing |
+| PyTorch 2.15.0+rocm10.2.0 in one process, torch first and cucim first, each with the default plugin and with `ENABLE_CUSLIDE2=1` | 4 of 4 pass |
+| all five benchmark programs and `tiff_image` | rc 0 |
+| `jargon.py --port cucim`, titles, trailers, ASCII | clean |
+| README and CONTRIBUTING | the ROCm build and install are documented, and were followed here |
+
+| shard | passed | skipped |
+|---|---|---|
+| vendored | 3068 | 23 |
+| transform | 1239 | 0 |
+| filters, morphology | 9284 | 25 |
+| measure | 1651 | 178 |
+| feature, segmentation, restoration | 493 | 5 |
+| rest, core, tests/unit/core | 1770 | 14 |
+
+The reader counts are higher than in "Review 8" (286 + 1) because `tests/integration`, `tests/performance` and `tests/test_cucim.py` are included. The 4 skips are three memory tests that upstream switches off (gh-998) and gh-626.
+
+### rocJPEG
+
+Queried before the first decode: created, supported, 1 core, ROI decode, no hardware ROI decode, 3 components, 64x64 to 16384x16384. The capability words are those of the earlier gfx1100 rounds. `test_jpeg_tiles_are_decoded_on_the_gpu` passes, and the CPU fallback warning appeared only for the 48x48 file. No JPEG without scan data was fed to the decoder.
+
+GPU against CPU pixels, installed wheel, tiles of 240 and 256, with and without shared tables. The default plugin and cuslide2 give the same numbers, repeated reads are equal, and all values equal those at 64ddce3:
+
+| tiles | largest difference | mean |
+|---|---|---|
+| RGB | 1 | 0.026 |
+| 4:4:4 | 3 | 0.032 |
+| 4:2:2 | 3 | 0.028 |
+| 4:2:0 | 3 | 0.040 |
+
+The 2048x2048 photograph (6 files x 2 regions, default plugin) also gives the known values: at most 3 for 4:4:4, 25 for 4:2:2, 36 for 4:2:0 (chroma upsampling), 1 for RGB, 0 for 48x48 tiles.
+
+### PyTorch in the same process
+
+Each run does matrix products with PyTorch between cuCIM reads: whole images and batches with `num_workers=2`, JPEG 4:4:4, 4:2:0 and RGB, on the CPU and on the GPU (at most 3 apart), a tensor made from cuCIM's output through DLPack, and a Gaussian filter against SciPy. One HIP runtime, one rocJPEG and one hipFile are loaded, all from the venv.
+
+- 2.15.0 is the newest Linux build for ROCm 10.2 and Python 3.12 that the package index listed here; the gfx942 rounds used 2.16.0.
+- The plan's check `nm -D libcucim.so | grep tf::` can never find anything, because the names are mangled. With `nm -DC`, libcucim exports three weak Taskflow names (typeinfo, its name and the vtable of the `std::thread` state of `tf::Executor::_spawn`). The hipFile of ROCm 10.2.0 exports the same kind of names, but its `_spawn` has another signature, so they do not collide, and the runs above pass. They would collide if both used the same Taskflow version.
+
+### CUDA no-regression gate
+
+Not compiled here: this host has no CUDA toolkit. The last compile with nvcc is "CUDA 12.8 compile check at 64ddce3". From 64ddce3 to 34975c3, the changed C++ files are `librocjpeg.{h,cpp}`, `hip_code_stream.h` and `hip_decoder.cpp`; the CMake files list them only inside `if (CUCIM_ENABLE_HIP)`, and `ifd.cpp` reaches them only inside `#if CUCIM_ENABLE_HIP`. The changed CMake line is in such a block too. Read, not compiled, with the same conclusion as reviews 7 and 8.
+
+### Mistakes in this run, not in the port
+
+- The first version of the PyTorch script failed in all four runs. It kept arrays from a batch read without copying them, and the batch iterator reuses its buffer, as upstream's `test_batch_decoding.py` says. Without PyTorch: copied at once, 0 of 32 patches are wrong; kept as views, 18 to 31 are, on the CPU and the GPU alike. After the loop a kept GPU view can also give `hipErrorInvalidValue`.
+- The plugin benchmarks return 0 even if they find no plugin. They count here only for the run in which the folder with the plugins was on `LD_LIBRARY_PATH` and no load error was printed.
+
+### Environment and commands
+
+The build venv is a full copy (`cp -a`) of the one of the "gfx1100 checks" job. Its scripts were rewritten to this job's path, its `.pyc` files removed, and a search over text, binaries and links found no name of another job. The venvs for the installed wheel and for PyTorch were made new under `$FLEET_VENV`. The kernel caches started empty.
+
+    export GPU_PINNED_MIN_XFER_SIZE=100000 MAX_JOBS=16 CUCIM_ENABLE_HIP=ON
+    export ROCM_PATH="$(rocm-sdk path --root)" CMAKE_PREFIX_PATH="$(rocm-sdk path --root)" CUCIM_HIP_ARCHITECTURES="$(rocm-sdk targets)"
+    CONDA_PREFIX=<openslide prefix> ./run build_local all release
+    RAPIDS_DISABLE_CUDA=true python -m pip wheel python/cucim/ -w dist --no-deps --disable-pip-version-check
+    # suites: six shards at the same time from a git archive copy of 34975c3, python/cucim
+    PYTHONPATH=src python -m pytest -q -n <w> --dist=worksteal --timeout=900 <shard paths>
+    # readers: from a folder that holds only copies of tests/ and pyproject.toml, wheel venv, nothing else on the GPU
+    ENABLE_CUSLIDE2=<0 or 1> python -m pytest -v --timeout=300 tests --ignore=tests/unit/core
+    # C++ tests as in "Porter round 7 (cuslide2)"; benchmarks:
+    LD_LIBRARY_PATH=<folder with all plugins>:$RT:$RT/rocm_sysdeps/lib:<openslide prefix>/lib cuslide_benchmarks --test_folder <src>/test_data --test_file generated/tiff_stripe_4096x4096_256.tif
+
+The test runs were not wrapped in `timeit.sh`, so the telemetry has only the build time.
+
+### Not covered
+
+Default settings (without the variable above), the 404 damaged files of "Review 7" (they are not on this host), sanitizer builds, a second GPU, real Aperio or Philips slides, a manylinux_2_28 build, Python 3.13 and 3.14.
+
+### Questions for Jeff
+
+None is new. The nine of "Porter round 9" and the one of "Review 8" stand. All of the fixes they propose move the head, so this platform would then need a new validation.

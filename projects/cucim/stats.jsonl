@@ -50,3 +50,6 @@
 {"kind":"session","ts":"2026-12-23T07:09:03Z","epoch":1798009743.385408,"event":"end","platform":"linux-gfx942"}
 {"kind":"session","ts":"2026-12-23T07:15:55Z","epoch":1798010155.686089,"event":"start","platform":"linux-gfx942"}
 {"kind":"session","ts":"2026-12-23T07:29:04Z","epoch":1798010944.360392,"event":"end","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-23T07:41:04Z","epoch":1798011664.896393,"event":"start","platform":"linux-gfx1100"}
+{"kind":"phase","ts":"2026-12-23T07:47:19Z","phase":"compile","seconds":314.97,"exit":0,"cmd":"bash -c cd projects/cucim/src && ./run build_local all release && RAPIDS_DISABLE_CUDA=true python -m pip wheel python/cucim/ -w dist --no-deps --disable-pip-version-check"}
+{"kind":"session","ts":"2026-12-23T07:58:10Z","epoch":1798012690.153604,"event":"end","platform":"linux-gfx1100"}
