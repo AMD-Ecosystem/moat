@@ -2046,3 +2046,42 @@ Round 13's verification (26/26 same-seed ids, 14/14 `select_features` GPU ids, t
 - The three 20501163 message items from round 11.
 
 Evidence for the lesson's "ROCm 7.14 was not affected" (review round 13 asked for it), 2026-12-22: `MSYS2_ARG_CONV_EXCL="*" D:/Develop/TheRock/.venv/Lib/site-packages/_rocm_sdk_core/lib/llvm/bin/clang-cl.exe -### -x hip --offload-arch=gfx1151 /O2 -nogpulib -c t.hip` (TheRock ROCm 7.14, clang 23) puts `-O3` on the `amdgcn-amd-amdhsa` cc1 and on the host cc1. The same check with ROCm 10.2.0 and nightly 10.2.0a20261016 puts no `-O` on the device cc1; with 10.4.0a20261221 the device gets `-O3`. The cross-port inventory behind this is in D:/Develop/moat/agent_space/o0inv/table.txt.
+## CUDA compile check at 25592f72 (2026-12-23)
+Evidence job on the mi355 fleet host, requested by jeff. Not a pipeline role: no lock, no stage or platform state changed, nothing pushed to the fork. Compile and link only; no GPU was used and no test was run (`HIP_VISIBLE_DEVICES=-1`, `CUDA_VISIBLE_DEVICES=` empty). Fork `release/1.2.10.amd0`, 290fe125 against 25592f72: five commits (20501163, fd7bb726, 5e8b7046, ddec40a3, 25592f72), four files (`cpu_random.h`, `oblivious_tree_doc_parallel_structure_searcher.cpp`, `pointwise_target_impl.h`, and the HIP-only branch of `cmake/cuda.cmake`).
+
+**Verdict: no CUDA compile regression at 25592f72.** No new error or warning; every object that includes none of the three changed source files is identical apart from the commit stamp (and, for `.cu` objects, nvcc's per-compile ids); every object that includes one compiles; the v1.2.10 `pow` ambiguity under CUDA 12.8 is unchanged.
+
+### Toolchain
+- nvcc V12.8.93 from this image's own `/usr/local/cuda-12.8` (deb packages), not a job-local toolkit as in the earlier checks.
+- Host compiler conda-forge clang 18.1.8 with lld, used read-only from the 2026-12-22 job `mi355-20261222-103246-o3-linuxcheck`, whose toolchain file was reused with the CUDA path changed; its conan cache was copied, so no warm-up configure was needed.
+- Job venv: conan 2.35.0, cython 3.0.12, numpy 1.26.4, CMake 3.31.6, Ninja 1.13.0. uv CPython 3.11.18 for CMake's Python, OpenJDK 21.0.2 from conan.
+
+### Method
+One worktree and one build path for both commits, each configured into an empty build directory with the CUDA cmake line of "Linux and CUDA configure identity for 20501163 (2026-12-22)" (`CUDAToolkit_ROOT=/usr/local/cuda-12.8`, sm_80), then:
+```
+ninja -C $B -j 128 -k 0 _catboost _hnsw catboost <all 26 catboost-*-ut targets>
+```
+- Pass 1: sources unmodified.
+- Pass 2: incremental on pass 1, with the two `pow` hunks of upstream 5f87627a43 (`dcg.cu`, `score_calcers.cuh`) applied locally to both and reverted afterwards, to reach what the `pow` errors block.
+- Includers come from ninja's recorded dependencies (`ninja -t deps`), the same sets at both commits. Host objects are compared by sha256. `.cu` objects are compared by `cuobjdump -sass` and `llvm-objdump -d -r --no-show-raw-insn` with nvcc's ids masked, as in "CUDA no-regression compile at c0502db0".
+
+### Results
+| Check | 290fe125 | 25592f72 |
+|---|---|---|
+| configure | OK | OK; `build.ninja`, `rules.ninja`, `CMakeCache.txt` byte-identical |
+| pass 1 | 3 FAILED, 87 s | the same 3 FAILED, 88 s |
+| pass 1 diagnostics (line numbers removed) | 368, 16 distinct | identical list |
+| pass 2 | exit 0, all 29 targets linked | exit 0, all 29 targets linked |
+| pass 2 diagnostics (rebuilt steps only) | 64, 13 distinct, no errors | identical list |
+| `.cu` objects, pass 2 | 82 | 82; SASS and host code identical for 82 of 82 (79 of 79 in pass 1) |
+| host objects including none of the three files, pass 2 | 4268 | 4232 byte-identical; the other 36 are all `__vcs_version__.c.o` |
+| host objects including at least one, pass 2 | 128 | all compile; 124 byte-identical, 4 differ |
+| `lib_catboost.so` / `lib_hnsw.so` / `catboost` bytes, pass 2 | 94263720 / 3234392 / 105214088 | the same sizes |
+
+- `cpu_random.h` (5e8b7046): 128 includers, and no object changes because of it alone.
+- `pointwise_target_impl.h` (25592f72): 7 includers. Changed: `train_lib/pointwise.cpp.o`, `train_lib/combination.cpp.o`, `targets/ut/test_combination.cpp.o`. Identical: `targets/pointwise_target_impl.cpp.o`, `targets/combination_targets_impl.cpp.o`, `train_lib/pointwise_non_symmetric.cpp.o`, `train_lib/pointwise_region.cpp.o`.
+- Searcher `.cpp` (ddec40a3): its own object changes, the only one that contains it.
+- No `.cu` object includes any of the three files.
+- `pow` ambiguity: `dcg.cu(56)`, plus `score_calcers.cuh(55)` through `pointwise_scores.cu` and `compute_scores.cu`; the same three objects as at v1.2.10, with the same error text at both commits. The backport is still not on the line, so an unmodified CUDA 12.8 build of `_catboost` and `catboost` fails at both commits.
+
+Not covered: run-time behavior on NVIDIA hardware, including the effect of the added `WaitComplete` and stream argument; Windows CUDA; wheels. Scripts and logs are container-local, in the job's `w/scripts` and `w/logs`.
