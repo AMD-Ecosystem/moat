@@ -8865,3 +8865,130 @@ The af2 and af3 gates and the ef2 oracle arm (no source change; no ef2 oracle da
 
 1. **The affinity gate case.** Recommendation: the same as both porters', a fixed first-fold structure for the affinity pass. Section 5 adds a reason: the result also depends on free memory, on a card with nothing wrong. It is upstream's gate, so it is your call.
 2. **The RX 9070 XT host** still needs the reboot or driver reload the porter asked for before its af2 gate can run. Recommendation: yes, reading the kernel log first.
+
+## Validation 2026-12-23 (linux-gfx1100, Radeon Pro W7800 48GB, wave32, validator; 3fb10e59, full run after the card reset, and all three gates again at 0b86c1c7; TheRock ROCm 10.2.0 wheels, hipcc HIP 7.17.26434 / AMD clang 24 `bdc35841`): PASSED, `completed`
+
+**Verdict: `completed` at `0b86c1c74713a9b074806e06b87208bb4f1b3875`, linux-gfx1100, ROCm 10.2.0.** Every gate and every item of the review's section 7 for this card passes at `3fb10e59`. The faults of the blocked run ("Validation 2026-12-23 (linux-gfx1100 ... BLOCKED") did not come back with one GPU process on the card.
+
+Validator (Claude Opus 5.6), fleet job. **Every number in this section is from the Radeon Pro W7800 at PCI 0000:43:00.0 (linux-gfx1100) with ROCm 10.2.0**, the image's TheRock wheels; `ldd` resolves the HIP runtime, ROCr, hipBLAS, hipBLASLt and rocBLAS to them. ROCm 10.1 is not on this host and was not needed. `HIP_VISIBLE_DEVICES=0` is 0000:43:00.0 (read back through `hipDeviceGetPCIBusId`), which is amd-smi's GPU 2. Exactly one GPU command at a time, `ulimit -c 0`, `timeout -s TERM -k 1800 7200`; nothing hung and nothing was stopped by a signal. Weights: the cached AF2 five, boltz2, intellifold2, opendde (v1), openbind0, ef2-fast-600m with esmc_600m; no AlphaFold 3 weights (`af3am-af3` absent after the run), no `--accept-model-terms`, an explicit non-af3 `--model=` on every cf-af3 run. No baseline file written, no fork commit.
+
+**Which commit.** The brief named 3fb10e59; while this ran, the head moved to 0b86c1c7, whose only change is `ef2/gate-baseline.radeon-rx-9070-xt.json`, a file this card's gate does not open. The full list ran at 3fb10e59. Then I checked out 0b86c1c7, `bash build.sh` answered "up to date" for all three (md5 unchanged), and the three default gates ran again there. So the verdict is recorded at a commit the gates ran on, not carried forward.
+
+### The card first, W7800 (gfx1100), ROCm 10.2.0
+
+A one-kernel program under `timeout -s TERM -k 30 60` returned correct data in 0.16 s before anything else; a 50-round copy, kernel, check program read "bad 0", 45736 of 46064 MiB free. The one-kernel check ran again after every arm below and passed each time.
+
+### Build, W7800 (gfx1100), ROCm 10.2.0
+
+Fresh recursive clone, `cpp` @ `e81cee2d`. `bash build.sh` (README command): exit 0, 649 s on a host at load 60 to 90 (64 threads), 0 `error:` lines, 552 `warning:` lines. md5 cf-af2 `ccfff64d`, cf-af3 `b77f668d`, cf-ef2 `b4e25949`.
+
+### Gates
+
+```
+python af2/gate.py --tmp=<dir>
+python af3/gate.py --only=boltz2,intellifold2,opendde,openbind0,defaults --tmp=<dir>
+python ef2/gate.py --tmp=<dir>
+```
+An uncommitted wrapper runs each gate unchanged, prints the baseline file it opens, saves every fold's output, and appends `--f32` or `--no-fp8` for those two arms.
+
+Table: gates on the W7800 (gfx1100), ROCm 10.2.0, in the order run.
+
+| gate | commit | baseline file opened | result |
+|---|---|---|---|
+| ef2, alone, first | 3fb10e59 | `ef2/gate-baseline.radeon-pro-w7800-48gb.json` | exit 0: 8 of 8 folds, served, batch, samples ok |
+| af2, default | 3fb10e59 | `af2/gate-baseline.radeon-pro-w7800-48gb.json` | exit 0: 12 of 12 folds, 2 of 2 refusals, served, batch, multi ok |
+| af2 folds, `--f32` | 3fb10e59 | same | exit 0: 12 of 12 |
+| af2 folds, `--no-fp8` | 3fb10e59 | same | exit 0: 12 of 12, PDBs byte-identical to the default's (FP8 is not used on this card) |
+| af3 | 3fb10e59 | `af3/gate-baseline.json` (A100; this card has none) | exit 0: 6 of 6, `--defaults rows` ok |
+| `dev/test_trunk.py` af2 (model_1_ptm), af3 (boltz2), ef2 (ef2-fast-600m) | 3fb10e59 | none | PASS, three flags each |
+| ef2, all arms, again | 0b86c1c7 | `ef2/gate-baseline.radeon-pro-w7800-48gb.json` | exit 0: all ok; 24 of 24 PDBs byte-identical to the first run's |
+| af2, all arms, again | 0b86c1c7 | `af2/gate-baseline.radeon-pro-w7800-48gb.json` | exit 0: all ok; 12 of 12 fold PDBs byte-identical |
+| af3, again | 0b86c1c7 | `af3/gate-baseline.json` (A100) | exit 0: 6 of 6, `--defaults rows` ok; 6 of 6 PDBs byte-identical |
+
+- Every served, batched, multi and samples row is rms 0.0000 A from its cold fold.
+- **The af2 oracle arm did not run:** this host has no `af2/data-*` (nor `ef2/data-*`), and the gate skips it silently. So `data-test59`, the ruled FP8 exception, was not exercised either.
+
+Table: af2 folds on the W7800 (gfx1100), 3fb10e59, ROCm 10.2.0 (CA RMSD A / pLDDT / pTM).
+
+| case | default, and `--no-fp8` | `--f32` | this card's baseline |
+|---|---|---|---|
+| 6mrr | 1.884 / 85.35 / 0.6084 | 1.883 / 85.35 / 0.6084 | 1.884 / 85.44 / 0.6084 |
+| 5caj-seq | 21.818 / 31.97 / 0.2129 | 21.882 / 31.95 / 0.2132 | 21.831 / 31.98 / 0.2132 |
+| 5caj-template | 0.206 / 97.47 / 0.9275 | 0.206 / 97.47 / 0.9274 | 0.209 / 97.46 / 0.9273 |
+| 1brs-multimer | 17.147 / 38.31 / 0.1799 | 17.192 / 38.34 / 0.1809 | 17.269 / 38.35 / 0.1795 |
+| 1brs-multimer-template | 0.285 / 94.92 / 0.8924 | 0.286 / 94.92 / 0.8924 | 0.323 / 94.66 / 0.8912 |
+| 6mrr-x12-monomer | 0.905 / 81.28 / 0.2350 | 0.902 / 81.35 / 0.2346 | 0.899 / 81.36 / 0.2352 |
+| 5caj-msa | 1.809 / 96.01 / 0.9136 | 1.809 / 96.01 / 0.9136 | 1.813 / 96.02 / 0.9135 |
+| 5caj-msa-defaults | 1.794 / 96.08 / 0.9146 | 1.794 / 96.08 / 0.9145 | 1.795 / 96.08 / 0.9145 |
+| 5caj-template-model2 | 0.226 / 97.75 / 0.9327 | 0.226 / 97.75 / 0.9327 | 0.228 / 97.74 / 0.9325 |
+| 5caj-seq-model3 | 22.965 / 31.37 / 0.2149 | 23.136 / 31.18 / 0.2149 | 22.977 / 31.35 / 0.2152 |
+| 1brs-multimer-template-model5 | 0.245 / 95.75 / 0.9106 | 0.245 / 95.75 / 0.9106 | 0.245 / 95.76 / 0.9106 |
+| 5caj-two-slots | 0.205 / 97.48 / 0.9276 | 0.205 / 97.48 / 0.9275 | 0.208 / 97.47 / 0.9274 |
+
+Table: ef2 folds on the W7800 (gfx1100), 3fb10e59, ROCm 10.2.0 (CA RMSD A / pLDDT / pTM, bond rms where scored).
+
+| case | result | this card's baseline |
+|---|---|---|
+| 6mrr | 1.751 / 77.76 / 0.7320 | 1.752 / 77.76 / 0.7320 |
+| 1qys | 0.997 / 85.08 / 0.9010 | 0.998 / 85.19 / 0.9020 |
+| 5caj | 1.781 / 91.67 / 0.9456 | 1.782 / 91.73 / 0.9460 |
+| 1brs-complex | 0.538 / 94.46 / 0.9660 | 0.536 / 94.50 / 0.9662 |
+| 6mrr-gol-sep3 | 1.570 / 77.67 / 0.7416, ligand 0.041 | 1.570 / 77.63 / 0.7412, 0.041 |
+| dna-duplex | - / 57.31 / 0.1601, nucleic 0.035 | - / 57.30 / 0.1602, 0.035 |
+| rna-hairpin | - / 61.30 / 0.0626, nucleic 0.036 | - / 61.31 / 0.0626, 0.036 |
+| kras-sotorasib | - / 86.97 / 0.9350, ligand 0.017, covalent 1.730 | - / 87.00 / 0.9352, 0.017, 1.73 |
+
+Table: af3 folds on the W7800 (gfx1100), 3fb10e59, ROCm 10.2.0 (CA RMSD A / pLDDT / pTM), beside this card's 18f399fc run with ROCm 10.1.0.
+
+| case | 3fb10e59, ROCm 10.2.0 | 18f399fc, ROCm 10.1.0 | A100 baseline |
+|---|---|---|---|
+| boltz2-6mrr | 0.581 / 96.48 / 0.8111 | 0.582 / 96.48 / 0.8111 | 0.578 / 96.49 / 0.8093 |
+| intellifold2-6mrr | 1.611 / 85.19 / 0.7007 | 1.612 / 85.19 / 0.7007 | 1.581 / 85.41 / 0.7018 |
+| openbind0-6mrr | 1.702 / 83.73 / 0.7947 | 1.702 / 83.73 / 0.7947 | 1.718 / 83.61 / 0.7926 |
+| opendde-6mrr | 0.821 / 89.58 / 0.8736 | 0.821 / 89.58 / 0.8737 | 0.823 / 89.58 / 0.8727 |
+| boltz2-5caj-template | 0.267 / 97.76 / 0.9757 | 0.268 / 97.75 / 0.9757 | 0.267 / 97.76 / 0.9757 |
+| boltz2-5caj-atp-affinity | 1.748 / 95.59 / 0.9625 | 1.763 / 95.61 / 0.9627 | 1.746 / 95.61 / 0.9620 |
+
+### The affinity case, W7800 (gfx1100), ROCm 10.2.0
+
+`affinity: 223 of 292 tokens around chain B, 1574 atoms` (the card read 0% busy and 29 to 34 MiB used between arms, so nothing else was on it).
+
+Table: `boltz2-5caj-atp-affinity`, W7800 (gfx1100), ROCm 10.2.0; margin is tolerance minus distance from the baseline, at the four digits the gate compares.
+
+| value | result | baseline | distance | tolerance | margin |
+|---|---:|---:|---:|---:|---:|
+| log10 IC50 | -0.1421 (-0.142085969) | -0.1421 | 0.0000 | 0.05 | 0.0500 |
+| binder probability | 0.3305 (0.330525398) | 0.3305 | 0.0000 | 0.01 | 0.0100 |
+
+Two runs, one at each commit, with the same tokens, values and PDB (`3770b479`). It did not miss, so the `--f32` and `ROCBLAS_USE_HIPBLASLT=0` runs were not owed and not made.
+
+### Repeats at 3fb10e59
+
+Table: W7800 (gfx1100), ROCm 10.2.0, one at a time.
+
+| test | failed / runs |
+|---|---:|
+| `af2/gate.py --only=multi`, all cores | **0 / 12** |
+| `af2/gate.py --only=multi`, one core (`taskset -c 20`) | **0 / 24** |
+| cf-af3 fresh short starts (openbind0, 6MRR, `--steps=1 --recycles=0`, 60 s limit) | **0 hung, 0 failed / 200** |
+
+The starts took 0.92 s median (quartiles 0.92 to 1.02, 1.37 at most), all 200 with one output hash (`d83f663f`). The host was loaded (load 40 to 60 on 64 threads), and the review found that a loaded host hides the start-up deadlock; no older build ran as a control. So this shows that 3fb10e59 does not stop here, not that an earlier commit did.
+
+### What this says about the blocked run
+
+- All five ef2 cases that ran there pass now, twice, including the four that reported illegal accesses or a launch failure. The code, the card and ROCm are the same; the differences are one process instead of four, and the reset. **That points to the four processes sharing the card, or to the card's state before the reset, and not to this commit alone.** Which of the two is not known, and I did not test it: this job was told to keep to one GPU process. Whether cf-ef2 or cf-af2 can fault when several processes share a W7800 is therefore still open.
+- Its default 1brs-multimer fold (17.154 / 38.34 / 0.1800) was wrong. Alone, the default gives 17.147 / 38.31 / 0.1799 (`612e0bc6`), byte-identical to `--no-fp8` here and there. The other nine finished af2 folds of the default and `--f32` arms and the ef2 6mrr fold are byte-identical to today's. So one fold on the shared card came out changed without an error.
+
+### Checks
+
+- `python3 utils/jargon.py --port colabfold-cuda`: clean. README documents the ROCm build used here.
+- Integrity: `git status --porcelain` empty in the clone and in `cpp`; HEAD `0b86c1c7`.
+- CUDA compile: not repeated; recorded at 3fb10e59 in the review of 18f399fc..3fb10e59 (nvcc 12.8.93), and 0b86c1c7 adds one JSON file.
+- Telemetry: one `multi` entry in `stats.jsonl` with exit 1 and no run time is my script's wrong path (`af2/gate.py` not found, no GPU work); the 12 runs above followed it.
+- Wall times mean little here: other jobs loaded the host, and in the second pass over the gates the card sat mostly idle while weights and kernel files were read (one load took 18 s), so the ef2 gate took 7 minutes against 2 and the af3 folds printed 2 to 5 times their first times. The results did not change.
+- Not run: the af2 and ef2 oracle arms (no data on this host), the af3-model cases (weights rule), ROCm 10.1, `--gpus=2`, timings.
+
+### Questions for a person (linux-gfx1100 validator)
+
+1. **Test several processes on one W7800?** Recommendation: yes, as a separate short job after this round, on a card nobody else needs, with a host session ready to save the kernel log and reset it: cf-ef2 beside cf-af2, at this head. Nothing in the gates needs it, but a user may run two folds at once, and one shared fold came out silently different.
+2. **The af2 oracle data for this host.** Recommendation: copy the set from the MI300X host, as the linux-gfx1201 validator asked for its host.
