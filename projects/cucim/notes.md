@@ -1926,3 +1926,87 @@ As in the check at c8b93f4, once per commit, then the direct variant in the same
     cd cpp/plugins/cucim.kit.cuslide2
     cmake -S $PWD -B $PWD/build-direct -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=TRUE -DWITH_DYNAMIC_NVIMGCODEC=OFF -DPython3_EXECUTABLE=<nvimg>/bin/python -DCUCIM_INSTALL_TESTS=ON -DCUCIM_INSTALL_BENCHMARKS=ON -DCMAKE_INSTALL_PREFIX=$PWD/install-direct
     cmake --build build-direct --target install -- -j 64
+## gfx1100 checks at 64ddce3 (2026-12-23)
+
+Host linux-gfx1100 (Radeon Pro W7800 48GB, warp 32, amdgpu 7.1.9, kernel 6.8.0-149), ROCm 10.2.0 wheels, CuPy 14.2.0 ROCm release wheel (`cupy-rocm-10-2`, by URL), Python 3.12.3, package versions as in round 2. Asked for by Jeff. Notes only: no state, lock or fork change, nothing pushed to the fork.
+
+**Result: no gfx1100 defect found. The checks that rounds 3 to 7 list as owed on gfx1100 pass, and every number of round 2 is reproduced except its 13 failures, which did not come back.**
+
+**`GPU_PINNED_MIN_XFER_SIZE=100000` was set for every GPU process**, because this host showed silent corruption on 2026-12-22 between about 23:35 and 00:10 UTC, most likely the KFD SVM race of `hip-d2h-pageable-copy-holes`. So nothing here says how the suites behave with default settings.
+
+The head was c8b93f4 at the start and moved to 64ddce3 during the run. The suites ran at c8b93f4; no file of `cucim.skimage`, `cucim.core` or `tests/unit/core` differs between the two. Everything else was built and run at both.
+
+### Results
+
+| check | commit | result |
+|---|---|---|
+| `./run build_local all release`, HIP, `CUCIM_HIP_ARCHITECTURES=gfx1100` | both | rc 0; `cuslide` (both) and `cuslide2` (64ddce3) hold gfx1100 code only |
+| `cucim.skimage`, `cucim.core`, `tests/unit/core`, 24 workers | c8b93f4 | 17505 passed, 0 failed, 245 skipped; same totals as gfx942 |
+| `tests` without `unit/core`, serial, nothing else of this job on the GPU | c8b93f4 | 193 passed, 19 skipped, rc 0 |
+| the same | 64ddce3 | 284 passed, 4 skipped, rc 0 |
+| of these: `test_rocjpeg_decoding.py`, `test_cuslide2_rocm.py`, `test_cuslide2_plugin.py` | 64ddce3 | 21, 76 and 15 passed |
+| `tests/unit/clara` and `tests/unit/test_*.py` with `ENABLE_CUSLIDE2=1`, without the two cuslide2 files | 64ddce3 | 183 passed, 1 skipped, 2 failed: the two tests that "Porter round 7" explains |
+| `cucim_tests` | both | rc 1: 19 of 20 cases, 1174 of 1175 assertions; private `philips_tiff_000.tif` |
+| `cuslide_tests` | both | rc 1: 2 of 3 cases, 1252 of 1253 assertions; same file |
+| `cuslide2_tests` | 64ddce3 | rc 1: 4 of 5 cases, 1439 of 1440 assertions; same file |
+
+### Round 3's new tests
+
+- **int64 clamp:** 64 passed. `test_ndimage_cache.py`: 19 passed, 10 skipped (CUDA only); HIP reports a wall clock of 100000 kHz here too.
+- **Read hang:** the seven patch lists of `test_patches_that_share_tiles` pass, each in its child process with a 60 s limit; the slowest took 1.2 s.
+- **Decoder memory:** the test passes. Peak for one 256x256 patch, tiles of 256, 512, 2048 and 4096: 282, 286, 330 and 474 MiB in a fresh process (c8b93f4, two equal runs). After one small GPU operation it is 134, 138, 182 and 324 MiB (326 at 64ddce3), so about 150 MiB is the first use of the GPU, not the decoder. gfx942 had 180, 136, 180 and 324.
+- **GPU against CPU pixels**, tiles of 240 and 256, with and without shared tables; all repeated reads are equal, and both commits give the same numbers:
+
+| tiles | largest difference | mean |
+|---|---|---|
+| RGB | 1 | 0.026 |
+| 4:4:4 | 3 | 0.032 |
+| 4:2:2 | 3 | 0.028 |
+| 4:2:0 | 3 | 0.040 |
+
+### rocJPEG on this GPU
+
+Queried before the first decode: supported, 1 core, ROI decode, no hardware RGB conversion, 64x64 to 16384x16384. The raw capability words are those of round 2. The CPU fallback warning appeared only for the 48x48 file, so the other files were decoded by the hardware. No JPEG without scan data was fed to it.
+
+### Against round 2
+
+No job of this name has left a log on this host. The run compared here is the round 2 job (89e46bb), which overlapped the corruption window: its build and first suites ran from 23:29 to 23:57 UTC.
+
+| number | round 2 | now |
+|---|---|---|
+| vendored | 3004 | 3068 (the 64 new int64 tests) |
+| transform | 1239 | 1239 |
+| filters, morphology | 9280 + 4 failed | 9284 |
+| measure | 1646 + 5 failed | 1651 |
+| feature, segmentation, restoration | 493 | 493 |
+| rest, core | 1770 | 1770 |
+| skipped, with reasons | 245 | the same |
+| reader tests | 163, 19 skipped | 193, 19 skipped at c8b93f4; none of the 163 is missing or changed |
+| `cuslide_tests` | 1252 of 1253 | the same |
+| `cucim_tests` | 1150 of 1151 | 1174 of 1175 (3 new cases) |
+| 2048x2048 photograph, GPU against CPU, 6 files x 2 regions | 3, 25, 36, 1, 3, 0 at most | all 12 rows equal, means included |
+
+**Evidence about the corruption.** The only results that differ, other than added tests, are round 2's failures (9 cold, 4 warm). It had already tied them to host copies, and it had none with the variable. Nothing else in its numbers looks damaged. Its environment on disk is intact: 21943 files match the hashes in their packages' RECORD, `git fsck` of its fork clone reports nothing, and all 9907 cached kernels match their checksum (which covers damage after the write only). Its compiled libraries were not compared.
+
+The host still has the conditions for the race: `pgmigrate_success` in `/proc/vmstat` rose by 7.5 million pages in 45 minutes of this run. The memory controller counts 0 corrected and 0 uncorrected errors since boot, which speaks against bad memory.
+
+### The GPU was lost once during this run
+
+The first pass of the suites ended in `hipErrorLaunchFailure` in all shards at about 04:46 UTC. Another job on another GPU of this host logged `HW Exception Error` at 04:46:33. Two GPUs in the same minute point to the host or driver, not to a cuCIM test, but the kernel log is not readable here and the cause is not known. About 5 minutes earlier this job had paused its own workers for some seconds (SIGSTOP) for the measurement below; a link is unlikely but not excluded. In the four shards that ran to the end, all 4741 failures and errors but one are that launch failure. The other is a pytest worker that died in `test_tvl1.py::test_3d_motion[float32]` after 59 launch failures of its own; that test passed in the second pass. Its file was then run alone four times: three passed (7.6, 34 and 49 s) and one hit a 60 s limit, in a slow spell. A new process could use the GPU at once. That pass was discarded, and all shards were run again from the start in new processes; the table has the second pass, which kept the kernels already compiled.
+
+### The slow spells are memory
+
+Round 2 could not explain them. During a spell plain Python arithmetic runs at normal speed, but copying a 64 MiB array reaches 0.04 to 0.14 GB/s and a random read takes 800 to 3200 ns. Outside a spell the same script gives 7 to 18 GB/s and 9 to 18 ns. With all 24 workers of this job paused the copy rate stayed at 0.12 GB/s, so this job was not the cause. What uses or slows the memory was not found.
+
+### Commands
+
+As in "Porter round 7", with these differences:
+
+    export GPU_PINNED_MIN_XFER_SIZE=100000 MAX_JOBS=8 CUCIM_HIP_ARCHITECTURES=gfx1100
+    export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=submodule.fetchJobs GIT_CONFIG_VALUE_0=8      # Boost's submodules in parallel
+
+Started from `cuslide/build-release/lib`, as "Porter round 5" says, `cucim_tests` ends its one failing case with `Dependent library 'cucim.kit.cumed@27.02.00.so' cannot be loaded!`, which hides the missing slide. From a folder with links to all plugins, and ROCm's `lib` on `LD_LIBRARY_PATH`, it names the slide.
+
+### Not covered
+
+Default settings, the installed wheel, a runtime-only ROCm environment (this one has `rocm[devel]`, so the VA-API driver name of the 10.2 runtime wheel was not exercised), a second GPU, real Aperio or Philips slides.
