@@ -48,7 +48,7 @@ Added by the linux-gfx942 validation of 2026-12-23: run GPU suites one at a time
 
 Added by the two-GPU session of 2026-12-23 (gfx942): expect the two-GPU full suite on MI300X to fail a few known intermittents (7 tests, then 2, in two runs; up to 6 of them #16355 pool-off copies). In a `d2d` case the lost block can also show up in the source readback. The debug tile suite passes on two GPUs with `GPU_MAX_HW_QUEUES=1`. The log is silent for up to about 3 minutes near the end of the full suite (`test_large_launch_very_large_kernel`); that is not a stall.
 Added by the linux-gfx1100 two-GPU session of 2026-12-23:
-- `TestDevices.test_devices_can_access_self_cuda_1` failing with `False != True` is test order, not load: it fails whenever `TestHipAllocCache.test_peer_access` ran earlier in the same worker ("Two-GPU session (linux-gfx1100), be309f82").
+- `TestDevices.test_devices_can_access_self_cuda_1` failing with `False != True` is test order, not load: it fails whenever `TestHipAllocCache.test_peer_access` ran earlier in the same worker ("Two-GPU session (linux-gfx1100), be309f82"). Fixed in `e52e8c16` (porting session 11); from there on a failure is something new.
 - With both W7800 cards visible, run one pool of 8 workers. Six pools with 24 workers in all stalled for about 8 minutes.
 
 ## Intake screen and planning (2026-12-17, windows-gfx1151 host, intake and planner)
@@ -4202,3 +4202,52 @@ Integrity: `git -C projects/warp-1.18/src status --porcelain` empty at the end, 
 ### For jeff (none blocks this record)
 1. Fix `test_peer_access`'s cleanup in this line before the review PR, or carry it to the next line? It is test-only, but it ships in the wheel, and it can fail the two-GPU suite of anyone running it with the cache on. Fixing it now moves the head past `be309f82`, so the review and the platform records need the delta handled. No deferral was registered, because deferring it is your ruling.
 2. The question of the one-GPU gfx1100 validation is answered by this session. gfx942's is answered by "Two-GPU session (linux-gfx942), be309f82". gfx1201's section asks the same question, and these notes hold no two-GPU run there at `be309f82`.
+
+## Porting session 11 (2026-12-23, linux-gfx1100 2x W7800, porter): test_peer_access leaks device state
+
+Requested by jeff Daily (away until 2027-01-04). Fleet job `rx7900-20261223-065149-warp118-porter11-prompt`, dispatcher pin `HIP_VISIBLE_DEVICES=0,1` kept. Lock taken with `set-state warp-1.18 linux-gfx1100 porting`. Fixes the test defect found in "Two-GPU session (linux-gfx1100), be309f82". Fork: `be309f82..e52e8c16`, one commit, `warp/tests/cuda/test_hip_alloc_cache.py` +3/-0. No library, build or documentation file changed.
+
+### Environment
+Job venv (Python 3.11.18), ROCm 10.2.0 already present; added usd-core 26.11, nlopt 2.11.0, build, ruff 0.15.20, then numpy 1.26.4 again. Fresh clone, `git lfs pull` (git-lfs 3.4.1), `git lfs fsck` OK, `protect-fork`. Built at `be309f82` with `python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx1100 -j 32 --no-rocm-rpath`: "Warp build succeeded", 40 warning lines. Tests ran from the **source tree** on `PYTHONPATH`, not from a wheel, each run with `ulimit -c 0`, `timeout -k 60`, a fresh `WARP_CACHE_PATH`, cwd `/tmp`, one run at a time.
+
+### The change
+After its two-device check, `test_peer_access` calls upstream's `run_test_in_subprocess(test)` and returns in the parent; the body, with every assertion, runs in the child. The skip stays in the parent, so a one-GPU run still reports a skip.
+
+The candidate in the two-GPU session (leave peer access on when pool access is on) was not used: it makes the two flags agree, but leaves both on for the rest of the process. HIP cannot revoke pool access, so only a separate process leaks nothing.
+
+### Proof
+| run | before (`be309f82`) | after |
+|---|---|---|
+| `python -m unittest -v <test_peer_access> <test_devices_can_access_self_cuda_1>`, one process | **fails 3 of 3**, `AssertionError: False != True` | **passes 5 of 5** |
+| `python -m unittest warp.tests.cuda.test_hip_alloc_cache warp.tests.test_devices`, one process | not rerun here | 44, OK (skipped=2) |
+
+- The child does the work: with its output shown it reports `Ran 1 test ... OK`, and afterwards the parent has pool access False and peer access False. With `set_mempool_access_enabled` made a no-op in the child only, the child fails its first assertion and the parent reports the failure.
+- The 15 two-GPU files, `python -m warp.tests -s autodetect -p <file>.py --maxjobs 8`, one after another: **4120 tests, 0 failures**, the same test and skip counts per file as "Two-GPU session (linux-gfx1100), be309f82".
+
+| file | result | file | result |
+|---|---|---|---|
+| test_hip_alloc_cache | 24 OK (skipped=2), 2 error lines (OOM test) | test_unified_memory | 54 OK (skipped=12) |
+| test_devices | 20 OK | test_array_fill_capture | 8 OK |
+| test_peer | 5 OK (skipped=1) | test_capture_mode | 6 OK |
+| test_mempool | 12 OK (skipped=2) | test_utils | 169 OK (skipped=6) |
+| test_multigpu | 5 OK (skipped=2) | test_kernel_attributes | 39 OK (skipped=2) |
+| test_streams | 56 OK (skipped=4), 15 error lines | test_async | 3533 OK (185 s) |
+| test_graph | 78 OK (skipped=13) | test_ipc | 8 OK |
+| test_sparse | 103 OK (skipped=1) | | |
+
+Not run: the full suite, forced p2p, debug mode, a wheel, and gfx942 (which showed the same failure).
+
+### For the reviewer
+- **Running the file as a script now fails this one case on two GPUs.** `python warp/tests/cuda/test_hip_alloc_cache.py` gives the test the id `__main__.TestHipAllocCache.test_peer_access`, which the child cannot import (`module '__main__' has no attribute 'TestHipAllocCache'`); the other cases are unaffected. This is a limit of upstream's helper: `python warp/tests/test_map.py` fails two `TestMapDebug` cases the same way. `python -m unittest` and `python -m warp.tests` work. Not worked around, to keep the change small.
+- The runner sets `--warp-debug` and `-s autodetect` in its own process, not in the environment, so the child runs in the default mode. In a debug run this one test therefore checks release-mode kernels (read from `unittest_parallel.py`, not run).
+
+### Gates
+- `ruff check` and `ruff format --check` on the file: clean. `jargon.py --port warp-1.18`: clean. `audit-commits` does not name `e52e8c16`. `surface.py check warp-1.18`: fully accounted for. Fork `git status --porcelain`: empty.
+- **No nvcc check: the delta is Python test code only**, so nothing nvcc compiles changed. The compile at `be309f82` (session 10) still describes the native sources.
+- `classify warp-1.18 be309f82 e52e8c16` reports `class=mixed arch_independent=False inert=False` ("token count differs"), so the tooling does **not** offer a `source-class` carry-forward. `binary-equiv` would need a build comparison and `--host-checked`. No carry-forward was recorded for any platform, gfx1100 included.
+
+### Stage and what is next
+`delta-ported`, lock released. Next: review of `be309f82..e52e8c16`. The four Linux platforms are recorded at `be309f82`, so they need a rerun or a carry-forward after the review; Windows has not run at any head.
+
+### Question for jeff
+Is a build comparison (`binary-equiv --host-checked`) enough to carry the four Linux platforms to `e52e8c16`, or do you want them rerun? The delta is three lines in one test file. This is not decided here.
