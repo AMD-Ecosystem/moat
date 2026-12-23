@@ -72,14 +72,22 @@
       "id": "cuda-read-hangs-few-distinct-tiles",
       "kind": "other",
       "component": null,
-      "summary": "read_region(device='cuda') with several locations hangs when they share few distinct tiles, e.g. [(64*i,0) for i in range(10)] with 64x64 patches on a 256-tile JPEG, batch_size=1, num_workers=1. RocJpegProcessor::request (rocjpeg_processor.cpp:84-90) waits for more patches when fewer than gpu_batch_size_ tiles are queued. NvJpegProcessor has the same rule by reading; not run on NVIDIA. Reviewer recommends fixing RocJpegProcessor in the current porter round, and an upstream report once it is confirmed on NVIDIA.",
+      "summary": "read_region(device='cuda') with several locations hangs when they share few distinct tiles, e.g. [(64*i,0) for i in range(10)] with 64x64 patches on a 256-tile JPEG, batch_size=1, num_workers=1. Fixed for rocJPEG in the port (48de5e0). NvJpegProcessor::request (nvjpeg_processor.cpp:225-243) has the same rule by reading and is unchanged; not run on NVIDIA. The run that would confirm it is in notes.md, Porter round 3; an upstream report waits for it.",
       "refs": [
         "projects/cucim/notes.md: Review 2026-12-23"
       ],
       "status": "open",
       "upstream_issue": null,
       "created_at": "2026-12-23T00:47:55Z",
-      "decided": null
+      "decided": null,
+      "summary_history": [
+        {
+          "summary": "read_region(device='cuda') with several locations hangs when they share few distinct tiles, e.g. [(64*i,0) for i in range(10)] with 64x64 patches on a 256-tile JPEG, batch_size=1, num_workers=1. RocJpegProcessor::request (rocjpeg_processor.cpp:84-90) waits for more patches when fewer than gpu_batch_size_ tiles are queued. NvJpegProcessor has the same rule by reading; not run on NVIDIA. Reviewer recommends fixing RocJpegProcessor in the current porter round, and an upstream report once it is confirmed on NVIDIA.",
+          "by": "porter (linux-gfx942)",
+          "at": "2026-12-23T01:19:39Z",
+          "reason": "fixed on the ROCm side in 48de5e0; only the nvJPEG side is open"
+        }
+      ]
     },
     {
       "id": "cuda-read-non-jpeg-tiles-aborts",

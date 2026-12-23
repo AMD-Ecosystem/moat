@@ -16,3 +16,9 @@
 {"kind":"session","ts":"2026-12-23T00:29:34Z","epoch":1797985774.825759,"event":"start","platform":"linux-gfx942"}
 {"kind":"phase","ts":"2026-12-23T00:35:57Z","phase":"compile","seconds":285.63,"exit":0,"cmd":"bash -c cd projects/cucim/src && timeout 5400 ./run build_local all release"}
 {"kind":"session","ts":"2026-12-23T00:48:00Z","epoch":1797986880.925968,"event":"end","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-23T00:55:12Z","epoch":1797987312.900908,"event":"start","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-12-23T01:00:50Z","phase":"compile","seconds":288.826,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/mi300b-20261222-165338-port3-cucim-prompt/moat/projects/cucim/src && timeout 5400 ./run build_local all release"}
+{"kind":"phase","ts":"2026-12-23T01:01:33Z","phase":"compile","seconds":3.064,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/mi300b-20261222-165338-port3-cucim-prompt/moat/projects/cucim/src && timeout 5400 ./run build_local cuslide release"}
+{"kind":"phase","ts":"2026-12-23T01:01:35Z","phase":"compile","seconds":1.607,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/mi300b-20261222-165338-port3-cucim-prompt/moat/projects/cucim/src && timeout 5400 ./run build_local cucim release"}
+{"kind":"phase","ts":"2026-12-23T01:05:50Z","phase":"compile","seconds":12.256,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/mi300b-20261222-165338-port3-cucim-prompt/moat/projects/cucim/src && timeout 5400 ./run build_local all release"}
+{"kind":"session","ts":"2026-12-23T01:19:40Z","epoch":1797988780.067632,"event":"end","platform":"linux-gfx942"}

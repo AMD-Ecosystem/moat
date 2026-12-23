@@ -126,9 +126,18 @@ For `faults-wavefront.md`, an addition to "A full 64-bit `*_sync` mask in 32-lan
 
 For `diagnosis.md`. After a kernel raises a hardware exception, every later GPU call in that process returns `hipErrorLaunchFailure`. With `pytest-xdist`, two or three faults became 3333 failures across unrelated modules. Take the first failure of each worker and rerun it in a fresh process before counting or classifying anything. (cucim)
 
-## Lesson for cuda-to-rocm: double to int64 out of range does not saturate cleanly
+## Lesson for cuda-to-rocm: Floating point to int64 out of range does not saturate cleanly
 
-For `faults-numerics.md`. Converting a `double` at or above 2^63 to `int64` gives 0x7FFFFFFFFFFFFFFF on CUDA and 0x7FFFFFFF00000000 on AMD (gfx942, ROCm 10.2). It appears when an integer extreme such as `INT64_MAX` passes through a `double` parameter, for example a boundary fill value. Keep such values in an integer type. (cucim)
+For `faults-numerics.md`. CUDA saturates a floating-point value that is out of range for `int64`. AMD GPUs convert the two 32-bit halves separately, so the result can be wrong at both ends, and the sign can flip. Measured on gfx942 with ROCm 10.2:
+
+| input | result | saturated value |
+|---|---|---|
+| double 2^63 | 0x7FFFFFFF00000000 | INT64_MAX |
+| float -1e30 | +4294967296 | INT64_MIN |
+| float -1e19 | +8446744093203103744 | INT64_MIN |
+| double -1e19 | -9223372034873491456 | INT64_MIN |
+
+It appears when an integer extreme passes through a `double` parameter (a boundary fill value), and in filters that write `int64` output. Clamp both ends before the cast, and test both ends for `float` and `double`; a test of the upper end alone passes with half a fix. (cucim)
 
 ## Rulings 2026-12-22 (jeffdaily): release packaging and hosting
 
@@ -497,3 +506,113 @@ OpenSlide (v4.0.0 headers, `openslide-bin` library) and yasm sit in a prefix nam
     export CUDACXX=/usr/local/cuda-12.8/bin/nvcc CUDA_HOME=/usr/local/cuda-12.8 CONDA_PREFIX=<openslide prefix> MAX_JOBS=64
     ./run build_local all release
     python -m pip wheel python/cucim --no-deps --no-build-isolation -w <dir>
+## Porter round 3 (2026-12-23, linux-gfx942, fork f8daea5)
+
+Answers "Review 2026-12-23". Seven commits on 89e46bb, no history rewritten. The state is `ported`; the work lock is released.
+
+| review item | commit | change |
+|---|---|---|
+| 1 | 6def45a | `convert()` also clamps below the int64 range; comment corrected |
+| 5 | 0c25018 | new `tests/unit/clara/test_rocjpeg_decoding.py`, GPU pixels against the CPU path |
+| 2 | 6aba626 | staging buffer holds one GPU batch, at most 128 tiles |
+| hang | 48de5e0 | `RocJpegProcessor::request` decodes a partial batch when a task in progress needs it |
+| 4 | cb7f544 | the `cuFileDriverGetProperties() failed!` message is back for CUDA; default sizes kept in both builds |
+| 6 | 2d534ab | delay kernel asks HIP for the wall clock rate (attribute 10017, 100000 kHz here) |
+| 3 | f8daea5 | `test_corner.py` comment: more than 65536 matrices in a batch |
+| 7 | this file | the int64 lesson is corrected above |
+
+Not changed, as asked: the abort for non-JPEG tiles with `device="cuda"`, `eigvalsh`, the nvJPEG code.
+
+### Peak GPU memory for one 256x256 patch
+
+| tile size | 89e46bb | f8daea5 |
+|---|---|---|
+| 256 | 158 MiB | 180 MiB |
+| 512 | 228 MiB | 136 MiB |
+| 2048 | 1668 MiB | 180 MiB |
+| 4096 | 6276 MiB | 324 MiB |
+
+One run each, sampled with `memGetInfo`. The review measured 180 MiB for 256-pixel tiles on 89e46bb, so that row shows no real change.
+
+### The hang
+
+The loader requests more patches only after the current ones finish. `request()` held tiles back until a full GPU batch was queued, even when a patch in progress needed one of them. The next call to `request()` comes after at most `gpu_batch_size_` tile tasks, so it now checks that many tasks at the front of the queue and decodes at once if one of them lacks its tile. The same check overrides the "previous batch still in use" return. Deferring no longer moves `fetch_after_`.
+
+It was wider than the review's two cases: 100 random 600x600 patches with `batch_size=2, num_workers=4` on a 1024x1024 image with 256-pixel tiles also hung on 89e46bb.
+
+Tests: seven patch lists, each in a child process with a 60 s limit, compared with the whole image; also an iterator that is dropped after one patch. About 1 s each now, all seven time out on 89e46bb. A separate random stress (3 seeds of 45 s; patch 16 to 1100, batch 1 to 8, 1 to 6 workers, prefetch 0 to 4) made 6500 reads of 261579 patches with no hang and no wrong pixel.
+
+**What would confirm it for nvJPEG.** `nvjpeg_processor.cpp` has the same rule by reading and was not run. On an NVIDIA GPU, with an unmodified upstream cuCIM (`cucim-cu13`, or a build of 529796f) and any JPEG TIFF with 256x256 tiles, at least 2048x512 pixels:
+
+    cat > hang.py <<'EOF'
+    import sys
+    from cucim import CuImage
+    img = CuImage(sys.argv[1])
+    loc = {"row": [(64 * i, 0) for i in range(10)], "same": [(0, 0)] * 20,
+           "spread": [(256 * (i % 7), 256 * (i // 7)) for i in range(10)]}[sys.argv[2]]
+    print(sum(1 for _ in img.read_region(loc, (64, 64), batch_size=1, num_workers=1, device=sys.argv[3])))
+    EOF
+    for k in row same spread; do for d in cuda cpu; do timeout 60 python hang.py x.tif $k $d; echo "$k $d rc $?"; done; done
+
+The defect is confirmed if `row cuda` and `same cuda` end with rc 124 while `spread cuda` and all `cpu` runs print the count with rc 0. Leave `ENABLE_CUSLIDE2` unset, or another decoder is used.
+
+### GPU pixels against the CPU path
+
+1024x1024 image, tiles of 240 and 256, whole-image and batched reads, with and without shared JPEGTables:
+
+| tiles | largest difference | mean | limit in the test |
+|---|---|---|---|
+| RGB | 1 | 0.026 | 3 |
+| 4:4:4 | 3 | 0.032 | 3 |
+| 4:2:2 | 3 | 0.028 | 4 |
+| 4:2:0 | 3 | 0.039 | 4 |
+
+The mean limit is 0.1 for all. 4:2:2 and 4:2:0 differ from the CPU for a second reason besides rounding: libjpeg-turbo interpolates chroma and rocJPEG repeats samples. The review measured up to 85 and 129 for that at sharp color edges, which is no useful limit, so the test image has sharp luma and slowly changing chroma. 48x48 tiles are decoded on the CPU and are equal.
+
+`tifffile` with `photometric="rgb"` and JPEG writes YCbCr unless `compressionargs` has `outcolorspace`. The review's `rgb_256.tif` is YCbCr 4:4:4, so its RGB row did not cover the RGB path (planar output and the interleave kernel). The new test writes real RGB tiles and checks the tag. Whether round 1's RGB files had the same problem is not known.
+
+### Results (MI300X, ROCm 10.2.0 wheels, CuPy 14.2.0 ROCm wheel, Python 3.12.3)
+
+| check | result |
+|---|---|
+| `./run build_local all release`, `CUCIM_ENABLE_HIP=ON` | rc 0 |
+| skimage, core, tests/unit/core, `GPU_PINNED_MIN_XFER_SIZE=100000` | 17503 passed, 0 failed, 247 skipped |
+| same, defaults | 17499 passed, 6 failed, 245 skipped |
+| two 4 GB tests that skipped in the first row, alone | 2 passed |
+| reader tests, serial, no other run of this job on the GPU | 182 passed, 19 skipped (same skips as the review), rc 0 |
+| new int64 tests | 64 passed; on 89e46bb 16 failed, 48 passed |
+| new JPEG tests | 19 passed; on 89e46bb 8 failed (7 hangs, memory), 11 passed |
+| `cucim_tests` | rc 1: 16 of 17 cases, 1150 of 1151 assertions; private `philips_tiff_000.tif` |
+| `cuslide_tests` | rc 1: 2 of 3 cases, 1252 of 1253 assertions; same file |
+| `cufile_driver.cpp`, `-DCUCIM_ENABLE_HIP=0 -fsyntax-only` against the HIP headers | rc 0, message present |
+| `jargon.py --port cucim` | clean |
+
+The 6 failures with defaults: `test_separable_kernel_sizes_3d` (`convolve1d-10-0-shape1`, `correlate1d-1-1-shape1`, `correlate1d-1-2-shape1`), `test_image[blob_kwargs1-3-3]`, `test_feret_diameter_max[blob_kwargs0-spacing2-2]`, `test_axis_zero_view_respects_grid_limit[1]`. Five show 32 to 192 wrong values, with zeros where the output was read; the feret test found 10 labels on one side and 21 on the other. All six pass alone, 3 times. This matches `hip-d2h-pageable-copy-holes`. Both passes ran at the same time.
+
+`test_cache_miss_leaves_caller_work_pending[True-weights]` failed once in an earlier run, with a cold kernel cache and another test run beside it: its 250 ms delay ended before the check. It passed in 6 of 6 later runs and in both full passes. The delay is the same number of ticks as before on this GPU.
+
+NaN to int64 stays 0, which upstream's `test_nan_samples_store_zero` expects from the interpolation code. Values above the range give INT64_MAX as on CUDA; SciPy gives INT64_MIN on x86, so the test compares with SciPy only where SciPy is defined.
+
+### Commands
+
+    CONDA_PREFIX=<openslide prefix> CUCIM_ENABLE_HIP=ON ./run build_local all release
+    cd python/cucim
+    GPU_PINNED_MIN_XFER_SIZE=100000 PYTHONPATH=src python -m pytest -q -n <w> --dist=worksteal <shard paths>   # and once without the variable
+    PYTHONPATH=src python -m pytest -q tests --ignore=tests/unit/core      # serial
+
+The baseline of the new tests ran the kernels of 89e46bb from `git archive` and the library built by the review job. The environment is a `cp -al` copy of the review job's; shebangs and symlinks were rewritten in the copy, and nothing in it points at that job.
+
+### Squash list (commit messages only)
+
+- ff851a9: "Out-of-range conversions ... saturate as they do on CUDA" was true for the upper end only; 6def45a completes it.
+- e8e3daa: the Test Plan runs `pytest -n 8 tests`; `tests` must run serially.
+- 3ff8cfb: does not say that the default cache sizes and the removed message affect CUDA; cb7f544 restores the message.
+- 6def45a, 6aba626, 48de5e0, cb7f544 and f8daea5 fix commits of this branch, so they fold into ff851a9, e8e3daa, e8e3daa, 3ff8cfb and 9f79ec3. 2d534ab folds into 9f79ec3.
+
+### What the review must check
+
+- **CUDA compile with nvcc on the mi355 host at f8daea5.** New since 89e46bb on that path: `cufile_driver.cpp` only. The rocJPEG files are not in the CUDA build. The list from round 1 stands.
+- **gfx1100 run of the new tests at f8daea5:** `tests/unit/clara/test_rocjpeg_decoding.py` (serial; the pixel limits were measured on gfx942 only) and `src/cucim/skimage/_vendored/tests/test_ndimage_filters.py -k int64`, plus `test_ndimage_cache.py`, whose clock rate now comes from HIP.
+- `RocJpegProcessor::request`: after every return, the first `gpu_batch_size_` queued tasks must have their tiles in the cache. That is the argument against a hang.
+- The new JPEG tests are skipped on CUDA: by reading, nvJPEG would hang in them, and the pixel limits were not measured there.
+- Owed by later rounds, unchanged: packaging with the README, then cuslide2. Not tested: a second GPU, real Aperio or Philips slides, a corrupt tile on the GPU.
