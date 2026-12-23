@@ -2018,3 +2018,87 @@ The 44 failures:
 ## Lesson for moat-porting: cap OpenMP threads when pytest runs under xdist
 
 Each xdist worker that imports torch starts one OpenMP thread per core, so `-n 8` on a 192-core host can run over 1500 threads, and two 16-worker CPU runs reached 7300 threads and a load average above 3000. `OPENBLAS_NUM_THREADS` does not limit this: PyPI's CPU torch uses MKL and OpenMP. Set `OMP_NUM_THREADS` to cores divided by workers. Under that cap a CPU comparison that had not finished in 9 minutes took 5:35 (with half the workers), and physicsnemo's full GPU run took 15:42, against 53:39 a day earlier without the cap; host load differed between those two days, so the cap is not the only cause. Also run two checkouts of one project in turn when its tests use fixed ports. (physicsnemo)
+## Validation 2026-12-23 (linux-gfx1100)
+
+Requested by Jeff Daily: the validator role on linux-gfx1100 at `a5efc2d547cc4345c8b0bcf6fd9347a0be28c889`, following the "Validation 2026-12-22 (linux-gfx1100)" recipe. Fleet job rx7900-20261222-182309, two AMD Radeon Pro W7800 48GB at PCI buses 0x46 and 0x26, dispatcher pin `HIP_VISIBLE_DEVICES=1,3` kept. `ulimit -c 0`, a timeout on every GPU run, one suite at a time on the GPUs, `PHYSICSNEMO_HALO_BACKEND` unset, `OPENBLAS_NUM_THREADS=8`.
+
+**`GPU_PINNED_MIN_XFER_SIZE=100000` was exported for every GPU process**, because this host has the KFD SVM copy race (claude-shared plan `rocm-mi300x-host-copy-partial-write.md`): pageable copies then go through the runtime's staging buffer. The earlier runs in this file did not set it.
+
+**Verdict: completed at `a5efc2d5`.** Both failures of the previous validation are fixed: the static shard runs with defaults and does not hang, and the two fp16 GELU tests pass. No remaining failure is the port's. Two of the ten static runs were slow, and one of those also failed a test on its own 30 s timeout; see "The slow static runs".
+
+### Environment
+
+- The round 7 review job's venv was copied (`cp -a`, a real copy: no shared inodes). The 151 text files naming that job were rewritten in the copy, `__pycache__` was dropped, and no text file or symlink in it names another job. torch `2.13.0+rocm10.2.0`, torchvision `0.28.0+rocm10.2.0`, triton `3.9.0+git0a6e13e6.rocm10.2.0`, Warp `1.17.0+rocm10.2.amd0`, ROCm 10.2.0; unchanged by everything below.
+- Added to match the recipe: extras `datapipes-extras,uq-extras,sym`; and, built here for gfx1100 at the recipe's versions, hipMM 5.0.0 (needs `rocm-bindings-core` as well as `rocm-bindings-hip`), CuPy `8783b15e1`, apex `3f0b5b1`, TransformerEngine `5035366fa`, `torch_cluster` 1.6.3, earth2grid `8fdff5a`. All six work on the GPU. They were installed after the shards and before the full suite.
+- Fork: fresh clone at `a5efc2d5`, `protect-fork` run; each suite ran from its own clone.
+
+### Results
+
+| run | `a5efc2d5` | `1e3ac3c3` (2026-12-22) | difference |
+|---|---|---|---|
+| link query, `probe.py`, 3 runs | PCIe (type 2) both ways, funcol, no rendezvous, no probe, no warning | - | |
+| halo file, 5 runs | 4 passed, 8 skipped each | hung | fixed in rounds 5 to 7 |
+| `--multigpu-static`, defaults, 10 runs | no hang. 9 runs: 1071 passed, 235 xfailed, 4 failed. Run 2: 1070 passed, 5 failed | hung with defaults; 1071 / 235 / 4 with funcol forced | the 4 are `test_knn_1dmesh` (upstream); the fifth is below |
+| `--multigpu-dynamic` | 36 passed, 0 failed | same | |
+| full `test/`, `-n 8` | 27692 passed, 43 failed, 3831 skipped, 47 xfailed | 27712 / 42 / 3835 / 47 | see below |
+| `test_muon_distributed.py` | 46 passed, 32 skipped | same | gloo and nccl cases run separately |
+| five capture files, `TORCH_BLAS_PREFER_HIPBLASLT=0` | 91 passed, 14 skipped | same | |
+| `make doctest` | 432 passed, 32 skipped | same | |
+| earth2grid-marked files (in the full run) | 176 passed, 3 skipped | same | |
+| `test_halo_scatter_gloo.py`, GPUs hidden | 17 passed | 13 tests then | 4 new |
+| `test_cluster_tree.py -k fresh_process` | 1 passed | - | new, round 7 |
+| `test_function_spec.py` | 24 passed | - | |
+| fp16 GELU, serially | 2 passed | 2 failed | fixed by `a8f40291` |
+| Warp union-find, `test_contended_pairs_on_cuda_match_the_torch_loop`, 10 fresh processes | 10 of 10 passed | - | |
+| certified walk, `ISLA_RUN_SLOW_TESTS=1` | 16 passed | same | |
+
+In all 15 static and halo runs both ranks logged type 2 and only `-> funcol`, and the warning function was never called.
+
+**Collected tests add up.** 31636 before, minus the 28 Muon tests that ran inside that full run and were kept out of this one, plus 5 new tests (4 gloo, 1 mesh), is the 31613 here. By directory: distributed +4, mesh +1 (8205 passed, 0 failed), optim lower by the Muon file. core, datapipes, diffusion, domain_parallel, metrics, nn, sym, utils and active_learning are identical. In models and experimental the totals match once 5 module-level skips, listed without a directory here, are counted back. ISLA directory: 1584 passed, 498 skipped, 18 failed (13 goldens, 2 softmax, 3 that pass serially).
+
+**The 43 failures, rerun serially: 10 passed, 33 failed.** The 33 are the previous 35 without the two GELU tests, with the same errors:
+- CPU BLAS of the TheRock torch 2.13 wheel (26): `test_isla_goldens` 13, `test_wigner` 10, deformer, strata, xdeeponet. Deferral `therock-torch-213-openblas-cpu-defects`.
+- float64 softmax (2): `test_tree_read_cuda_matches_cpu_float64`. pytorch#208337.
+- hipBLASLt BGRADB (5, `Unable to find any suitable algorithms`): flare, geotransolver, transolver, GraphCast `te_optims`, `test_flare_use_te_forward_backward`. Deferral `hipblaslt-bgradb-no-algorithm-small-dims`.
+- Pass serially (10): seven checkpoint tests that write the same `checkpoint.mdlus` in the shared working directory, and three ISLA stream and memory tests (`test_isla_second_stream` 2, `test_isla_query_shared` 1). Which ones collide changes from run to run; it was 7 last time.
+
+### The slow static runs
+
+Runs 3 to 10 took 125 to 138 s. Run 1 took 548 s and run 2 took 442 s, with the reviewer's stall logger extended to cover garbage collection and process exit:
+- **Run 1:** the tests took 210 s with the usual results. The rest was after the last test, in the `gc.collect()` calls of pytest's shutdown.
+- **Run 2:** one such collection took 114.4 s, all of it CPU time, to free 15598 objects. Separately, the first `conv2d` of the process stalled (test time 103 s on rank 0, 115 s on rank 1), which exceeded the 30 s `pytest.mark.timeout` of `test_fsdp_only_forward[scalar_sigma]`: `Failed: Timeout (>30.0s)`. No value was wrong, and the test passed in the other nine runs.
+- **A discarded run** between 2 and 3 showed a 102.1 s collection in the middle of the tests, inside a CPU-only mesh test. A stack from rank 0 was in the `__del__` of torch Inductor's compiled graphs (`torch/_inductor/output_code.py:709`). That run is not counted: my gdb left rank 0 stopped, and its peer then waited for it.
+
+What this says:
+- The time is not in the halo code, a collective or a test's own work. A collection can fall anywhere, so it could also explain the reviewer's 990 s run, whose time was lost inside the tests; that run had no such logging, so this is not shown.
+- Unloading GPU code objects is not slow by itself: 0.25 ms each (200 modules, idle and after kernels).
+- The host is the likely trigger, not proven. The load average was 40 to 75 during runs 1, 2 and the discarded one, partly from my own wheel builds, and fell from about 33 to 14 during runs 3 to 10. `GPU_PINNED_MIN_XFER_SIZE` and the extra packages were the same in all of them, so neither is enough to cause it.
+- The root cause was not found.
+
+### Gates
+
+`jargon.py --port physicsnemo` clean (needs a local `main` in the fork clone), `audit-commits` OK, `audit-clean` OK, 0 commits behind upstream `main`, README ROCm section present. Every fork clone has no modified tracked file at `a5efc2d5`. `cuda-not-validated`: physicsnemo has no compiled code, and no NVIDIA host was used. Nothing was pushed to the fork.
+
+**Not run:** `examples/minimal` (outside this request; 27 of 28 passed at `1e3ac3c3`), an XGMI host, NVIDIA. The runs were not wrapped in `timeit.sh`, so stats.jsonl has only the session.
+
+### Additions to the stall logger
+
+Append to the reviewer's `stall_plugin.py`:
+
+```python
+import atexit, gc
+def pytest_unconfigure(config): atexit.register(lambda: w("atexit: first handler")); w("unconfigure")
+_g = [0, 0]
+def _gc(phase, info):
+    if phase == "start": _g[:] = [time.time(), time.thread_time()]
+    elif time.time() - _g[0] > 2: w(f"GC gen{info['generation']} {time.time()-_g[0]:.1f}s cpu {time.thread_time()-_g[1]:.1f}s collected {info['collected']} in {cur[0]}")
+gc.callbacks.append(_gc)
+```
+
+### Questions for Jeff
+
+1. **Are the two slow static runs acceptable for `completed` on gfx1100?** One of them failed a test on its 30 s timeout. Recommendation: yes. No run hung or gave a wrong value, eight runs in a row were normal once the host was quieter, and the time was lost outside the port's code. The gfx942 validator should load the extended logger so that a repeat is identified.
+
+## Lesson for moat-porting: do not attach gdb with a timeout to a rank under test
+
+`timeout 100 gdb -p <rank> -batch ...` on a ROCm PyTorch process can spend the whole timeout reading symbols. When the timeout killed gdb during the attach, the rank stayed in state `T` (stopped) and its peer waited in a collective, which looks exactly like a transport hang. Check `/proc/<pid>/status` for `State: T` before calling a wait a hang, and discard any run a debugger touched. Logging from inside the process is safer: a `gc.callbacks` timer, and `faulthandler.register(signal.SIGUSR1)` for stacks. Do not run heavy builds beside a run whose duration is being judged. (physicsnemo)

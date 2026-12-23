@@ -134,3 +134,5 @@
 {"kind":"phase","ts":"2026-12-23T03:37:24Z","phase":"test","seconds":1123.594,"exit":0,"cmd":"bash -c bash /var/lib/jenkins/fleet/jobs/mi300b-20261222-182305-val2-physicsnemo-gfx942-prompt/w/after.sh; bash /var/lib/jenkins/fleet/jobs/mi300b-20261222-182305-val2-physicsnemo-gfx942-prompt/w/examples.sh"}
 {"kind":"phase","ts":"2026-12-23T03:44:54Z","phase":"test","seconds":480.119,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300b-20261222-182305-val2-physicsnemo-gfx942-prompt/w/last.sh"}
 {"kind":"session","ts":"2026-12-23T03:45:56Z","epoch":1797997556.361013,"event":"end","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-23T02:25:14Z","epoch":1797992714.284117,"event":"start","platform":"linux-gfx1100"}
+{"kind":"session","ts":"2026-12-23T04:01:47Z","epoch":1797998507.438315,"event":"end","platform":"linux-gfx1100"}
