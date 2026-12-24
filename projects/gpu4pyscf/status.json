@@ -7,7 +7,7 @@
   "priority": 4.871,
   "ext_type": "cmake-cupy-plugin",
   "adopted_at": "2026-05-30T00:46:51Z",
-  "updated_at": "2026-12-17T09:27:22Z",
+  "updated_at": "2026-12-24T17:43:41Z",
   "head_sha": "39e46f953bc2583d32aa41a85982eccd0a498819",
   "waivers": {
     "windows": {
@@ -312,6 +312,7 @@
   "pr_url": "https://github.com/pyscf/gpu4pyscf/pull/1121",
   "pr_number": 1121,
   "pr_opened_at": "2026-12-17T04:00:29Z",
-  "pr_state": "open",
-  "published_sha": "39e46f953bc2583d32aa41a85982eccd0a498819"
+  "pr_state": "merged",
+  "published_sha": "39e46f953bc2583d32aa41a85982eccd0a498819",
+  "pr_merged_at": "2026-12-24T17:43:41Z"
 }
