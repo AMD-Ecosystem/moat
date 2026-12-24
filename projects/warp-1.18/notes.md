@@ -5549,3 +5549,5 @@ The offsets of the two `test_texture_compiler` objects and of the array samplers
 - Slurm login node: still closed for maintenance; V100 parity (67342f9f, 03b2533f) and `test:nvidia-libmathdx` stay owed.
 - Laptop: not needed by this line.
 - No other step can proceed without jeff: review PR, release-note rulings and the three gfx1250 questions are queued for 2027-01-04.
+
+- 2026-12-24T05:23Z heartbeat: unchanged (no jobs, Slurm still in maintenance, nothing can move without jeff).
