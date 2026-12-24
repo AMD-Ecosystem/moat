@@ -5433,3 +5433,112 @@ d() { diff <(norm pp/$1_release-1.18/$2) <(norm pp/$1_e52e8c16/$2) | grep '^[<>]
 d 134 $1 > dd/$1.134; d 128 $1 > dd/$1.128
 echo "$1 134=$(wc -l < dd/$1.134) 128=$(wc -l < dd/$1.128) only134=$(comm -23 dd/$1.134 dd/$1.128 | wc -l) only128=$(comm -13 dd/$1.134 dd/$1.128 | wc -l)"
 ```
+
+## Evidence session (linux-gfx1250, evidence only): e52e8c16, default and strict mode
+
+2026-12-23/24, requested by jeff Daily under "Ruling: Q1 (gfx1250 hold)": one gfx1250 run at the final head `e52e8c16fc25dbf1348823e1792c98b4789a32ca`, default and strict modes, on the shared MI450 host, repeating warp-1.17's "Evidence session (linux-gfx1250, evidence only): 01543347, default and strict mode". Fleet job `mi450-20261223-152420-warp118-gfx1250-prompt`, dispatcher pin `HIP_VISIBLE_DEVICES=0` kept, `ulimit -c 0` on every GPU run. Evidence only: no lock, no platform state change, no fork push, nothing filed, no source change. This is the run that "Evidence session (linux-gfx1250, evidence only): be309f82, default and strict mode" could not make. Scripts: `notes-evidence-gfx1250-scripts.md`.
+
+**Verdict for jeff: the run Q1 asks for is done, and no failure in it points at the port.** Four full suites ran to completion, two per mode. Two results need your attention: the default-mode translator defect now fails 21 tests instead of 3, and a synthetic strict-mode load took the GPU down (questions 1 and 2).
+- **Strict mode:** every test passes except `example_torch` (the torch wheel has no strict code objects, as on 1.14-1.17) and, in run 2 only, one radix-sort bit-range test, a recorded load intermittent.
+- **Default mode:** 21 tests fail in both runs, all because ROCm's load-time translator refuses a module over `s_set_pc_i64`, the defect known since 1.14. All 21 pass in strict mode, which loads the same source untranslated. `example_sph` also hit its 600 s limit once, from GPU contention.
+- **Segmented sort:** 0 wrong elements up to 100,000,000 segments, int and float, both modes. A probe confirms that int keys take the odd-pass copy-back on gfx1250, so this does exercise `03b2533f`.
+- **Explained:** warp-1.17's unclassified `test_tape_copy_adjoint_stream` failure came back. It is a missing stream wait in upstream's test, not ROCm and not the port (section 6).
+- **New: a strict-mode load made of five processes took the GPU down, 2 of 2 tries** (section 7). The suites and the items did not do this.
+
+### 1. Setup
+- Host-wide idle check: `fuser` sees only this container, so `idle_wait.sh` also reads `/sys/class/kfd/kfd/proc` and refuses if a process there has queues. It ran before each step or group of runs; it never found one. During the suites the host-wide process count never exceeded this job's own `/dev/kfd` holders (sampled every 20 s). At the start `amd-smi` showed 38 % GFX activity and about 1044 W with no process; the dispatcher had read the 38 % as stale ("Heartbeat 2026-12-23 15:24 (primary)"). It read 0 % after the first GPU loss of section 7.
+- Fork `release/1.18.0.amd0` cloned to `projects/warp-1.18/src` at `e52e8c16`, `git lfs pull`, `git lfs fsck` OK, push URL `DISABLED`, `protect-fork warp-1.18`. `git-lfs` was missing in the container and was installed with apt.
+- Job venv (Python 3.11.18): ROCm 10.2.0 was already present (`python -m rocm_sdk version`); `pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple "rocm[devel,device-gfx1250]==10.2.0" "torch[device-gfx1250]==2.15.0+rocm10.2.0" numpy==1.26.4 usd-core py-spy` added torch 2.15.0+rocm10.2.0, usd-core 26.11 and py-spy 0.4.4. No nlopt, no matplotlib.
+- Build (`utils/timeit.sh warp-1.18 compile`): `python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx1250,gfx1250-strict -j 128 --no-rocm-rpath` -> "Warp build succeeded", 59 `warning:` lines (1.17: 60). `.hip_fatbin` holds 13 bundles, each with `gfx1250`, `gfx1250-strict` and the host entry. NEEDED `libamdhip64.so.7`, `libhiprtc.so.7`, libm, libc, ld-linux; RUNPATH `$ORIGIN`. `warp.so` sha256 `49250fb6e855c34318ee85fe601ecebce4dea00b6b94e743e5ecf1fc71656030`.
+- Tests ran from a scratch directory with `PYTHONPATH=<clone>` and a fresh `WARP_CACHE_PATH` (the suites and scripts assert that `warp` comes from the clone), as in 1.17's session. **This is a two-target development build, not the 26-target release wheel.**
+
+### 2. Host facts and device checks
+- One GPU, `gfx1250`, "AMD Radeon Graphics", device id 0x75c1, 432 GiB; amdgpu 7.2.4.31300009, kernel 6.14.0-37-generic, amd-smi 27.2.0. Firmware as in 1.17's session: CP_MEC1 2650, SDMA0 9342262, TA_RAS 1B.44.00.0C, PM 02.125.20.00, VCN 09.10.D0.1A.
+- Banner: `Warp 1.18.0+rocm10.2.amd0 initialized:` / `ROCm 10.2, HIP runtime 7.17` / `"cuda:0" : "AMD Radeon Graphics" (432 GiB, gfx1250, mempool enabled)`; with `HSA_DISABLE_GFX12_STRICT=0`, `gfx1250-strict`.
+- `dev.py`: kernel and radix sort correct, five alloc/free cycles return one pointer at both sizes, in both modes and with `WARP_ENABLE_HIP_ALLOC_CACHE=0` (flags False). Kernel files `.gfx1250.hsaco` (`0x449, gfx1250, sramecc`) and `.gfx1250-strict.hsaco` (`0x4eb, gfx1250-strict, sramecc`).
+- Translator (`HSA_HOTSWAP_VERBOSE=1`): `outcome=translated` for every object in default mode (the library's is 7,942,568 bytes, `changed=4869`), 1238 `synthesized s_endpgm boundary` warnings; in strict mode only the install line.
+
+### 3. Full suites
+`python -m warp.tests -s autodetect --junit-report-xml suite.xml`, 8 workers, one suite at a time, under `utils/timeit.sh warp-1.18 test` with `stallwatch.sh` beside it. The same 9521 test ids in all four.
+
+| run (UTC) | result | pass / skip / not passing |
+|---|---|---|
+| default 1 (23:29-23:40) | Ran 9521 in 653.7 s, FAILED (failures=1, errors=20, skipped=148) | 9352 / 148 / 21 |
+| strict 1 (23:40-23:51) | Ran 9521 in 658.6 s, FAILED (failures=1, skipped=181) | 9339 / 181 / 1 |
+| default 2 (23:52-00:06) | Ran 9521 in 842.8 s, FAILED (failures=1, errors=21, skipped=148) | 9351 / 148 / 22 |
+| strict 2 (00:06-00:15) | Ran 9521 in 521.1 s, FAILED (failures=2, skipped=181) | 9338 / 181 / 2 |
+
+- **No device stall** (1.14-1.16's), no broken pool, no 719 cascade. The watcher fired once, in default run 2, on `example_sph` (below).
+- `Warp CUDA error` lines in every run: 7 x 906, 3 x 719, 2 x `1: invalid argument`, 1 x `2: out of memory`, the set recorded on the other platforms. Default mode adds 20 x `209: no kernel image is available for execution on the device`, the translator failures.
+- The 33 extra skips in strict mode are the torch-backed tests (`Torch is unavailable on Warp device 'cuda:0': AcceleratorError: CUDA error: invalid device function`).
+
+**The 21 default-mode failures, the same in both runs.** Diagnostic: `[hsa-hotswap-rj] error: translation diagnostic ... severity=error kind=translator-legalization guest_offset=<below> mnemonic=s_set_pc_i64 message=indirect branch or call target recovery is not implemented for relocated kernel text`, `outcome=translation_failed`, then error 209 and `Exception: Failed to load CUDA module ...`.
+
+| tests | module (code object bytes) | guest_offset | against 1.17 |
+|---|---|---|---|
+| fem `test_deformed_geometry_cuda_0` | `_test_geo_sides_ef646d7e` (271,472) | `.text+0x3f710` | failed there too |
+| fem `test_quad_mesh`, `test_triangle_mesh`, `test_nanogrid` (`_cuda_0`) | `_test_geo_sides_97eaca48` (213,304), `_71f8e78c` (212,280), `_91a8ffc6` (222,264) | `.text+0xd3cc` | **new**; not in 1.17's failure list |
+| `test_texture2d_array_cuda_0`, `test_texture3d_array_cuda_0`, O0 subtests | `sample_texture2d_array_kernel_7dda196f` (271,712), `sample_texture3d_array_kernel_7d08108a` (282,224) | `.text+0x2364` | failed there too |
+| `test_texture_sample_rejects_32bit_int_cuda_0`, one subtest | the O0 `sample_texture2d_array_kernel_7dda196f` again, in the child process | `.text+0x2364` | **new test in 1.18**; the module never loads, so the expected trap message is missing |
+| 14 `TestTextureCompiler` `*_o0_cuda_0` cases (`cubin` and `ptx`) | `test_texture_compiler_cubin_0`, `_ptx_0` (1,130,816 each) | `.text+0x2364` | **new test file in 1.18** |
+
+The offsets of the two `test_texture_compiler` objects and of the array samplers are read from the log's distinct diagnostics; identical objects are reported once. Every failing object contains `s_set_pc_i64` (`setpc.sh`: 4 to 206), but so do objects that translate and load, so the instruction alone does not predict a failure. The O3 builds of the same texture kernels pass.
+
+**Failures seen in one run only:**
+- `example_sph_cuda_0`, default run 2: `subprocess.TimeoutExpired ... timed out after 600 seconds`. It is contention. Alone it takes 9.6 s (default, 3 of 3) and 9.0 s (strict, 3 of 3); in the other suites it took 111, 122 and 291 s; beside `test_large`'s very large kernel in `load.sh`, 153 s. 1.17's slow `example_sph` (5 min 20 s) fits the same explanation.
+- `test_radix_sort_pairs_float_bit_range_cuda_0`, strict run 2: `assert_array_equal(wp_values...)`, 1,048,104 of 1,048,576 elements, subtest `count=1048576, begin_bit=4, end_bit=28`. The load intermittent of "Radix-sort intermittent, 1.17.0 vs 1.18 (linux-gfx1100)", also in released 1.17.0. The three bit-range tests alone: 5 of 5 OK in each mode.
+
+### 4. Segmented sort to 100 million segments
+- `segsort_many.py`, int and float keys, at 1,048,576, 67,108,860, 67,108,861, 67,109,864 and 100,000,000 segments: **0 wrong elements in all 10 rows in default mode and all 10 in strict mode**, no error line.
+- That the fix is exercised was checked, not assumed: `segsort_selector.hip` reports `keys.selector 1` at `end_bit` 32 on both `gfx1250` and `gfx1250-strict` (and 1 at 16, 0 at 8 and 24), the odd-pass pattern of gfx950. Float keys were not probed. The build without `03b2533f` was not run here.
+
+### 5. Items per file
+38 test files through `one.sh`, each in its own runner process with a fresh cache: 1.17's 24 files plus 14 more, mostly for what 1.18 changed. **Difference from 1.17's session:** the files ran in four lanes side by side (`lanes.sh`) to save time, not alone, so the times are not comparable; `test_large`'s very large kernel slowed whatever ran beside it.
+- **Strict: 38 of 38 files OK.**
+- **Default: 34 of 38 OK.** `test_texture.py` (Ran 147, failures=1, errors=2), `test_texture_compiler.py` (Ran 28, errors=14) and `test_fem_geometry.py` (Ran 33, errors=4) are exactly the 21 tests above. `test_tape.py` (Ran 40, failures=1) is section 6.
+- Counts, the same in both modes: test_kernel_attributes 21, test_cuda_max_registers 6, test_cuda_smem_spilling 8, test_launch 42, test_tile_shared_memory 46, test_tile_composite_row 32, test_tile_low_precision_stack 1, test_tile_matmul_strides 12, test_tile_sort 10, test_tile_reduce 83, test_tile_oob 5, test_tile_construction 51, test_tile_block_dim_mismatch 1, test_utils 115, test_sparse 66, test_array 149, test_fabricarray 35, test_bvh 37, test_mesh_query_aabb 31, test_swept_volume 32, test_volume_validation 33, test_sparse_marching_cubes 42, test_volume_write 23, test_apic_utility_algorithms 23, test_func_inline 10, test_module_aot 29, test_module_variants 9, test_hip_alloc_cache 13, test_streams 31, test_unified_memory 35, test_cluster_dim 18, test_version 11, test_large 17, test_async 2373, and the four files above.
+
+### 6. `test_tape_copy_adjoint_stream_cuda_0`: a race in upstream's test
+- Seen once here (default-mode lanes, beside `test_large`): `Mismatched elements: 1048576 / 1048576 (100%)`, x 4.0, expected 3.0, at `test_tape.py:937`. The same values as 1.17's once-seen failure. It passed in all four suites, and alone 5 of 5 per mode.
+- **Reproduced at will** by looping the test's body beside `test_large_launch_very_large_kernel_cuda_0` (`load.sh`, `tapeload.py`): 37 of 138 iterations wrong in default mode. In strict mode 63 wrong before the two aborted runs ended (iteration totals lost). So it does not depend on the translator.
+- **Cause, from the source:** `wp.copy(dst, x, stream=stream)` also copies `x.grad` into `dst.grad` on `stream`, and nothing in the test orders `stream` against the default stream around the forward copy. When that gradient copy runs late, it overwrites the 1.0 the backward pass has put in `dst.grad` with whatever `x.grad` holds, 0 or 2, and `x.grad` ends as 2 or 4. Those are the only wrong values seen.
+- **Tested** (`loadsync.sh`, `tapesync.py`, default mode, the three variants at once under the same load):
+
+| ordering added to the test body | iterations | wrong gradient | wrong loss |
+|---|---|---|---|
+| none (as upstream) | 39 | 18 | 38 |
+| default stream waits for `stream` after the copy | 31 | 0 | 29 |
+| that, and `stream` waits for the default stream before the copy | 27 | 0 | 0 |
+
+- So cross-stream waits work on this GPU, and the failure is the missing waits. `test_tape.py` and `tape.py` are identical to `release-1.18`, and the port's one change to `wp.copy` applies only to copies between devices. Not run on NVIDIA; the missing ordering is not specific to HIP, but whether it ever shows there is unknown.
+
+### 7. Strict-mode load that takes the GPU down
+- `load.sh` starts `test_large_launch_very_large_kernel_cuda_0` and, 15 s later, two `tapeload.py` loops, `example_sph` and the radix bit-range tests, five processes in all.
+- **Strict mode, 2 of 2 runs:** 70 s (00:31:11 UTC) and 106 s (about 00:36:55) after the start, every process still running failed at the same moment. The very large kernel's process got `Warp CUDA error 719: unspecified launch failure (in function wp_memcpy_d2h, warp/native/warp.cu:1533)` and the 719 lines that follow; the others died with `Bus error` (rc 135).
+- **Default mode:** 0 of 1 with this exact mix, and 0 of 1 with the `loadsync.sh` mix (no `example_sph`, no radix tests).
+- It looks like a driver reset of the GPU (all processes lose it at once; the GFX activity stuck at 38 % read 0 % after the first). **Not confirmed:** the kernel log is not readable from this container. In the second run a one-second log showed only this job's processes on the GPU host-wide.
+- The GPU came back by itself both times: `dev.py` passes in both modes after the first and in strict mode after the second, and the solo reruns of sections 3 and 6 came after the second.
+- Not seen in the two strict suites, nor in the strict lanes, which ran the same very large kernel beside other tests. Which process or combination triggers it was not narrowed, and 1.17 was not tried: each occurrence takes a shared GPU away from everyone, so I stopped at two.
+
+### 8. Against 1.17 on gfx1250 and the 1.18 validations at e52e8c16
+- **1.17 on gfx1250 (`01543347`):** its junit files are gone from this host, so the comparison is with its recorded failures, not test by test. Its three default-mode failures fail here too; the 18 others are the three fem tests and the 15 texture tests in the table. Strict mode: `example_torch` in both. Neither line stalled.
+- **1.18 on the other platforms:** their junit files are on their own hosts, so again against recorded results. One-GPU full suites: gfx950 9459 OK (skipped=149); gfx1100 9461, OK on one card and one radix bit-range failure per suite on the other; gfx1201 9461 OK (skipped=149) on its third attempt. gfx942 ran its full suite on two GPUs: 5 of 13767 failed, 4 pool-off copies and the texture trap child. None of the 21 translator failures is on those lists apart from the trap test, which failed on gfx942 for a different reason (load timeout). No pool-off copy failed here. The count here (9521) is higher than their one-GPU counts; this venv has torch and theirs, where recorded, do not, but the 60 to 62 extra ids were not itemized.
+- `test_peer_access`, the test `e52e8c16` changes, needs two GPUs and skips here.
+
+### 9. Classification
+| result | mode | class |
+|---|---|---|
+| 21 module-load failures | default | ROCm translator (`s_set_pc_i64`), deferral `rocm-gfx1250-a0-translator-failures` (warp-1.14's, ruled `defer`; not edited) |
+| `example_torch` | strict | PyTorch wheel has no strict code objects |
+| radix bit-range, once | strict | recorded load intermittent |
+| `example_sph` timeout, once | default | GPU contention |
+| `test_tape_copy_adjoint_stream`, once in the items | either | missing stream wait in upstream's test |
+| GPU lost under `load.sh`, 2 of 2 | strict | unknown; below or in the driver by its symptoms, trigger not narrowed |
+
+### Questions for jeff
+1. **Does this satisfy the Q1 hold?** The run is done in both modes and shows no port defect. The surface entry `packaging:wheel-linux` was left as it is.
+2. **Should the strict-mode GPU loss be narrowed before the release?** It needs a time when nobody else uses the MI450, and access to the host's kernel log. The first two steps would be the released 1.17.0 under the same load, then removing one process at a time.
+3. **Should the race in `test_tape_copy_adjoint_stream` be reported upstream or fixed on the fork?** Two waits in the test body remove it. Nothing was changed or filed.
+
+### Integrity and cleanup
+`git status --porcelain` in the fork clone empty at `e52e8c16`; `jargon.py --port warp-1.18` clean. No process of this job holds the GPU at the end (`fuser` and the host-wide list both empty). Logs, junit files, stall stacks and caches stay in the job's `agent_space/f/run/` until the job is cleaned.
