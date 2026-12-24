@@ -5542,3 +5542,10 @@ The offsets of the two `test_texture_compiler` objects and of the array samplers
 
 ### Integrity and cleanup
 `git status --porcelain` in the fork clone empty at `e52e8c16`; `jargon.py --port warp-1.18` clean. No process of this job holds the GPU at the end (`fuser` and the host-wide list both empty). Logs, junit files, stall stacks and caches stay in the job's `agent_space/f/run/` until the job is cleaned.
+
+## Heartbeat 2026-12-24 (primary)
+
+- Fleet: no running warp-1.18 jobs; the gfx1250 evidence job (mi450-20261223-152420) is collected and noted.
+- Slurm login node: still closed for maintenance; V100 parity (67342f9f, 03b2533f) and `test:nvidia-libmathdx` stay owed.
+- Laptop: not needed by this line.
+- No other step can proceed without jeff: review PR, release-note rulings and the three gfx1250 questions are queued for 2027-01-04.
