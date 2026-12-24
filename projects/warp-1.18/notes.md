@@ -5561,3 +5561,9 @@ The offsets of the two `test_texture_compiler` objects and of the array samplers
 - 2026-12-24T17:23Z heartbeat: unchanged (no jobs, Slurm still in maintenance, nothing can move without jeff).
 
 - 2026-12-24T20:23Z heartbeat: unchanged (no jobs, Slurm still in maintenance, nothing can move without jeff).
+
+## Heartbeat 2026-12-24, Slurm partly back (primary)
+
+- The login node no longer shows the maintenance banner and `sinfo` lists both V100 nodes idle, but `srun` refuses every request ("Invalid node name specified" with `-w`, "Requested node configuration is not available" by gres type) and `scontrol show node` answers "not found" for both. The controller does not know the nodes yet, so nothing can be allocated; this is the cluster's state after maintenance, not ours.
+- Ready to run as soon as an allocation works: `agent_space/w118/v100_fork.sh <sha> <tile>` (the fork's CUDA 12.9 build with libmathdx, then the three invalid-range tests, `segsort_gaps.py`, `segsort_many.py` int and float to 100,000,000 segments, `-p test_utils.py`, `-p "test_apic*.py"`, `-p test_tile_sort.py`, and at the head `-p "test_tile*.py"`), at `5daf7903` (before the copy-back change) and `e52e8c16` (the head), one bounded `srun` per sha. The two probes are extracted verbatim from this file (Porting session 7 and the gfx950 validation of 2026-12-23).
+- Watcher re-armed on a one-minute test allocation, not on the banner.
