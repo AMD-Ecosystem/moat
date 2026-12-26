@@ -5585,3 +5585,4 @@ The offsets of the two `test_texture_compiler` objects and of the array samplers
 - 2026-12-26T05:23Z heartbeat: unchanged (no jobs, V100 not allocatable, watcher running, no laptop message).
 - 2026-12-26T08:23Z heartbeat: unchanged (no jobs, V100 not allocatable, watcher running, no laptop message).
 - 2026-12-26T11:23Z heartbeat: unchanged (no jobs, V100 not allocatable, watcher running, no laptop message).
+- 2026-12-26T14:23Z heartbeat: no jobs, no laptop message. sinfo now lists both V100 nodes idle in defq, but srun still refuses (type request: "Requested node configuration is not available"; pinned node: "Invalid node name specified"), so the controller and sinfo disagree; still blocked on Slurm, watcher running.
